@@ -1,0 +1,1079 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>เฝ้าบ้าน · ต้นแบบหน้าจอ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* Layout concept: เมนูซ้าย + แถบสถานะเต็มความกว้าง (จุดเด่นเดียว) + เนื้อหาตามความสูงจริง · มือถือใช้แถบเมนูล่าง
+   Tokens ตรงกับสเปก §6.4 · ธีมสว่างเป็นค่าเริ่มต้น */
+:root{
+  --bg:#F3F6F4; --surface:#FFFFFF; --surface-2:#F7FAF8; --line:#DCE5DF; --line-strong:#C6D3CA;
+  --ink:#14211B; --muted:#5A6B62;
+  --green:#157A4F; --green-hover:#0F6640; --green-tint:#E3F2EA; --on-green:#FFFFFF;
+  --amber:#9A5B00; --amber-tint:#FFF3DC;
+  --red:#C62828; --red-hover:#A81F1F; --red-tint:#FDE7E7;
+  --purple:#6B46C1; --purple-tint:#EFE9FB;
+  --grey:#6B7A72; --grey-tint:#ECF0EE;
+  --unknown:#3B4741; --on-unknown:#F3F6F4;
+  --cam-a:#26302B; --cam-b:#121916;
+  --shadow-float:0 8px 24px rgba(20,33,27,.18), 0 2px 6px rgba(20,33,27,.10);
+  --font:"IBM Plex Sans Thai","Noto Sans Thai","Leelawadee UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --r-card:12px; --r-ctl:8px;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#0F1613; --surface:#16201B; --surface-2:#1A2620; --line:#26332C; --line-strong:#33443B;
+  --ink:#E4EDE8; --muted:#93A39A;
+  --green:#3DBE83; --green-hover:#5BD198; --green-tint:#173126; --on-green:#06140D;
+  --amber:#E9A23B; --amber-tint:#33270F;
+  --red:#F06767; --red-hover:#F48686; --red-tint:#3A1A1A;
+  --purple:#A88BF0; --purple-tint:#271D3D;
+  --grey:#93A39A; --grey-tint:#1F2A24;
+  --unknown:#2A3530; --on-unknown:#E4EDE8;
+  --shadow-float:0 8px 24px rgba(0,0,0,.45);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+::selection{background:var(--green-tint);color:var(--ink)}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:4px}
+a{color:var(--green);text-underline-offset:3px}
+h1,h2,h3{margin:0;line-height:1.3;text-wrap:balance}
+h1{font-size:22px;font-weight:600}
+h2{font-size:18px;font-weight:600}
+p{margin:0}
+.num,time{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:13px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.i.lg{width:22px;height:22px}
+svg.i.sm{width:15px;height:15px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:8px;border:2px solid var(--bg)}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 8px 18px}
+.brand-mark{width:36px;height:36px;border-radius:10px;background:var(--green);color:var(--on-green);display:grid;place-items:center}
+.brand b{display:block;font-size:16px;line-height:1.2}
+.brand span{font-size:12px;color:var(--muted)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--r-ctl);color:var(--ink);text-decoration:none;font-weight:500}
+.nav a:hover{background:var(--surface-2)}
+.nav a[aria-current="page"]{background:var(--green-tint);color:var(--green)}
+.nav .count{margin-left:auto;background:var(--red);color:#fff;border-radius:999px;font-size:12px;min-width:22px;text-align:center;padding:0 7px;font-weight:600}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.mascot-slot{display:none} /* เว้นที่ไว้สำหรับภาพมาสคอตในอนาคต */
+.me{display:flex;align-items:center;gap:10px;padding:10px;border-top:1px solid var(--line)}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--green-tint);color:var(--green);display:grid;place-items:center;font-weight:600}
+.me b{display:block;font-size:14px;line-height:1.3}.me span{font-size:12px;color:var(--muted)}
+
+.main{min-width:0;display:flex;flex-direction:column}
+.status{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 24px;min-height:60px;transition:background-color .3s}
+.status .s-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none}
+.status .s-text{min-width:0}
+.status .s-title{font-weight:700;font-size:17px;line-height:1.25}
+.status .s-detail{font-size:13px}
+.status .s-right{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:13px;flex-wrap:wrap;justify-content:flex-end}
+.s-armed{background:var(--green-tint);color:var(--green)}
+.s-armed .s-icon{background:var(--green);color:var(--on-green)}
+.s-off{background:var(--grey-tint);color:var(--ink)}.s-off .s-icon{background:var(--grey);color:#fff}
+.s-partial{background:var(--amber-tint);color:var(--amber)}.s-partial .s-icon{background:var(--amber);color:#fff}
+.s-down,.s-siren{background:var(--red-tint);color:var(--red)}.s-down .s-icon,.s-siren .s-icon{background:var(--red);color:#fff}
+.s-unknown{background:var(--unknown);color:var(--on-unknown)}.s-unknown .s-icon{background:rgba(255,255,255,.12);color:var(--on-unknown)}
+.s-siren .s-icon{animation:pulse 1.2s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--red) 55%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+.s-count{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+
+.topbar{display:flex;align-items:center;gap:12px;padding:18px 24px 6px}
+.topbar .crumb{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.topbar .crumb a{color:var(--muted);text-decoration:none}
+.topbar .tools{margin-left:auto;display:flex;align-items:center;gap:10px}
+.clock{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.iconbtn{position:relative;width:38px;height:38px;border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.iconbtn .dot{position:absolute;top:6px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--red);border:2px solid var(--surface)}
+.content{padding:12px 24px 40px;display:flex;flex-direction:column;gap:20px}
+
+/* ---------- primitives ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card)}
+.card-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.card-h .act{margin-left:auto;font-size:14px}
+.card-b{padding:16px 18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:var(--r-ctl);border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font:inherit;font-weight:500;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--green);border-color:var(--green);color:var(--on-green)}
+.btn.primary:hover{background:var(--green-hover)}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{min-height:34px;padding:0 12px;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.chip svg.i{width:14px;height:14px}
+.lv-NORMAL{background:var(--grey-tint);color:var(--grey)}
+.lv-SUSPICIOUS{background:var(--amber-tint);color:var(--amber)}
+.lv-INTRUDER{background:var(--red-tint);color:var(--red)}
+.lv-FAIL_SAFE{background:var(--purple-tint);color:var(--purple)}
+.lv-OK{background:var(--green-tint);color:var(--green)}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.tag.test{color:var(--purple);font-weight:600}
+.open-txt{color:var(--red);font-weight:600}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fbtn{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.fbtn[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--on-green)}
+.fsep{width:1px;height:22px;background:var(--line);margin:0 4px}
+.switch{position:relative;width:46px;height:26px;flex:none}
+.switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.switch span{position:absolute;inset:0;border-radius:999px;background:var(--line-strong);transition:background .15s}
+.switch span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.switch input:checked+span{background:var(--green)}
+.switch input:checked+span::after{transform:translateX(20px)}
+.switch input:focus-visible+span{outline:2px solid var(--green);outline-offset:2px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;font-weight:600}
+.input,select.input{height:40px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);padding:0 12px;background:var(--surface);color:var(--ink);font:inherit}
+.row{display:flex;align-items:center;gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.bar{height:8px;border-radius:999px;background:var(--grey-tint);overflow:hidden}
+.bar > i{display:block;height:100%;background:var(--green);border-radius:inherit;transition:width .4s}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.note{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:flex-start}
+
+/* ---------- camera ---------- */
+.cam{position:relative;aspect-ratio:16/9;max-width:100%;border-radius:var(--r-card);overflow:hidden;background:linear-gradient(180deg,var(--cam-a),var(--cam-b));color:#fff;isolation:isolate}
+.cam .photo{position:absolute;inset:0;background-size:cover;background-position:center;z-index:0}
+.cam .scene{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.cam.has-photo .scene{display:none}
+.cam .ov{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.cam .badge{position:absolute;z-index:2;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;background:rgba(10,16,13,.62);backdrop-filter:blur(6px);font-size:13px;font-weight:500}
+.cam .tl{top:12px;left:12px}.cam .tr{top:12px;right:12px}.cam .bl{bottom:12px;left:12px}
+.cam .offline{position:absolute;inset:0;z-index:2;display:grid;place-items:center;text-align:center;padding:16px;color:#E4EDE8;background:rgba(10,16,13,.55)}
+.live-dot{width:8px;height:8px;border-radius:50%;background:#FF5A5A}
+
+/* ---------- dashboard ---------- */
+.dash{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);gap:20px;align-items:start}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px}
+.seg button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--green);box-shadow:0 1px 3px rgba(20,33,27,.12)}
+.plan{width:100%;height:auto;display:block}
+.sensors{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.sensors li{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.sensors li:first-child{border-top:0}
+.sd{width:10px;height:10px;border-radius:50%}
+.sd.ok{background:var(--green)}.sd.alert{background:var(--red)}.sd.warn{background:var(--amber)}.sd.idle{background:var(--grey)}
+.today{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.today > div{padding:14px 18px;border-left:1px solid var(--line)}
+.today > div:first-child{border-left:0}
+.today .v{font-size:26px;font-weight:600;line-height:1.2}
+.today .v small{font-size:14px;font-weight:500;color:var(--muted);margin-left:4px}
+.today .l{font-size:13px;color:var(--muted)}
+.inc-list{list-style:none;margin:0;padding:0}
+.inc{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 18px;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.inc-list li:first-child .inc{border-top:0}
+.inc:hover{background:var(--surface-2)}
+.inc.new{animation:flash 1.6s ease-out}
+@keyframes flash{from{background:var(--red-tint)}to{background:transparent}}
+.thumb{width:96px;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,var(--cam-a),var(--cam-b));position:relative}
+.thumb.noimg{display:grid;place-items:center;background:var(--grey-tint);color:var(--muted)}
+.inc .t{font-weight:600;line-height:1.35}
+.inc .m{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px}
+.empty{padding:22px 18px;color:var(--muted);display:flex;gap:10px;align-items:center}
+
+/* ---------- table ---------- */
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-size:13px;font-weight:600;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--surface-2)}
+.tbl td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:hover td{background:var(--surface-2)}
+.tbl .t{font-weight:600}
+.pass{color:var(--green);font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.pending{color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+
+/* ---------- detail ---------- */
+.detail{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:20px;align-items:start}
+.clipbar{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.track{position:relative;flex:1;height:6px;border-radius:999px;background:var(--grey-tint)}
+.track .pre{position:absolute;left:0;top:0;bottom:0;width:27%;background:var(--line-strong);border-radius:999px 0 0 999px}
+.track .ev{position:absolute;top:-4px;width:3px;height:14px;background:var(--red);border-radius:2px}
+.vlm{padding:14px 16px;background:var(--surface-2);border-radius:var(--r-ctl);font-size:15px}
+.rule{font-family:var(--mono);font-size:13px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-ctl);padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{display:grid;grid-template-columns:64px 14px minmax(0,1fr);gap:10px;padding:8px 0;font-size:14px}
+.timeline .tm{color:var(--muted);font-size:13px}
+.timeline .dot{width:10px;height:10px;border-radius:50%;margin-top:7px}
+.reasons{display:flex;flex-wrap:wrap;gap:8px}
+.noimg-big{aspect-ratio:16/9;display:grid;place-items:center;text-align:center;background:var(--grey-tint);color:var(--muted);padding:16px}
+
+/* ---------- charts ---------- */
+.chart{width:100%;height:auto;display:block}
+.chart text{fill:var(--muted);font-family:var(--font);font-size:12px}
+.chart .val{fill:var(--ink);font-weight:600}
+.chart .gl{stroke:var(--line);stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+/* ---------- settings ---------- */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs a{padding:10px 14px;color:var(--muted);text-decoration:none;font-weight:600;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs a[aria-current="page"]{color:var(--green);border-color:var(--green)}
+.zone-ed{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:20px;align-items:start}
+.tool{display:flex;gap:6px;flex-wrap:wrap}
+.zl{list-style:none;margin:0;padding:0}
+.zl li{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.zl li:first-child{border-top:0}
+.zl li[aria-selected="true"] b{color:var(--green)}
+.sw-row{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.sw-row:first-child{border-top:0}
+.sw-row .txt{flex:1;min-width:0}
+.sw-row .txt b{display:block}
+.sw-row .txt span{font-size:13px;color:var(--muted)}
+.week{display:grid;grid-template-columns:72px repeat(24,minmax(0,1fr));gap:2px;font-size:12px;align-items:center}
+.week .h{color:var(--muted);text-align:center}
+.week .d{color:var(--muted)}
+.week i{height:22px;border-radius:3px;background:var(--grey-tint)}
+.week i.n{background:color-mix(in srgb,var(--purple) 55%,var(--surface))}
+.week i.a{background:color-mix(in srgb,var(--amber) 45%,var(--surface))}
+
+/* ---------- login ---------- */
+.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.login-brand{background:var(--green);color:var(--on-green);padding:48px;display:flex;flex-direction:column;justify-content:space-between}
+.login-brand h1{font-size:34px;font-weight:700;max-width:14ch}
+.login-brand p{max-width:40ch;opacity:.92}
+.login-form{display:grid;place-items:center;padding:32px 16px}
+.login-form form{width:min(380px,100%);display:flex;flex-direction:column;gap:16px}
+
+/* ---------- siren, modal, toast, presenter ---------- */
+.siren-fab{position:fixed;right:24px;bottom:24px;z-index:40;display:flex;align-items:center;gap:10px;min-height:56px;padding:0 22px;border-radius:14px;border:0;background:var(--red);color:#fff;font:inherit;font-size:16px;font-weight:700;box-shadow:var(--shadow-float);cursor:pointer}
+.siren-fab small{font-weight:500;opacity:.9;font-size:13px}
+.modal-bg{position:fixed;inset:0;z-index:70;background:rgba(10,16,13,.45);display:grid;place-items:center;padding:16px}
+.modal{width:min(360px,100%);background:var(--surface);border-radius:16px;box-shadow:var(--shadow-float);padding:22px;display:flex;flex-direction:column;gap:16px}
+.pin{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.pin span{height:48px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);display:grid;place-items:center}
+.pin span.f::after{content:"";width:12px;height:12px;border-radius:50%;background:var(--ink)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pad button{height:48px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface-2);color:var(--ink);font:inherit;font-size:18px;font-weight:600;cursor:pointer}
+.toasts{position:fixed;top:72px;right:20px;z-index:60;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100vw - 32px))}
+.toast{background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;box-shadow:var(--shadow-float);padding:12px 14px;display:flex;flex-direction:column;gap:8px;animation:tin .35s cubic-bezier(.16,1,.3,1)}
+@keyframes tin{from{transform:translateY(-10px);opacity:0}to{transform:none;opacity:1}}
+.toast .th{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.toast .th button{margin-left:auto;border:0;background:transparent;color:var(--muted);cursor:pointer;padding:2px}
+.toast .appi{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700}
+.app-line{background:#06C755}.app-tg{background:#229ED9}
+.toast b{font-size:15px;line-height:1.4}
+.toast .tb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start}
+.toast .thumb{width:84px}
+.toast .tbtns{display:flex;gap:8px;flex-wrap:wrap}
+.demo{position:fixed;left:16px;bottom:16px;z-index:50;width:268px;background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-float);padding:12px;font-size:13px}
+.demo[open]{display:flex;flex-direction:column;gap:8px}
+.demo summary{cursor:pointer;font-weight:700}
+.demo .scn{display:flex;flex-direction:column;gap:6px}
+.demo .scn button{display:flex;gap:8px;align-items:center;text-align:left;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.demo .scn button kbd{font-family:var(--mono);font-size:12px;background:var(--surface);border:1px solid var(--line-strong);border-radius:4px;padding:0 5px}
+.demo .scn button[data-running="true"]{border-color:var(--green);background:var(--green-tint)}
+.shot .demo{display:none}
+.tabbar{display:none}
+
+/* ---------- responsive ---------- */
+@media (max-width:1180px){
+  .dash,.detail,.zone-ed{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{display:none}
+  body{font-size:16px}
+  .status{padding:10px 16px;min-height:56px;flex-wrap:wrap;gap:10px}
+  .status .s-right{margin-left:0;width:100%;justify-content:flex-start;gap:4px 14px}
+  .topbar{padding:14px 16px 2px}
+  .content{padding:8px 16px 96px;gap:16px}
+  .today{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .today > div:nth-child(3){border-left:0}
+  .today > div:nth-child(n+3){border-top:1px solid var(--line)}
+  .grid-2{grid-template-columns:minmax(0,1fr)}
+  .inc{grid-template-columns:80px minmax(0,1fr);padding:12px 14px}
+  .inc .go{display:none}
+  .thumb{width:80px}
+  .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--muted);text-decoration:none;padding:4px 0;font-weight:500}
+  .tabbar a[aria-current="page"]{color:var(--green)}
+  .siren-fab{left:16px;right:16px;bottom:80px;justify-content:center}
+  .toasts{top:auto;bottom:150px;left:16px;right:16px;width:auto}
+  .toasts .toast:not(:first-child){display:none}
+  .toasts{top:118px;bottom:auto}
+  .demo{bottom:148px;left:auto;right:12px}
+  .demo:not([open]){width:auto}
+  .login{grid-template-columns:minmax(0,1fr)}
+  .login-brand{padding:28px 20px}
+  .login-brand h1{font-size:26px}
+  .hide-m{display:none}
+  .week{grid-template-columns:44px repeat(24,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="modal"></div>
+
+<script>
+/* =====================================================================
+   เดโมสำหรับนำเสนอ: ทุกอย่างทำงานในหน้าเว็บนี้ ข้อมูลเป็นข้อมูลจำลอง
+   ยังไม่ได้ต่อ backend / กล้อง / ESP32 จริง
+   ปุ่มลัด: 1–5 เล่นฉาก · 0 เริ่มใหม่ · P ซ่อน/แสดงแผงนำเสนอ
+   ===================================================================== */
+const APP = { name:"เฝ้าบ้าน", sub:"ระบบตรวจจับผู้บุกรุก" }; // ชื่อชั่วคราว
+const DATE_TXT = "อา. 11 ต.ค. 2569";
+const LV = {
+  NORMAL:{th:"ปกติ", icon:"circle-check", c:"var(--grey)"},
+  SUSPICIOUS:{th:"น่าสงสัย", icon:"eye", c:"var(--amber)"},
+  INTRUDER:{th:"ผู้บุกรุก", icon:"siren", c:"var(--red)"},
+  FAIL_SAFE:{th:"ระบบขัดข้อง", icon:"plug-zap", c:"var(--purple)"},
+};
+const ST = { open:"ยังเปิดอยู่", acked:"รับทราบแล้ว", closed:"ปิดแล้ว" };
+const MODES = {home:{th:"อยู่บ้าน", icon:"house"}, away:{th:"ไม่อยู่บ้าน", icon:"door-open"}, night:{th:"กลางคืน", icon:"moon"}};
+const STATUS = {
+  off:{cls:"s-off", icon:"shield-off", title:"ปิดการเฝ้า", detail:"โหมดอยู่บ้าน ระบบบันทึกเหตุการณ์และแจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน"},
+  armed:{cls:"s-armed", icon:"shield-check", title:"เฝ้าอยู่", detail:"ทางภาพและทางเซ็นเซอร์ทำงานครบ"},
+  partial:{cls:"s-partial", icon:"shield-alert", title:"เฝ้าบางส่วน", detail:"กล้องหน้าบ้านขาดการเชื่อมต่อ เซ็นเซอร์และไซเรนยังทำงาน"},
+  down:{cls:"s-down", icon:"shield-x", title:"ไม่ได้เฝ้า", detail:"กล้องและตู้ควบคุมขาดการติดต่อ แจ้งเตือนทาง LINE แล้ว"},
+  unknown:{cls:"s-unknown", icon:"wifi-off", title:"ไม่ทราบสถานะ", detail:"หน้าจอไม่ได้อัปเดตตั้งแต่ 21:14:30 กำลังเชื่อมต่อใหม่"},
+};
+
+/* ---------- นาฬิกาจำลอง ---------- */
+let CLOCK = 21*3600 + 13*60 + 40;
+const tstr = (s=CLOCK) => [Math.floor(s/3600)%24, Math.floor(s/60)%60, s%60].map(n=>String(n).padStart(2,"0")).join(":");
+const mmss = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+
+/* ---------- ข้อมูลเริ่มต้น ---------- */
+function baseIncidents(){ return [
+  {id:481, lv:"INTRUDER", st:"acked", title:"ข้ามรั้วเสมือนหน้าบ้าน", src:"กล้องหน้าบ้าน", start:"20:52:03", ev:4, day:"วันนี้", cam:true, bbox:[0.40,0.30,0.53,0.86], verdict:"เหตุจริง",
+    events:[["20:52:01","SUSPICIOUS","บุคคลเข้าพื้นที่หน้าประตูรั้ว","YOLO11 · ความมั่นใจ 0.88 · track 17"],["20:52:03","INTRUDER","ข้ามรั้วเสมือนเข้าในบ้าน + PIR หน้าบ้านยืนยัน","ระดับขึ้นเป็นผู้บุกรุก · ไซเรนและไฟสปอตไลต์เปิด"],["20:52:04","OK","ส่งแจ้งเตือนทาง LINE แล้ว","2.9 วินาทีหลังตรวจพบ · ผู้รับ 2 คน"],["20:52:05","NOTE","แบบจำลองภาษาภาพสรุปพฤติกรรม","ใช้เวลา 1.6 วินาที"]],
+    vlm:{text:"ชายสวมเสื้อแขนยาวสีเข้ม ปีนข้ามรั้วด้านซ้ายของประตู มือข้างหนึ่งจับขอบรั้ว ไม่พบพัสดุหรือเครื่องแบบบริษัทขนส่ง", label:"ปีนรั้ว (climbing)"},
+    rule:"fence_cross(direction=in) && mode=night\n&& pir_front=motion  → INTRUDER", ruleNote:"โหมดกลางคืนเปิดไซเรนเฉพาะเมื่อเซ็นเซอร์ยืนยัน ครั้งนี้ PIR หน้าบ้านตรวจพบ",
+    actions:[["alert","ไซเรนเปิด · ตู้ควบคุมตอบรับใน 0.3 วินาที","20:52:03"],["warn","ไฟสปอตไลต์เปิด","20:52:03"],["ok","LINE ส่งถึง 2 คน","20:52:04"],["idle","ปิดไซเรนโดยเจ้าของบ้าน (ใส่ PIN)","20:53:10"]]},
+  {id:480, lv:"SUSPICIOUS", st:"acked", title:"ยืนวนเวียนหน้าบ้าน 48 วินาที", src:"กล้องหน้าบ้าน", start:"20:31:12", ev:3, day:"วันนี้", cam:true, bbox:[0.62,0.34,0.72,0.84]},
+  {id:479, lv:"FAIL_SAFE", st:"closed", title:"กล้องหน้าบ้านขาดการเชื่อมต่อ 3 นาที", src:"ระบบ", start:"15:02:47", ev:2, day:"วันนี้", cam:false, verdict:"–"},
+  {id:478, lv:"SUSPICIOUS", st:"closed", title:"บุคคลหน้าประตู 12 วินาที", src:"กล้องหน้าบ้าน", start:"13:40:05", ev:2, day:"วันนี้", cam:true, bbox:[0.55,0.32,0.64,0.86], verdict:"แจ้งเตือนผิด · คนส่งของ"},
+  {id:477, lv:"INTRUDER", st:"closed", title:"ประตูหลังเปิด + PIR หลังบ้าน", src:"ประตูหลัง (ไม่มีภาพ)", start:"10:05:31", ev:3, day:"วันนี้", cam:false, test:true, verdict:"เหตุจริง"},
+  {id:476, lv:"INTRUDER", st:"closed", title:"ปีนรั้วด้านซ้ายในเวลากลางคืน", src:"กล้องหน้าบ้าน", start:"02:21:48", ev:5, day:"ส. 10 ต.ค.", cam:true, test:true, bbox:[0.18,0.22,0.30,0.80], verdict:"เหตุจริง"},
+  {id:475, lv:"SUSPICIOUS", st:"closed", title:"สวมหมวกกันน็อกเดินวนหน้าบ้าน", src:"กล้องหน้าบ้าน", start:"22:47:10", ev:4, day:"ส. 10 ต.ค.", cam:true, test:true, bbox:[0.47,0.30,0.57,0.84], verdict:"เหตุจริง"},
+];}
+function baseState(){ return {
+  status:"armed", mode:"night", modeNote:"ตั้งเองโดยเจ้าของบ้าน 21:02",
+  siren:null,          // {left, title, detail, incId}
+  entry:null,          // {left, incId}
+  spotlight:false,
+  camOnline:true,
+  cam:null,            // {bbox, lv, label}
+  sensors:{
+    pirFront:{st:"idle", t:"20:52"}, doorFront:{st:"closed", t:"20:58"},
+    doorBack:{st:"closed", t:"18:40"}, pirBack:{st:"idle", t:"19:02"},
+  },
+  lineQuota:128, lineFail:false,
+  latencies:[2.9, 2.1, 2.3],
+  nextId:482,
+};}
+let INCIDENTS = baseIncidents();
+let STATE = Object.assign(baseState(), {theme:"light"});
+
+/* ---------- ไอคอน (เส้นแบบ Lucide, ISC license) ---------- */
+const P = {
+  "layout-dashboard":'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  "siren":'<path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.93 4.93.71.71"/><path d="M12 12v6"/>',
+  "chart":'<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17V9"/><path d="M13 17V5"/><path d="M18 17v-3"/>',
+  "file-text":'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "heart-pulse":'<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  "settings":'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  "bell":'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  "shield-check":'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "shield-alert":'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  "shield-x":'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m14.5 9.5-5 5"/><path d="m9.5 9.5 5 5"/>',
+  "shield-off":'<path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/>',
+  "wifi-off":'<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  "circle-check":'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  "eye":'<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "plug-zap":'<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/>',
+  "house":'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "door-open":'<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  "moon":'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  "clock":'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  "timer":'<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
+  "chevron-right":'<path d="m9 18 6-6-6-6"/>',
+  "play":'<polygon points="6 3 20 12 6 21 6 3"/>',
+  "check":'<path d="M20 6 9 17l-5-5"/>',
+  "x":'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  "video":'<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  "radio":'<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+  "server":'<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>',
+  "globe":'<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  "download":'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  "message":'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  "send":'<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  "spline":'<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>',
+  "square-dashed":'<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>',
+  "trash":'<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  "plus":'<path d="M5 12h14"/><path d="M12 5v14"/>',
+  "lock":'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  "flask":'<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
+  "info":'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  "log-in":'<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/>',
+  "image-off":'<line x1="2" x2="22" y1="2" y2="22"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><line x1="13.5" x2="6" y1="13.5" y2="21"/><line x1="18" x2="21" y1="12" y2="15"/><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/>',
+  "rotate":'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+};
+const ic = (n, cls="") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]||""}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- ส่วนประกอบ ---------- */
+const lvChip = (lv) => `<span class="chip lv-${lv}">${ic(LV[lv].icon)}${LV[lv].th}</span>`;
+const stTxt = (st) => st==="open" ? `<span class="open-txt">${ST[st]}</span>` : `<span class="muted">${ST[st]}</span>`;
+
+function scene(){
+  // ฉากรูปทรงเรขาคณิต ใช้แทนเมื่อยังไม่มีภาพจริงที่ assets/cam-front.jpg
+  return `<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="1600" height="900" fill="#1E2723"/><rect width="1600" height="380" fill="#28322D"/>
+    <polygon points="0,900 1600,900 1600,560 0,620" fill="#202925"/><polygon points="0,620 1600,560 1600,540 0,600" fill="#33403A"/>
+    <rect x="980" y="150" width="520" height="420" fill="#2E3934"/><rect x="1130" y="300" width="130" height="250" fill="#1A221E"/><rect x="1320" y="250" width="120" height="90" fill="#3A4741"/>
+    ${Array.from({length:22},(_,k)=>`<rect x="${70+k*40}" y="${330-k*1.1}" width="10" height="${270+k*0.6}" fill="#3C4943"/>`).join("")}
+    <rect x="60" y="320" width="900" height="12" fill="#46544D"/><rect x="60" y="560" width="900" height="10" fill="#46544D"/>
+    <rect x="40" y="290" width="34" height="330" fill="#4A5852"/><rect x="950" y="290" width="34" height="330" fill="#4A5852"/>
+  </svg>`;
+}
+const BOXC = {INTRUDER:"#FF5A5A", SUSPICIOUS:"#F4B740", NORMAL:"#C9D3CE"};
+function cam({det=null, big=true, zones=true, still=false, offline=false}={}){
+  let box="";
+  if(det){ const [x1,y1,x2,y2]=det.bbox, col=BOXC[det.lv]||"#FF5A5A";
+    box=`<rect x="${x1*1600}" y="${y1*900}" width="${(x2-x1)*1600}" height="${(y2-y1)*900}" fill="none" stroke="${col}" stroke-width="5" rx="4"/>
+      <rect x="${x1*1600}" y="${y1*900-56}" width="${det.label.length*24+28}" height="50" rx="8" fill="${col}"/>
+      <text x="${x1*1600+14}" y="${y1*900-20}" fill="#120C0C" font-size="34" font-weight="600" font-family="IBM Plex Sans Thai">${det.label}</text>`; }
+  return `<div class="cam">
+    <div class="photo" data-photo></div>${scene()}
+    <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+      ${zones?`<polygon points="1000,560 1600,520 1600,900 760,900" fill="rgba(61,190,131,.14)" stroke="#3DBE83" stroke-width="3" stroke-dasharray="4 8"/>
+      <polyline points="60,610 990,575" fill="none" stroke="#3DBE83" stroke-width="5" stroke-dasharray="18 12"/>
+      <text x="80" y="595" fill="#BFF0D6" font-size="30" font-family="IBM Plex Sans Thai">รั้วเสมือน</text>`:""}${box}
+    </svg>
+    ${offline?`<div class="offline">${ic("wifi-off","lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>`:""}
+    <span class="badge tl">${still?ic("clock","sm")+"ภาพนิ่ง":`<i class="live-dot"></i>สด`} · กล้องหน้าบ้าน</span>
+    ${big&&!offline?`<span class="badge tr">${ic("video","sm")}วิดีโอ · 15.8 fps</span>`:""}
+    <span class="badge bl"><time data-clock-full>${DATE_TXT} ${tstr()}</time></span>
+  </div>`;
+}
+function thumb(i){
+  if(!i.cam) return `<div class="thumb noimg">${ic("image-off")}</div>`;
+  const [x1,y1,x2,y2]=i.bbox; const col=BOXC[i.lv]||"#C9D3CE";
+  return `<div class="thumb"><div class="photo" data-photo style="position:absolute;inset:0;background-size:cover;background-position:center"></div>
+  <svg viewBox="0 0 160 90" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><polygon points="0,62 160,56 160,90 0,90" fill="#202925"/><rect x="${x1*160}" y="${y1*90}" width="${(x2-x1)*160}" height="${(y2-y1)*90}" fill="none" stroke="${col}" stroke-width="2"/></svg></div>`;
+}
+const SENS = {
+  pirFront:{name:"PIR หน้าบ้าน", txt:{idle:"ไม่มีการเคลื่อนไหว", motion:"ตรวจพบการเคลื่อนไหว"}},
+  doorFront:{name:"ประตูหน้า", txt:{closed:"ปิด", open:"เปิด"}},
+  doorBack:{name:"ประตูหลัง", txt:{closed:"ปิด", open:"เปิด"}},
+  pirBack:{name:"PIR หลังบ้าน", txt:{idle:"ไม่มีการเคลื่อนไหว", motion:"ตรวจพบการเคลื่อนไหว"}},
+};
+const sCol = (st) => (st==="motion"||st==="open") ? "var(--red)" : st==="closed" ? "var(--green)" : "var(--grey)";
+const sCls = (st) => (st==="motion"||st==="open") ? "alert" : st==="closed" ? "ok" : "idle";
+function plan(){
+  const s=STATE.sensors, camC = STATE.camOnline ? "var(--green)" : "var(--amber)";
+  const ring=(cx,cy,st)=> (st==="motion"||st==="open")?`<circle cx="${cx}" cy="${cy}" r="15" fill="none" stroke="var(--red)" stroke-width="2" opacity=".5"/>`:"";
+  return `<svg class="plan" viewBox="0 0 320 230" role="img" aria-label="แผนผังบ้านและตำแหน่งเซ็นเซอร์">
+    <rect x="10" y="10" width="300" height="200" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
+    <rect x="70" y="40" width="180" height="110" rx="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
+    <text x="160" y="100" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตัวบ้าน</text>
+    <line x1="120" y1="210" x2="200" y2="210" stroke="var(--surface-2)" stroke-width="6"/>
+    <text x="160" y="226" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="IBM Plex Sans Thai">ประตูรั้ว · ถนน</text>
+    <path d="M160 196 L120 168 L200 168 Z" fill="color-mix(in srgb,${camC} 18%,transparent)"/>
+    <circle cx="160" cy="196" r="9" fill="${camC}"/><text x="176" y="200" font-size="12" fill="var(--ink)" font-family="IBM Plex Sans Thai">กล้อง</text>
+    <rect x="148" y="146" width="24" height="8" rx="2" fill="${sCol(s.doorFront.st)}"/>
+    <rect x="148" y="36" width="24" height="8" rx="2" fill="${sCol(s.doorBack.st)}"/>${ring(160,40,s.doorBack.st)}
+    <circle cx="232" cy="164" r="8" fill="${sCol(s.pirFront.st)}"/>${ring(232,164,s.pirFront.st)}
+    <circle cx="232" cy="24" r="8" fill="${sCol(s.pirBack.st)}"/>${ring(232,24,s.pirBack.st)}
+    <rect x="80" y="120" width="22" height="18" rx="3" fill="${STATE.siren?"var(--red)":"var(--ink)"}"/><text x="108" y="134" font-size="11" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตู้ควบคุม</text>
+  </svg>`;
+}
+
+/* ---------- กราฟ ---------- */
+function stackedBars(){
+  const t=INCIDENTS.filter(i=>i.day==="วันนี้"), cnt=lv=>t.filter(i=>i.lv===lv).length;
+  const days=[["จ. 5",1,1,0],["อ. 6",2,0,0],["พ. 7",3,1,1],["พฤ. 8",1,0,0],["ศ. 9",4,2,0],["ส. 10",3,2,0],["อา. 11",cnt("SUSPICIOUS"),cnt("INTRUDER"),cnt("FAIL_SAFE")]];
+  const W=640,H=250,L=36,B=34,T=24,max=Math.max(8,Math.ceil(Math.max(...days.map(d=>d[1]+d[2]+d[3]))/2)*2),bw=44,step=(W-L-16)/days.length;
+  const y=v=>H-B-(v/max)*(H-B-T);
+  let g=""; for(let v=0;v<=max;v+=2) g+=`<line class="gl" x1="${L}" x2="${W-8}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  let bars=""; days.forEach((d,k)=>{const x=L+k*step+(step-bw)/2; let acc=0;
+    [["SUSPICIOUS","var(--amber)",d[1]],["INTRUDER","var(--red)",d[2]],["FAIL_SAFE","var(--purple)",d[3]]].forEach(([n,c,v])=>{ if(!v) return; bars+=`<rect x="${x}" y="${y(acc+v)}" width="${bw}" height="${y(acc)-y(acc+v)}" fill="${c}" rx="3"><title>${LV[n].th} ${v}</title></rect>`; acc+=v; });
+    bars+=`<text class="val" x="${x+bw/2}" y="${y(acc)-6}" text-anchor="middle">${acc}</text><text x="${x+bw/2}" y="${H-12}" text-anchor="middle">${d[0]}</text>`;});
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="จำนวนเหตุการณ์ 7 วันแยกตามระดับ">${g}${bars}</svg>`;
+}
+function heat(){
+  const days=["จ.","อ.","พ.","พฤ.","ศ.","ส.","อา."], seed=[0,0,1,2,0,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1,1,2,3,2];
+  const W=640,H=200,L=34,T=8,cw=(W-L-4)/24,ch=(H-T-24)/7; let s="";
+  days.forEach((d,r)=>{ s+=`<text x="${L-6}" y="${T+r*ch+ch/2+4}" text-anchor="end">${d}</text>`;
+    for(let h=0;h<24;h++){ const v=Math.max(0,seed[h]+((r*7+h*3)%5===0?1:0)-((r+h)%4===0?1:0)); const a=[0,.22,.45,.7,.9][Math.min(v,4)];
+      s+=`<rect x="${L+h*cw+1}" y="${T+r*ch+1}" width="${cw-2}" height="${ch-2}" rx="3" fill="${v?`color-mix(in srgb,var(--ink) ${a*100}%,var(--surface))`:"var(--grey-tint)"}"><title>${d} ${h}:00 · ${v} เรื่อง</title></rect>`; } });
+  for(let h=0;h<24;h+=3) s+=`<text x="${L+h*cw+cw/2}" y="${H-6}" text-anchor="middle">${String(h).padStart(2,"0")}</text>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="ช่วงเวลาที่เกิดเหตุการณ์ วัน × ชั่วโมง">${s}</svg>`;
+}
+function hbars(rows){
+  const W=640,L=230,rh=34,H=rows.length*rh+8,max=Math.max(...rows.map(r=>r[1]));
+  let s=""; rows.forEach((r,k)=>{const w=(r[1]/max)*(W-L-60), y=k*rh+6;
+    s+=`<text x="${L-12}" y="${y+18}" text-anchor="end" style="fill:var(--ink)">${r[0]}</text><rect x="${L}" y="${y+5}" width="${Math.max(w,2)}" height="18" rx="4" fill="${r[2]}"/><text class="val" x="${L+w+8}" y="${y+19}">${r[1]}</text>`;});
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+
+/* ---------- หน้า ---------- */
+function todayStats(){
+  const t=INCIDENTS.filter(i=>i.day==="วันนี้");
+  const avg=(STATE.latencies.reduce((a,b)=>a+b,0)/STATE.latencies.length).toFixed(1);
+  return {n:t.length, intr:t.filter(i=>i.lv==="INTRUDER").length, fp:t.filter(i=>(i.verdict||"").includes("ผิด")).length, avg};
+}
+function pageDashboard(){
+  const open = INCIDENTS.filter(i=>i.st!=="closed");
+  const m = MODES[STATE.mode], s=STATE.sensors, ts=todayStats();
+  return `
+  <div class="dash">
+    <div class="stack">
+      ${cam({det:STATE.cam, offline:!STATE.camOnline})}
+      <div class="card today" aria-label="สถิติวันนี้">
+        <div><div class="v num">${ts.n}</div><div class="l">เหตุการณ์วันนี้</div></div>
+        <div><div class="v num" style="color:var(--red)">${ts.intr}</div><div class="l">ผู้บุกรุก</div></div>
+        <div><div class="v num">${ts.fp}</div><div class="l">แจ้งเตือนผิด</div></div>
+        <div><div class="v num">${ts.avg}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
+      </div>
+    </div>
+    <div class="stack">
+      <section class="card" aria-labelledby="h-mode">
+        <div class="card-h"><h2 id="h-mode">โหมดการทำงาน</h2>${STATE.spotlight?`<span class="act chip lv-SUSPICIOUS">ไฟสปอตไลต์เปิด</span>`:""}</div>
+        <div class="card-b stack">
+          <div class="seg" role="group" aria-label="เลือกโหมด">
+            ${Object.entries(MODES).map(([k,v])=>`<button type="button" data-mode="${k}" aria-pressed="${STATE.mode===k}">${ic(v.icon)}${v.th}</button>`).join("")}
+          </div>
+          <p class="small muted">${m.th} · ${STATE.modeNote}${STATE.mode!=="home"?" · ตามตารางจะเปลี่ยนเป็นอยู่บ้านเวลา 06:00":""}</p>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-plan">
+        <div class="card-h"><h2 id="h-plan">เซ็นเซอร์รอบบ้าน</h2><span class="act small muted">ตู้ควบคุมออนไลน์</span></div>
+        <div class="card-b">
+          ${plan()}
+          <ul class="sensors" style="margin-top:8px">
+            ${Object.entries(SENS).map(([k,d])=>`<li><span class="sd ${sCls(s[k].st)}"></span><span>${d.name} · ${d.txt[s[k].st]}</span><time class="small muted">${s[k].t}</time></li>`).join("")}
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+  <section class="card" aria-labelledby="h-open">
+    <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด</h2><a class="act" href="#/incidents">ดูทั้งหมด ${INCIDENTS.length} รายการ</a></div>
+    ${open.length?`<ul class="inc-list">${open.map(incRow).join("")}</ul>`:`<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ค้าง ระบบกำลังเฝ้าตามโหมดปัจจุบัน</div>`}
+  </section>`;
+}
+const incRow = (i) => `<li><a class="inc ${i.fresh?"new":""}" href="#/incidents/${i.id}">${thumb(i)}
+  <div><div class="row" style="gap:8px;flex-wrap:wrap">${lvChip(i.lv)}<span class="t">${esc(i.title)}</span></div>
+  <div class="m"><span>${i.src}</span><time>${i.day} ${i.start}</time><span>${i.ev} เหตุย่อย</span><span>${ST[i.st]}</span>${i.test?`<span class="tag test">${ic("flask","sm")}ฉากทดสอบ</span>`:""}</div></div>
+  <span class="go btn">ดู ${ic("chevron-right","sm")}</span></a></li>`;
+
+function pageIncidents(){
+  return `
+  <div class="filters" role="toolbar" aria-label="ตัวกรอง">
+    <button class="fbtn" aria-pressed="true">ทุกระดับ</button>
+    ${["SUSPICIOUS","INTRUDER","FAIL_SAFE"].map(k=>`<button class="fbtn" aria-pressed="false">${LV[k].th}</button>`).join("")}
+    <span class="fsep"></span>
+    <button class="fbtn" aria-pressed="true">ทุกสถานะ</button><button class="fbtn" aria-pressed="false">ยังเปิดอยู่</button><button class="fbtn" aria-pressed="false">ปิดแล้ว</button>
+    <span class="fsep"></span>
+    <button class="fbtn" aria-pressed="false">วันนี้</button><button class="fbtn" aria-pressed="true">7 วัน</button><button class="fbtn" aria-pressed="false">30 วัน</button>
+    <a class="btn" href="#/reports" style="margin-left:auto">${ic("download")}ส่งออก CSV</a>
+  </div>
+  <section class="card">
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>ภาพ</th><th>เรื่อง</th><th>ระดับ</th><th class="hide-m">แหล่ง</th><th>เริ่ม</th><th class="hide-m">เหตุย่อย</th><th>สถานะ</th><th class="hide-m">ผลตรวจของเจ้าของบ้าน</th></tr></thead>
+      <tbody>${INCIDENTS.map(i=>`<tr>
+        <td>${thumb(i)}</td>
+        <td><a class="t" href="#/incidents/${i.id}" style="color:inherit;text-decoration:none">${esc(i.title)}</a><div class="small muted mono">#${i.id}${i.test?` <span class="tag test">${ic("flask","sm")}ฉากทดสอบ</span>`:""}</div></td>
+        <td>${lvChip(i.lv)}</td><td class="hide-m">${i.src}</td>
+        <td class="num" style="white-space:nowrap">${i.day}<br><span class="muted">${i.start}</span></td>
+        <td class="hide-m num">${i.ev}</td><td>${stTxt(i.st)}</td>
+        <td class="hide-m">${i.verdict||`<span class="muted">รอติดป้าย</span>`}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <div class="card-b small muted" style="border-top:1px solid var(--line)">แสดง ${INCIDENTS.length} เรื่องในช่วง 7 วัน · เหตุระดับปกติไม่แสดงในรายการนี้ (ดูได้ในหน้าสรุปผล)</div>
+  </section>`;
+}
+
+const EVC = {SUSPICIOUS:"var(--amber)", INTRUDER:"var(--red)", FAIL_SAFE:"var(--purple)", OK:"var(--green)", NOTE:"var(--ink)", NORMAL:"var(--grey)"};
+function pageDetail(id){
+  const i = INCIDENTS.find(x=>x.id==id) || INCIDENTS[0];
+  const evs = i.events || [[i.start, i.lv, i.title, i.src]];
+  return `
+  <div class="row" style="flex-wrap:wrap;gap:10px">${lvChip(i.lv)}${stTxt(i.st)}<span class="small muted mono">#${i.id}</span>${i.test?`<span class="tag test">${ic("flask","sm")}ฉากทดสอบ</span>`:""}</div>
+  <div class="row" style="flex-wrap:wrap;gap:12px;margin-top:-8px">
+    <h1 style="flex:1;min-width:240px">${esc(i.title)}</h1>
+    ${i.st==="open"?`<button class="btn primary" type="button" data-ack="${i.id}">${ic("check")}รับทราบ</button>`:""}
+    ${i.st!=="closed"?`<button class="btn" type="button" data-close="${i.id}">ปิดเรื่อง</button>`:""}
+  </div>
+  <div class="detail">
+    <div class="stack">
+      <div class="card" style="overflow:hidden">
+        ${i.cam ? cam({det:{bbox:i.bbox, lv:i.lv==="INTRUDER"?"INTRUDER":"SUSPICIOUS", label:"บุคคล 0.91"}, big:false})
+          : `<div class="noimg-big">${ic("image-off","lg")}<div><b>ไม่มีภาพยืนยัน</b><br><span class="small">จุดนี้ไม่มีกล้อง ระบบตัดสินจากเซ็นเซอร์ประตูและ PIR</span></div></div>`}
+        ${i.cam?`<div class="clipbar">
+          <button class="iconbtn" type="button" aria-label="เล่นคลิป">${ic("play")}</button>
+          <div class="track" aria-hidden="true"><span class="pre"></span><span class="ev" style="left:27%"></span><span class="ev" style="left:41%"></span></div>
+          <span class="small muted num">0:00 / 0:22</span></div>
+        <div class="card-b small muted" style="border-top:1px solid var(--line);padding-block:10px">คลิปเริ่ม 6 วินาทีก่อนเกิดเหตุ (ช่วงสีเทา) · เส้นแดงคือเวลาที่ระบบตรวจพบ</div>`:""}
+      </div>
+      <section class="card">
+        <div class="card-h"><h2>ไทม์ไลน์</h2><span class="act small muted">${evs.length} เหตุย่อย</span></div>
+        <div class="card-b"><ul class="timeline">
+          ${evs.map(e=>`<li><time class="tm">${e[0]}</time><span class="dot" style="background:${EVC[e[1]]||"var(--ink)"}"></span><div><b>${esc(e[2])}</b><div class="small muted">${esc(e[3]||"")}</div></div></li>`).join("")}
+        </ul></div>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <div class="card-h"><h2>ผลจากแบบจำลองภาษาภาพ</h2><span class="act small muted">Qwen3-VL-4B</span></div>
+        <div class="card-b stack">${i.vlm
+          ? `<p class="vlm">${esc(i.vlm.text)}</p><dl class="kv"><dt>พฤติกรรม</dt><dd>${esc(i.vlm.label)}</dd><dt>รูปแบบคำตอบ</dt><dd>ถูกต้อง</dd></dl>`
+          : `<p class="muted">${i.cam?"กำลังรอผลจากแบบจำลอง หรือไม่ได้ส่งเหตุนี้ให้แบบจำลองวิเคราะห์":"ไม่มีภาพจึงไม่ได้ส่งให้แบบจำลองวิเคราะห์"}</p>`}</div>
+      </section>
+      ${i.rule?`<section class="card"><div class="card-h"><h2>ทำไมระบบตัดสินแบบนี้</h2></div>
+        <div class="card-b stack"><div class="rule">${esc(i.rule)}</div>${i.ruleNote?`<p class="small muted">${esc(i.ruleNote)}</p>`:""}</div></section>`:""}
+      ${i.actions?`<section class="card"><div class="card-h"><h2>สิ่งที่ระบบทำ</h2></div>
+        <div class="card-b"><ul class="sensors">${i.actions.map(a=>`<li><span class="sd ${a[0]}"></span><span>${esc(a[1])}</span><time class="small muted">${a[2]}</time></li>`).join("")}</ul></div></section>`:""}
+      <section class="card">
+        <div class="card-h"><h2>เหตุการณ์นี้เป็นเหตุจริงไหม</h2></div>
+        <div class="card-b stack">
+          <div class="row"><button class="btn primary" type="button" style="flex:1" data-verdict="เหตุจริง">${ic("check")}เหตุจริง</button><button class="btn" type="button" style="flex:1" data-verdict="แจ้งเตือนผิด">${ic("x")}แจ้งเตือนผิด</button></div>
+          <div><p class="small muted" style="margin-bottom:8px">ถ้าแจ้งเตือนผิด สาเหตุคือ</p>
+          <div class="reasons">${["สัตว์เลี้ยง","คนส่งของ","คนในบ้าน","รถ","เงาหรือแสง","ฝนหรือลม","อื่น ๆ"].map(r=>`<button class="fbtn" type="button" aria-pressed="false">${r}</button>`).join("")}</div></div>
+          <p class="note">${ic("info","sm")}ผลที่ติดป้ายใช้คำนวณ Precision และจำนวนการแจ้งเตือนผิดต่อวันในบทที่ 4${i.verdict?` · ติดป้ายแล้ว: <b>${esc(i.verdict)}</b>`:""}</p>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function pageSummary(){
+  const lineN = 21 + (STATE.lineSent||0);
+  return `
+  <div class="filters"><button class="fbtn" aria-pressed="true">7 วัน</button><button class="fbtn" aria-pressed="false">30 วัน</button><span class="small muted" style="margin-left:8px">5–11 ต.ค. 2569</span></div>
+  <div class="grid-2">
+    <section class="card"><div class="card-h"><h2>เหตุการณ์ต่อวัน</h2></div>
+      <div class="card-b stack">${stackedBars()}<div class="legend"><span><i style="background:var(--amber)"></i>น่าสงสัย</span><span><i style="background:var(--red)"></i>ผู้บุกรุก</span><span><i style="background:var(--purple)"></i>ระบบขัดข้อง</span></div></div></section>
+    <section class="card"><div class="card-h"><h2>ช่วงเวลาที่เกิดเหตุ</h2><span class="act small muted">วัน × ชั่วโมง</span></div>
+      <div class="card-b stack">${heat()}<div class="legend"><span><i style="background:var(--grey-tint)"></i>ไม่มี</span><span><i style="background:color-mix(in srgb,var(--ink) 45%,var(--surface))"></i>2 เรื่อง</span><span><i style="background:color-mix(in srgb,var(--ink) 90%,var(--surface))"></i>4 เรื่องขึ้นไป</span></div></div></section>
+    <section class="card"><div class="card-h"><h2>พฤติกรรมที่พบ</h2></div>
+      <div class="card-b">${hbars([["คนเดินผ่านนอกรั้ว",142,"var(--grey)"],["ยืนวนเวียน",9,"var(--amber)"],["อยู่หน้าประตูช่วงสั้น",8,"var(--amber)"],["ข้ามรั้วเสมือน",5,"var(--red)"],["ประตูหลังเปิด + PIR",3,"var(--red)"],["ปีนรั้ว",2,"var(--red)"],["กล้องขาดการเชื่อมต่อ",2,"var(--purple)"]])}</div></section>
+    <section class="card"><div class="card-h"><h2>การแจ้งเตือนที่ส่งออก</h2></div>
+      <div class="card-b stack">${hbars([["LINE",lineN,"var(--green)"],["Telegram · ฉากทดสอบ",14,"var(--muted)"],["Telegram · สำรองเมื่อ LINE ส่งไม่ได้",STATE.tgFallback||1,"var(--muted)"]])}
+      ${quotaBar()}</div></section>
+  </div>`;
+}
+const quotaBar = () => `<div><div class="row small" style="justify-content:space-between"><span>โควตา LINE เดือนนี้</span><span class="num">${STATE.lineQuota} / 300 ข้อความ</span></div><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,STATE.lineQuota/3)}%;${STATE.lineQuota>=240?"background:var(--amber)":""}"></i></div></div>`;
+
+function pageReports(){
+  const K=[
+    ["Recall ของผู้บุกรุก","ฉากบุกรุกที่ตัดสินเป็น INTRUDER ÷ ฉากบุกรุกทั้งหมด","≥ 90% ทั้งกลางวันและกลางคืน","กลางวัน 10/10 · กลางคืน 9/10",1],
+    ["Precision ของการแจ้งเตือน","แจ้งเตือนถูกต้อง ÷ แจ้งเตือนทั้งหมด","≥ 80%","86% (31/36)",1],
+    ["แจ้งเตือนผิดต่อวัน","นับระหว่างติดตั้งจริง 7 วัน","≤ 2 ครั้ง/วัน","0.7 ครั้ง/วัน",1],
+    ["เวลาแจ้งเตือน","ข้ามรั้วเสมือน → ข้อความถึงโทรศัพท์","≤ 5 วิ (ไม่รวม VLM) · ≤ 10 วิ (รวม VLM)","p95 4.1 วิ · 8.2 วิ",1],
+    ["ความเร็วตัวตรวจจับ","TensorRT ขณะรันพร้อม VLM","≥ 15 FPS ต่อกล้อง","16.4 FPS",1],
+    ["VLM ตอบผิดรูปแบบ","IsValid เป็นเท็จ ÷ จำนวนครั้งที่เรียก","≤ 1%","0.4% (1/236)",1],
+    ["mAP50 ตัวตรวจจับ","ชุดทดสอบ แยกกลางวันและกลางคืน","วัดและรายงาน","รอผลชุดทดสอบ",0],
+    ["ความเสถียร","เปิดใช้งานต่อเนื่อง","7 วัน ไม่ค้าง หรือกู้คืนได้เอง","วันที่ 5 จาก 7",0],
+  ];
+  const R=[["ปีนรั้วในเวลากลางคืน","ผู้บุกรุก","ผู้บุกรุก"],["เปิดประตูหลังขณะไม่อยู่บ้าน","ผู้บุกรุก","ผู้บุกรุก"],["สวมหมวกกันน็อกเดินวนหน้าบ้าน","น่าสงสัย","น่าสงสัย"],["คนส่งพัสดุวางของแล้วเดินออก","น่าสงสัยระดับเบา","น่าสงสัยระดับเบา"],["ถอดสายกล้อง","ระบบขัดข้อง","ระบบขัดข้อง"]];
+  return `
+  <section class="card">
+    <div class="card-h"><h2>ตัวชี้วัดตามตารางที่ 3.20</h2><span class="act small muted">ข้อมูลจำลองในโหมดสาธิต</span></div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>ตัวชี้วัด</th><th class="hide-m">วิธีวัด</th><th>ค่าเป้าหมาย</th><th>ผล</th><th>สถานะ</th></tr></thead>
+      <tbody>${K.map(k=>`<tr><td class="t">${k[0]}</td><td class="hide-m muted">${k[1]}</td><td>${k[2]}</td><td class="num">${k[3]}</td><td>${k[4]?`<span class="pass">${ic("circle-check","sm")}ผ่าน</span>`:`<span class="pending">${ic("clock","sm")}กำลังวัด</span>`}</td></tr>`).join("")}</tbody>
+    </table></div>
+  </section>
+  <div class="grid-2">
+    <section class="card"><div class="card-h"><h2>ฉากทดสอบล่าสุด</h2></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ฉาก (ตารางที่ 3.21)</th><th>คาดหวัง</th><th>ระบบตัดสิน</th><th></th></tr></thead>
+      <tbody>${R.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td><span class="pass">${ic("check","sm")}ตรง</span></td></tr>`).join("")}</tbody></table></div></section>
+    <section class="card"><div class="card-h"><h2>ส่งออกรายงาน</h2></div>
+      <form class="card-b stack" onsubmit="event.preventDefault();toast({app:'sys',title:'สร้างรายงานแล้ว',body:'ในระบบจริงจะดาวน์โหลดไฟล์ทันที (เดโมไม่สร้างไฟล์)'})">
+        <div class="row" style="gap:12px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:140px"><label for="r-from">ตั้งแต่</label><input id="r-from" class="input" value="5 ต.ค. 2569"></div><div class="field" style="flex:1;min-width:140px"><label for="r-to">ถึง</label><input id="r-to" class="input" value="11 ต.ค. 2569"></div></div>
+        <div class="field"><label for="r-fmt">รูปแบบไฟล์</label><select id="r-fmt" class="input"><option>CSV (เปิดด้วย Excel)</option><option>PDF</option></select></div>
+        <label class="row small"><input type="checkbox" id="r-test"> รวมฉากทดสอบ (ปกติแยกออกจากการใช้งานจริง)</label>
+        <button class="btn primary" type="submit">${ic("download")}ส่งออกรายงาน</button>
+      </form></section>
+  </div>`;
+}
+
+function pageHealth(){
+  const row=(name,st,metric,seen)=>`<tr><td class="t">${name}</td><td>${st==="ok"?`<span class="chip lv-OK">${ic("circle-check")}ปกติ</span>`:`<span class="chip lv-INTRUDER">${ic("x")}ขาดการติดต่อ</span>`}</td><td class="num">${metric}</td><td class="num muted">${seen}</td></tr>`;
+  const grp=(title,icon,rows,desc)=>`<section class="card"><div class="card-h">${ic(icon)}<h2>${title}</h2><span class="act small muted">${desc}</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ส่วนประกอบ</th><th>สถานะ</th><th>ค่าที่วัดได้</th><th>เห็นล่าสุด</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  const camSt = STATE.camOnline && STATE.status!=="down" ? "ok":"down";
+  return `<div class="grid-2">
+    ${grp("ทางภาพ","video",row("กล้องหน้าบ้าน (go2rtc)",camSt,camSt==="ok"?"2560×1440 · H.264":"–",camSt==="ok"?"2 วินาทีที่แล้ว":"กำลังเชื่อมต่อใหม่")+row("ตัวตรวจจับ YOLO11m","ok","16.4 FPS","1 วินาทีที่แล้ว")+row("แบบจำลองภาษาภาพ","ok","ตอบเฉลี่ย 1.6 วินาที","1 นาทีที่แล้ว"),"ใช้ได้เมื่อได้เฟรมภายใน 30 วินาที")}
+    ${grp("ทางเซ็นเซอร์และไซเรน","radio",row("ตู้ควบคุม ESP32",STATE.status==="down"?"down":"ok","สัญญาณ −63 dBm","3 วินาทีที่แล้ว")+row("ประตูหน้า / ประตูหลัง","ok","สายปกติ (EOL)","3 วินาทีที่แล้ว")+row("PIR หน้า / หลัง","ok","–","3 วินาทีที่แล้ว")+row("MQTT broker","ok","ต่ออยู่ 3 client","1 วินาทีที่แล้ว"),"ใช้ได้เมื่อ heartbeat ภายใน 15 วินาที")}
+    ${grp("เครื่องแม่ข่าย","server",row("GPU RTX 4070","ok","VRAM 9.6 / 12 GB · 62 °C","1 วินาทีที่แล้ว")+row("พื้นที่ดิสก์","ok","ใช้ 41% · ภาพเก็บ 30 วัน","1 นาทีที่แล้ว")+row("ฐานข้อมูล PostgreSQL","ok","สำรองล่าสุด 03:00","1 วินาทีที่แล้ว"),"PC ในบ้าน")}
+    ${grp("การเชื่อมต่อนอกบ้าน","globe",row("Cloudflare Tunnel","ok","app และ hook ใช้ได้","5 วินาทีที่แล้ว")+row("Tailscale","ok","ผู้ใช้ออนไลน์ 1 เครื่อง","5 วินาทีที่แล้ว")+row("LINE Messaging API",STATE.lineFail?"down":"ok",`โควตา ${STATE.lineQuota} / 300`,STATE.lineFail?"ส่งไม่สำเร็จ":"เมื่อสักครู่")+row("Telegram (สำรอง)","ok","พร้อมส่ง","10:05:33"),"ไม่กระทบการตรวจจับในบ้าน")}
+  </div>`;
+}
+
+function settingsTabs(t){
+  const T=[["zones","รั้วเสมือนและพื้นที่"],["schedule","ตารางโหมด"],["notify","การแจ้งเตือน"],["users","ผู้ใช้"]];
+  return `<nav class="tabs" aria-label="หมวดการตั้งค่า">${T.map(([k,v])=>`<a href="#/settings/${k}" ${t===k?'aria-current="page"':""}>${v}</a>`).join("")}</nav>`;
+}
+function pageSettings(t){
+  t = t || "zones"; let body="";
+  if(t==="zones") body = `
+  <div class="zone-ed">
+    <section class="card" style="overflow:hidden">
+      <div class="card-h"><h2>กล้องหน้าบ้าน</h2><div class="act tool">
+        <button class="btn sm" type="button">${ic("spline")}เส้นรั้ว</button><button class="btn sm" type="button">${ic("square-dashed")}พื้นที่</button><button class="btn sm" type="button">${ic("trash")}ลบจุด</button></div></div>
+      <div style="position:relative">${cam({big:false, still:true})}
+        <svg viewBox="0 0 1600 900" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3" aria-hidden="true">
+          ${[[60,610],[990,575],[1000,560],[1600,520],[760,900]].map(([x,y])=>`<rect x="${x-10}" y="${y-10}" width="20" height="20" rx="4" fill="#fff" stroke="#157A4F" stroke-width="4"/>`).join("")}
+          <polygon points="1180,250 1470,240 1480,560 1190,570" fill="rgba(20,20,20,.75)" stroke="#fff" stroke-width="2" stroke-dasharray="6 6"/>
+          <text x="1325" y="410" text-anchor="middle" fill="#fff" font-size="28" font-family="IBM Plex Sans Thai">บังบ้านข้างเคียง</text>
+        </svg>
+      </div>
+      <div class="card-b small muted" style="border-top:1px solid var(--line)">ลากจุดสีขาวเพื่อแก้รูปร่าง · พิกัดบันทึกเป็นสัดส่วน 0–1 ของภาพ จึงใช้ได้ทุกความละเอียด</div>
+    </section>
+    <div class="stack">
+      <section class="card"><div class="card-h"><h2>พื้นที่ทั้งหมด</h2><button class="btn sm act" type="button">${ic("plus")}เพิ่ม</button></div>
+        <div class="card-b"><ul class="zl">
+          <li aria-selected="true"><span class="sd ok"></span><span><b>รั้วหน้าบ้าน</b><br><span class="small muted">เส้นรั้ว · ข้ามเข้า = ผู้บุกรุก</span></span><span class="small muted">ไม่อยู่บ้าน, กลางคืน</span></li>
+          <li><span class="sd ok" style="opacity:.6"></span><span><b>หน้าประตูบ้าน</b><br><span class="small muted">พื้นที่เฝ้าระวัง · วนเวียนเกิน 30 วินาที</span></span><span class="small muted">ทุกโหมด</span></li>
+          <li><span class="sd idle"></span><span><b>บังบ้านข้างเคียง</b><br><span class="small muted">ปิดบังความเป็นส่วนตัว</span></span><span class="small muted">ตลอดเวลา</span></li>
+        </ul></div></section>
+      <section class="card"><div class="card-h"><h2>รั้วหน้าบ้าน</h2></div>
+        <form class="card-b stack" onsubmit="event.preventDefault();pinModal('บันทึกพื้นที่','การแก้รั้วเสมือนต้องใส่ PIN',()=>toast({app:'sys',title:'บันทึกพื้นที่แล้ว',body:'ตัวตรวจจับโหลดพื้นที่ฉบับที่ 8'}))">
+          <div class="field"><label for="z-name">ชื่อ</label><input id="z-name" class="input" value="รั้วหน้าบ้าน"></div>
+          <div class="field"><label for="z-dir">ทิศทางที่ถือว่าบุกรุก</label><select id="z-dir" class="input"><option>ข้ามเข้าในบ้าน</option><option>ข้ามออก</option><option>ทั้งสองทาง</option></select></div>
+          <div class="field"><label>ใช้ในโหมด</label><div class="filters"><button type="button" class="fbtn" aria-pressed="false">อยู่บ้าน</button><button type="button" class="fbtn" aria-pressed="true">ไม่อยู่บ้าน</button><button type="button" class="fbtn" aria-pressed="true">กลางคืน</button></div></div>
+          <button class="btn primary" type="submit">${ic("lock")}บันทึก (ต้องใส่ PIN)</button>
+          <p class="note">${ic("circle-check","sm")}ตัวตรวจจับใช้พื้นที่ฉบับที่ 7 แล้ว</p>
+        </form></section>
+    </div>
+  </div>`;
+  if(t==="schedule"){
+    const days=["จ.","อ.","พ.","พฤ.","ศ.","ส.","อา."];
+    const cell=(d,h)=>{ if(h>=22||h<5) return "n"; if(d<5&&h>=8&&h<17) return "a"; return ""; };
+    body = `<section class="card"><div class="card-h"><h2>ตารางเปลี่ยนโหมดอัตโนมัติ</h2><button class="btn sm act" type="button">${ic("plus")}เพิ่มช่วงเวลา</button></div>
+      <div class="card-b stack">
+        <div class="week"><span></span>${Array.from({length:24},(_,h)=>`<span class="h">${h%3===0?String(h).padStart(2,"0"):""}</span>`).join("")}
+        ${days.map((d,k)=>`<span class="d">${d}</span>${Array.from({length:24},(_,h)=>`<i class="${cell(k,h)}" title="${d} ${h}:00"></i>`).join("")}`).join("")}</div>
+        <div class="legend"><span><i style="background:color-mix(in srgb,var(--purple) 55%,var(--surface))"></i>กลางคืน 22:00–05:00 ทุกวัน</span><span><i style="background:color-mix(in srgb,var(--amber) 45%,var(--surface))"></i>ไม่อยู่บ้าน 08:00–17:00 จ.–ศ.</span><span><i style="background:var(--grey-tint)"></i>อยู่บ้าน</span></div>
+        <p class="note">${ic("info","sm")}ตารางเปลี่ยนโหมดเฉพาะตอนถึงเวลา ถ้าเปลี่ยนเองระหว่างช่วง โหมดที่ตั้งเองจะอยู่จนถึงรอบเปลี่ยนถัดไป</p>
+      </div></section>`;
+  }
+  if(t==="notify") body = `
+  <div class="grid-2">
+    <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip lv-OK">${ic("circle-check")}ผูกแล้ว 2 คน</span></div>
+      <div class="card-b">
+        <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" checked aria-label="ส่งเข้า LINE"><span></span></label></div>
+        <div class="sw-row"><div class="txt"><b>ฉากทดสอบส่งเข้า LINE</b><span>เปิดชั่วคราวตอนเดโมให้กรรมการดู แล้วปิดหลังเดโม</span></div><label class="switch"><input type="checkbox" aria-label="ฉากทดสอบส่งเข้า LINE"><span></span></label></div>
+        <div class="sw-row" style="display:block">${quotaBar()}<p class="small muted" style="margin-top:6px">ส่ง LINE เฉพาะระดับผู้บุกรุกและระบบขัดข้อง ไม่เกิน 5 ข้อความต่อชั่วโมง</p></div>
+      </div></section>
+    <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip lv-OK">${ic("circle-check")}ผูกแล้ว 1 คน</span></div>
+      <div class="card-b">
+        <div class="sw-row"><div class="txt"><b>ใช้เมื่อ LINE ส่งไม่สำเร็จ</b><span>เช่น โควตาหมดหรือ LINE ไม่ตอบ</span></div><label class="switch"><input type="checkbox" checked aria-label="ใช้ Telegram สำรอง"><span></span></label></div>
+        <div class="sw-row"><div class="txt"><b>รับข้อความจากฉากทดสอบ</b><span>ฉากทดสอบไม่ใช้โควตา LINE</span></div><label class="switch"><input type="checkbox" checked aria-label="รับข้อความจากฉากทดสอบ"><span></span></label></div>
+        <div class="sw-row"><div class="txt"><b>ผูกบัญชีเพิ่ม</b><span>สร้างรหัสใช้ครั้งเดียว อายุ 10 นาที</span></div><button class="btn sm" type="button">${ic("plus")}สร้างลิงก์ผูกบัญชี</button></div>
+      </div></section>
+    <section class="card" style="grid-column:1/-1"><div class="card-h"><h2>ระดับที่แจ้งเตือน</h2></div>
+      <div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ระดับ</th><th>มือถือ</th><th>ไซเรน</th><th>ไฟสปอตไลต์</th></tr></thead><tbody>
+        <tr><td>${lvChip("INTRUDER")}</td><td>LINE ทันที + ภาพ</td><td>เปิด (กลางคืนต้องมีเซ็นเซอร์ยืนยัน)</td><td>เปิด</td></tr>
+        <tr><td>${lvChip("SUSPICIOUS")}</td><td>Telegram + ภาพ</td><td>ไม่เปิด</td><td>เปิด</td></tr>
+        <tr><td>${lvChip("FAIL_SAFE")}</td><td>LINE ข้อความ</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
+        <tr><td>${lvChip("NORMAL")}</td><td>ไม่แจ้ง</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
+      </tbody></table></div></div></section>
+  </div>`;
+  if(t==="users") body = `<section class="card"><div class="card-h"><h2>ผู้ใช้</h2><button class="btn sm act" type="button">${ic("plus")}เพิ่มสมาชิก</button></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ชื่อ</th><th>บทบาท</th><th>ช่องทางแจ้งเตือน</th><th>ใช้งานล่าสุด</th></tr></thead><tbody>
+      <tr><td class="t">เจ้าของบ้าน</td><td>เจ้าของ</td><td>LINE, Telegram</td><td class="num muted">เมื่อสักครู่</td></tr>
+      <tr><td class="t">สมาชิกในบ้าน</td><td>สมาชิก</td><td>LINE</td><td class="num muted">เมื่อวาน 19:20</td></tr>
+      <tr><td class="t">อาจารย์ที่ปรึกษา</td><td>ผู้ชม (เห็นเฉพาะฉากทดสอบ)</td><td>–</td><td class="num muted">9 ต.ค. 2569</td></tr>
+    </tbody></table></div></section>`;
+  return settingsTabs(t) + body;
+}
+
+function pageLogin(){
+  return `<div class="login">
+    <div class="login-brand">
+      <div class="row">${ic("shield-check","lg")}<b style="font-size:18px">${APP.name}</b></div>
+      <div class="stack"><h1>บ้านของคุณ เฝ้าให้ทั้งกลางวันและกลางคืน</h1><p>ตรวจจับผู้บุกรุกด้วยภาพจากกล้องและเซ็นเซอร์ประตู แจ้งเตือนทาง LINE ภายในไม่กี่วินาที</p></div>
+      <div class="mascot-slot" aria-hidden="true"><!-- ที่ว่างสำหรับภาพมาสคอตในอนาคต --></div>
+      <p class="small" style="opacity:.85">ต้นแบบหน้าจอ · ข้อมูลจำลองในโหมดสาธิต</p>
+    </div>
+    <div class="login-form">
+      <form onsubmit="event.preventDefault();location.hash='#/'">
+        <h1>เข้าสู่ระบบ</h1>
+        <p class="note">${ic("circle-check","sm")}ยืนยันอีเมลผ่าน Cloudflare Access แล้ว</p>
+        <div class="field"><label for="u">ชื่อผู้ใช้</label><input id="u" class="input" autocomplete="username" value="owner"></div>
+        <div class="field"><label for="pw">รหัสผ่าน</label><input id="pw" class="input" type="password" autocomplete="current-password" value="demopass"></div>
+        <button class="btn primary" type="submit">${ic("log-in")}เข้าสู่ระบบ</button>
+        <p class="small muted">ลืมรหัสผ่าน ให้เจ้าของบ้านรีเซ็ตที่เครื่องแม่ข่าย</p>
+      </form>
+    </div></div>`;
+}
+
+/* ---------- เปลือกแอป ---------- */
+const NAV=[["#/","แดชบอร์ด","layout-dashboard"],["#/incidents","เหตุการณ์","siren"],["#/summary","สรุปผล","chart"],["#/reports","รายงาน","file-text"],["#/health","สุขภาพระบบ","heart-pulse"],["#/settings/zones","ตั้งค่า","settings"]];
+const TITLES={"":"แดชบอร์ด","incidents":"เหตุการณ์","summary":"สรุปผล","reports":"รายงาน","health":"สุขภาพระบบ","settings":"ตั้งค่า"};
+
+function statusBand(){
+  if(STATE.siren){ const s=STATE.siren;
+    return `<header class="status s-siren" role="alert"><span class="s-icon">${ic("siren","lg")}</span><div class="s-text"><div class="s-title">ไซเรนกำลังดัง · ${esc(s.title)}</div><div class="s-detail">${esc(s.detail)}</div></div><div class="s-right"><span>ดับเองใน <b class="num" data-siren-left>${mmss(s.left)}</b></span><a href="#/incidents/${s.incId}" style="color:inherit;font-weight:600">ดูเหตุการณ์ #${s.incId}</a></div></header>`;
+  }
+  if(STATE.entry){ const e=STATE.entry;
+    return `<header class="status s-partial" role="alert"><span class="s-icon">${ic("timer","lg")}</span><div class="s-text"><div class="s-title">นับถอยหลังก่อนแจ้งเตือน <span class="s-count" data-entry-left>${mmss(e.left)}</span></div><div class="s-detail">${esc(e.detail)} · ถ้าเป็นคนในบ้าน ให้ปลดโหมดก่อนหมดเวลา</div></div><div class="s-right"><button class="btn sm primary" type="button" data-disarm>${ic("lock","sm")}ปลดโหมด (ใส่ PIN)</button></div></header>`;
+  }
+  const s=STATUS[STATE.status], m=MODES[STATE.mode];
+  return `<header class="status ${s.cls}" role="status"><span class="s-icon">${ic(s.icon,"lg")}</span>
+    <div class="s-text"><div class="s-title">${s.title}${STATE.status!=="off"&&STATE.status!=="unknown"?` · โหมด${m.th}`:""}</div><div class="s-detail">${s.detail}</div></div>
+    <div class="s-right"><span class="row" style="gap:6px">${ic("clock","sm")}อัปเดต <time data-clock>${STATE.status==="unknown"?"21:14:30":tstr()}</time></span>${STATE.status!=="unknown"&&STATE.mode!=="home"?`<span>ตามตาราง 06:00 เปลี่ยนเป็นอยู่บ้าน</span>`:""}</div></header>`;
+}
+
+function render(){
+  const h = location.hash.replace(/^#\/?/,"");
+  const [p,arg] = h.split("/");
+  document.documentElement.dataset.theme = STATE.theme;
+  const root = document.getElementById("root");
+  if(p==="login"){ root.innerHTML = pageLogin() + demo(); bindDemo(); return; }
+  let body="", title=TITLES[p||""]||"แดชบอร์ด", crumb="";
+  if(!p) body=pageDashboard();
+  else if(p==="incidents" && arg){ body=pageDetail(arg); crumb=`<a href="#/incidents">เหตุการณ์</a>${ic("chevron-right","sm")}<span>#${esc(arg)}</span>`; title=""; }
+  else if(p==="incidents") body=pageIncidents();
+  else if(p==="summary") body=pageSummary();
+  else if(p==="reports") body=pageReports();
+  else if(p==="health") body=pageHealth();
+  else if(p==="settings") body=pageSettings(arg);
+  const isCur = (href)=> href==="#/" ? !p : !!p && href.startsWith("#/"+p);
+  const openN = INCIDENTS.filter(i=>i.st==="open").length;
+  root.innerHTML = `
+  <div class="app">
+    <aside class="side" aria-label="เมนูหลัก">
+      <div class="brand"><span class="brand-mark">${ic("shield-check")}</span><div><b>${APP.name}</b><span>${APP.sub}</span></div></div>
+      <nav class="nav">${NAV.map(([href,t,icn])=>`<a href="${href}" ${isCur(href)?'aria-current="page"':""}>${ic(icn)}${t}${href==="#/incidents"&&openN?`<span class="count">${openN}</span>`:""}</a>`).join("")}</nav>
+      <div class="side-foot">
+        <div class="mascot-slot" aria-hidden="true"><!-- ที่ว่างสำหรับภาพมาสคอตในอนาคต --></div>
+        <div class="me"><span class="avatar">จ</span><div><b>เจ้าของบ้าน</b><span>เจ้าของ</span></div></div>
+      </div>
+    </aside>
+    <div class="main">
+      ${statusBand()}
+      <div class="topbar">
+        ${title?`<h1>${title}</h1>`:`<div class="crumb">${crumb}</div>`}
+        <div class="tools"><span class="clock hide-m">${ic("clock","sm")}<time data-clock-full>${DATE_TXT} ${tstr()}</time></span>
+          <button class="iconbtn" type="button" aria-label="เหตุการณ์ที่ยังเปิด ${openN} รายการ" onclick="location.hash='#/incidents'">${ic("bell")}${openN?`<span class="dot"></span>`:""}</button></div>
+      </div>
+      <main class="content">${body}</main>
+    </div>
+  </div>
+  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0],NAV[1],NAV[2],NAV[4],NAV[5]].map(([href,t,icn])=>`<a href="${href}" ${isCur(href)?'aria-current="page"':""}>${ic(icn)}${t==="สุขภาพระบบ"?"สุขภาพ":t}</a>`).join("")}</nav>
+  ${STATE.siren?`<button class="siren-fab" type="button" data-silence>${ic("siren","lg")}ปิดไซเรน <small>ดับเองใน <span class="num" data-siren-left>${mmss(STATE.siren.left)}</span></small></button>`:""}
+  ${demo()}`;
+  bind(root); bindDemo(); loadPhoto();
+  INCIDENTS.forEach(i=>i.fresh=false);
+}
+
+function bind(root){
+  root.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{ const k=b.dataset.mode; if(k===STATE.mode) return;
+    if(k==="home") return pinModal("เปลี่ยนเป็นโหมดอยู่บ้าน","การลดการป้องกันต้องใส่ PIN",()=>setMode("home","ตั้งเองโดยเจ้าของบ้าน "+tstr().slice(0,5)));
+    setMode(k,"ตั้งเองโดยเจ้าของบ้าน "+tstr().slice(0,5)); });
+  root.querySelectorAll("[data-silence]").forEach(b=>b.onclick=()=>pinModal("ปิดไซเรน","ไซเรนจะหยุดทันที ระบบยังเฝ้าต่อในโหมดเดิม",silence));
+  root.querySelectorAll("[data-disarm]").forEach(b=>b.onclick=()=>pinModal("ปลดโหมดเฝ้าระวัง","เปลี่ยนเป็นโหมดอยู่บ้านและยกเลิกการนับถอยหลัง",disarmEntry));
+  root.querySelectorAll("[data-ack]").forEach(b=>b.onclick=()=>{ const i=inc(+b.dataset.ack); i.st="acked"; addEv(i,"OK","เจ้าของบ้านรับทราบ",""); render(); });
+  root.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{ const i=inc(+b.dataset.close); i.st="closed"; render(); });
+  root.querySelectorAll("[data-verdict]").forEach(b=>b.onclick=()=>{ const id=+(location.hash.split("/")[2]); const i=inc(id); if(i){ i.verdict=b.dataset.verdict; render(); } });
+  root.querySelectorAll(".fbtn").forEach(b=>b.addEventListener("click",()=>b.setAttribute("aria-pressed", b.getAttribute("aria-pressed")!=="true")));
+}
+
+/* ---------- PIN ---------- */
+function pinModal(title, desc, ok){
+  let pin=""; const m=document.getElementById("modal");
+  const close=()=>{ m.innerHTML=""; document.removeEventListener("keydown",kb,true); };
+  const kb=(e)=>{ if(/^\d$/.test(e.key)){ e.stopPropagation(); press(e.key);} else if(e.key==="Backspace"){ pin=pin.slice(0,-1); draw(); } else if(e.key==="Escape") close(); };
+  const press=(n)=>{ pin+=n; if(pin.length===6){ close(); ok(); } else draw(); };
+  const draw=()=>{ m.innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="pin-h">
+    <h2 id="pin-h">${title}</h2><p class="small muted">${desc}</p>
+    <div class="pin" aria-label="ใส่ PIN แล้ว ${pin.length} จาก 6 หลัก">${Array.from({length:6},(_,k)=>`<span class="${k<pin.length?"f":""}"></span>`).join("")}</div>
+    <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-n="${n}">${n}</button>`).join("")}<button type="button" data-c>ยกเลิก</button><button type="button" data-n="0">0</button><button type="button" data-b aria-label="ลบ">${ic("x")}</button></div>
+    <p class="small muted">เดโม: กดตัวเลขใดก็ได้ 6 ตัว · ผิด 5 ครั้งใน 15 นาที บัญชีนี้จะใส่ PIN ไม่ได้ 15 นาที</p></div></div>`;
+    m.querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>press(b.dataset.n));
+    m.querySelector("[data-c]").onclick=close;
+    m.querySelector("[data-b]").onclick=()=>{pin=pin.slice(0,-1);draw();};
+  };
+  document.addEventListener("keydown",kb,true); draw();
+}
+
+/* ---------- แจ้งเตือนมือถือ (จำลอง) ---------- */
+function toast({app="line", title, body, i=null, buttons=[], note=""}){
+  const wrap=document.getElementById("toasts");
+  const head = app==="line" ? `<span class="appi app-line">LINE</span>LINE · ${APP.name}` : app==="tg" ? `<span class="appi app-tg">TG</span>Telegram · ${APP.name}` : `${ic("info","sm")}ระบบ`;
+  const el=document.createElement("div"); el.className="toast"; el.setAttribute("role","status");
+  el.innerHTML = `<div class="th">${head}<span>· ตอนนี้</span><button type="button" aria-label="ปิดข้อความ">${ic("x","sm")}</button></div>
+    <div class="tb"><div><b>${esc(title)}</b><div class="small muted">${esc(body)}</div>${note?`<div class="small" style="color:var(--amber);margin-top:4px">${esc(note)}</div>`:""}</div>${i&&i.cam?thumb(i):""}</div>
+    ${buttons.length?`<div class="tbtns">${buttons.map((b,k)=>`<button class="btn sm ${k===0?"primary":""}" type="button" data-k="${k}">${esc(b[0])}</button>`).join("")}</div>`:""}`;
+  el.querySelector(".th button").onclick=()=>el.remove();
+  el.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{ el.remove(); buttons[+b.dataset.k][1](); });
+  wrap.prepend(el); loadPhoto();
+  setTimeout(()=>el.remove(), 12000);
+}
+
+/* ---------- การกระทำ ---------- */
+const inc = (id) => INCIDENTS.find(x=>x.id===id);
+function addEv(i, lv, text, sub){ (i.events ||= []).push([tstr(), lv, text, sub]); i.ev = i.events.length; }
+function addAct(i, cls, text){ (i.actions ||= []).push([cls, text, tstr()]); }
+function newIncident(o){ const i = Object.assign({id:STATE.nextId++, st:"open", day:"วันนี้", start:tstr(), ev:0, events:[], actions:[], test:true, fresh:true}, o); INCIDENTS.unshift(i); return i; }
+function setMode(k, note){ STATE.mode=k; STATE.modeNote=note; STATE.status = k==="home" ? "off" : (STATE.camOnline ? "armed" : "partial"); render(); }
+function sirenOn(i, title, detail){ STATE.siren={left:180, title, detail, incId:i.id}; addAct(i,"alert","ไซเรนเปิด · ตู้ควบคุมตอบรับใน 0.3 วินาที"); }
+function silence(){ const s=STATE.siren; if(!s) return; const i=inc(s.incId); STATE.siren=null; if(i){ addAct(i,"idle","ปิดไซเรนโดยเจ้าของบ้าน (ใส่ PIN)"); addEv(i,"OK","ปิดไซเรนแล้ว","คำสั่งจากแดชบอร์ด · ระบบยังเฝ้าต่อ"); } render(); toast({app:"sys",title:"ปิดไซเรนแล้ว",body:"ระบบยังเฝ้าต่อในโหมด"+MODES[STATE.mode].th}); }
+function notifyLine(i, title, body, extra={}){
+  if(STATE.lineFail){
+    STATE.tgFallback=(STATE.tgFallback||1)+1;
+    addEv(i,"FAIL_SAFE","ส่ง LINE ไม่สำเร็จ (โควตาหมด)","ส่งต่อทาง Telegram อัตโนมัติ");
+    addEv(i,"OK","ส่งแจ้งเตือนทาง Telegram แล้ว",`${extra.lat||3.4} วินาทีหลังตรวจพบ`);
+    addAct(i,"warn","LINE ส่งไม่สำเร็จ → ส่งทาง Telegram แทน");
+    toast({app:"tg", title, body, i, note:"LINE ส่งไม่สำเร็จ ระบบส่งทาง Telegram แทน", buttons:extra.buttons||[["เปิดแดชบอร์ด",()=>location.hash="#/incidents/"+i.id]]});
+  } else {
+    STATE.lineQuota += 2; STATE.lineSent=(STATE.lineSent||0)+1;
+    addEv(i,"OK","ส่งแจ้งเตือนทาง LINE แล้ว",`${extra.lat||2.9} วินาทีหลังตรวจพบ · ผู้รับ 2 คน`);
+    addAct(i,"ok","LINE ส่งถึง 2 คน");
+    toast({app:"line", title, body, i, buttons:extra.buttons||[["เปิดแดชบอร์ด",()=>location.hash="#/incidents/"+i.id]]});
+  }
+  STATE.latencies.push(extra.lat||2.9);
+}
+
+/* ---------- ฉากสาธิต (ตารางที่ 3.21) ---------- */
+let TIMERS=[], RUNNING=null;
+const at=(ms,fn)=>TIMERS.push(setTimeout(()=>{fn(); render();},ms));
+function stopAll(){ TIMERS.forEach(clearTimeout); TIMERS=[]; }
+function reset(){ stopAll(); RUNNING=null; const theme=STATE.theme; INCIDENTS=baseIncidents(); STATE=Object.assign(baseState(),{theme}); document.getElementById("toasts").innerHTML=""; document.getElementById("modal").innerHTML=""; render(); }
+function prep(mode){ stopAll(); STATE.siren=null; STATE.entry=null; STATE.cam=null; STATE.spotlight=false; STATE.camOnline=true; STATE.lineFail=false;
+  Object.values(STATE.sensors).forEach(s=>{ s.st = s.st==="open"?"closed":s.st==="motion"?"idle":s.st; });
+  STATE.mode=mode; STATE.modeNote="ตามตารางเวลา"; STATE.status="armed"; }
+
+const SCENES = {
+  1:{name:"ผู้บุกรุกข้ามรั้วตอนกลางคืน", run(){
+    prep("night"); location.hash="#/";
+    let i;
+    at(300, ()=>{ STATE.cam={bbox:[0.30,0.30,0.42,0.86], lv:"SUSPICIOUS", label:"บุคคล 0.86"};
+      i=newIncident({lv:"SUSPICIOUS", title:"บุคคลเข้าพื้นที่หน้าประตูรั้ว", src:"กล้องหน้าบ้าน", cam:true, bbox:[0.30,0.30,0.42,0.86]});
+      addEv(i,"SUSPICIOUS","บุคคลเข้าพื้นที่หน้าประตูรั้ว","YOLO11 · ความมั่นใจ 0.86 · track 23"); });
+    at(3300, ()=>{ STATE.cam={bbox:[0.40,0.30,0.53,0.86], lv:"INTRUDER", label:"บุคคล 0.91"};
+      STATE.sensors.pirFront={st:"motion",t:tstr().slice(0,5)}; STATE.spotlight=true;
+      Object.assign(i,{lv:"INTRUDER", title:"ข้ามรั้วเสมือนหน้าบ้าน", bbox:[0.40,0.30,0.53,0.86], rule:"fence_cross(direction=in) && mode=night\n&& pir_front=motion  → INTRUDER", ruleNote:"โหมดกลางคืนเปิดไซเรนเฉพาะเมื่อเซ็นเซอร์ยืนยัน ครั้งนี้ PIR หน้าบ้านตรวจพบ"});
+      addEv(i,"INTRUDER","ข้ามรั้วเสมือนเข้าในบ้าน + PIR หน้าบ้านยืนยัน","ระดับขึ้นเป็นผู้บุกรุก · ไซเรนและไฟสปอตไลต์เปิด");
+      sirenOn(i,"ผู้บุกรุกที่หน้าบ้าน","ข้ามรั้วเสมือนเวลา "+tstr()+" และ PIR หน้าบ้านยืนยัน"); addAct(i,"warn","ไฟสปอตไลต์เปิด"); });
+    at(6200, ()=>notifyLine(i,"ผู้บุกรุกที่หน้าบ้าน","ข้ามรั้วเสมือนเวลา "+i.start+" · ไซเรนเปิดแล้ว",{lat:2.9}));
+    at(8000, ()=>{ i.vlm={text:"ชายสวมเสื้อแขนยาวสีเข้ม ปีนข้ามรั้วด้านซ้ายของประตู มือข้างหนึ่งจับขอบรั้ว ไม่พบพัสดุหรือเครื่องแบบบริษัทขนส่ง", label:"ปีนรั้ว (climbing)"};
+      addEv(i,"NOTE","แบบจำลองภาษาภาพสรุปพฤติกรรม","ใช้เวลา 1.6 วินาที · ผลใช้ประกอบ ไม่ได้เปลี่ยนระดับ"); });
+  }},
+  2:{name:"ประตูหลังเปิดขณะไม่อยู่บ้าน", run(){
+    prep("away"); location.hash="#/";
+    let i;
+    at(300, ()=>{ STATE.sensors.doorBack={st:"open",t:tstr().slice(0,5)};
+      i=newIncident({lv:"SUSPICIOUS", title:"ประตูหลังเปิดระหว่างโหมดไม่อยู่บ้าน", src:"ประตูหลัง (ไม่มีภาพ)", cam:false,
+        rule:"door_back=open && mode=away\n→ นับถอยหลัง entry_delay ก่อน INTRUDER", ruleNote:"จุดนี้ไม่มีกล้อง ระบบรอให้ผู้อยู่อาศัยปลดโหมดก่อน (Entry Delay)"});
+      addEv(i,"SUSPICIOUS","ประตูหลังเปิด","MC-38 · เริ่มนับถอยหลัง 15 วินาที (เดโม ค่าจริง 30–60 วินาที)");
+      STATE.entry={left:15, incId:i.id, detail:"ประตูหลังเปิด"};
+      toast({app:"line", title:"ประตูหลังเปิด", body:"ถ้าเป็นคุณ ให้ยืนยันภายใน 15 วินาที ไม่งั้นระบบจะเปิดไซเรน", buttons:[["ยืนยันว่าเป็นผู้อยู่อาศัย",()=>pinModal("ยืนยันว่าเป็นผู้อยู่อาศัย","ปลดโหมดผ่านลิงก์ใน LINE ต้องใส่ PIN",disarmEntry)]]}); STATE.lineQuota+=2; });
+    at(2300, ()=>{ STATE.sensors.pirBack={st:"motion",t:tstr().slice(0,5)}; addEv(i,"SUSPICIOUS","PIR หลังบ้านตรวจพบการเคลื่อนไหว",""); });
+  }},
+  3:{name:"คนส่งพัสดุที่หน้าประตู", run(){
+    prep("away"); location.hash="#/";
+    let i;
+    at(300, ()=>{ STATE.cam={bbox:[0.62,0.40,0.71,0.92], lv:"SUSPICIOUS", label:"บุคคล 0.90"}; STATE.spotlight=true;
+      i=newIncident({lv:"SUSPICIOUS", title:"บุคคลหน้าประตูช่วงสั้น", src:"กล้องหน้าบ้าน", cam:true, bbox:[0.62,0.40,0.71,0.92],
+        rule:"zone=front_door && dwell<30s && mode=away\n→ SUSPICIOUS (ระดับเบา ไม่เปิดไซเรน)", ruleNote:"อยู่เฉพาะโซนหน้าประตู ไม่ข้ามเข้าโซนในบ้าน"});
+      addEv(i,"SUSPICIOUS","บุคคลเข้าโซนหน้าประตู","YOLO11 · ความมั่นใจ 0.90"); addAct(i,"warn","ไฟสปอตไลต์เปิด"); });
+    at(2600, ()=>{ i.vlm={text:"บุคคลถือกล่องพัสดุ สวมเสื้อโปโลสีเดียวกับบริษัทขนส่ง วางกล่องที่หน้าประตูแล้วถ่ายรูป", label:"ส่งพัสดุ (delivery)"};
+      addEv(i,"NOTE","แบบจำลองภาษาภาพ: น่าจะเป็นคนส่งพัสดุ","ใช้ประกอบเท่านั้น เพราะเครื่องแบบปลอมได้");
+      addEv(i,"OK","ส่งแจ้งเตือนทาง Telegram แล้ว","ระดับน่าสงสัยไม่ใช้โควตา LINE");
+      toast({app:"tg", title:"มีคนที่หน้าประตู", body:"น่าจะเป็นคนส่งพัสดุ · ไม่เปิดไซเรน", i, buttons:[["ดูภาพ",()=>location.hash="#/incidents/"+i.id]]}); });
+    at(7000, ()=>{ STATE.cam=null; addEv(i,"NORMAL","บุคคลออกจากพื้นที่",""); });
+  }},
+  4:{name:"กล้องขาดการเชื่อมต่อ", run(){
+    prep("night"); location.hash="#/";
+    let i;
+    at(300, ()=>{ STATE.camOnline=false; STATE.status="partial";
+      i=newIncident({lv:"FAIL_SAFE", title:"กล้องหน้าบ้านขาดการเชื่อมต่อ", src:"ระบบ", cam:false, rule:"camera.last_frame > 30s\n→ FAIL_SAFE (camera_offline)", ruleNote:"ไม่ปิดการเฝ้าส่วนที่ยังทำงาน เซ็นเซอร์และไซเรนยังพร้อม"});
+      addEv(i,"FAIL_SAFE","ไม่ได้รับภาพจากกล้องเกิน 30 วินาที","go2rtc ต่อ RTSP ไม่ได้"); });
+    at(1800, ()=>notifyLine(i,"ระบบขัดข้อง: กล้องหน้าบ้าน","กล้องขาดการเชื่อมต่อ เซ็นเซอร์และไซเรนยังทำงาน",{lat:1.8,buttons:[["ดูสุขภาพระบบ",()=>location.hash="#/health"]]}));
+    at(11000, ()=>{ STATE.camOnline=true; STATE.status="armed"; i.st="closed"; addEv(i,"OK","กล้องกลับมาออนไลน์","ขาดการเชื่อมต่อ 11 วินาที");
+      toast({app:"sys", title:"กล้องหน้าบ้านกลับมาแล้ว", body:"ระบบกลับมาเฝ้าครบทั้ง 2 ทาง"}); });
+  }},
+  5:{name:"LINE ส่งไม่ได้ → Telegram", run(){
+    SCENES[1].run(); STATE.lineFail=true; STATE.lineQuota=300; RUNNING=5;
+  }},
+};
+function disarmEntry(){ const e=STATE.entry; if(!e) return; const i=inc(e.incId); STATE.entry=null; STATE.mode="home"; STATE.status="off"; STATE.modeNote="ปลดโดยเจ้าของบ้าน "+tstr().slice(0,5);
+  if(i){ Object.assign(i,{lv:"NORMAL", st:"closed", verdict:"ผู้อยู่อาศัย"}); addEv(i,"NORMAL","ผู้อยู่อาศัยปลดโหมดทันเวลา (ใส่ PIN)","บันทึกเป็นปกติ ไม่เปิดไซเรน"); }
+  render(); toast({app:"sys", title:"ปลดโหมดแล้ว", body:"เปลี่ยนเป็นโหมดอยู่บ้าน ไม่เปิดไซเรน"}); }
+function entryExpired(){ const e=STATE.entry; const i=inc(e.incId); STATE.entry=null;
+  Object.assign(i,{lv:"INTRUDER", title:"ประตูหลังเปิด + PIR หลังบ้าน", rule:"door_back=open && pir_back=motion && mode=away\n&& entry_delay หมดเวลา  → INTRUDER"});
+  addEv(i,"INTRUDER","หมดเวลานับถอยหลัง ไม่มีการปลดโหมด","ระดับขึ้นเป็นผู้บุกรุก · ไซเรนเปิด");
+  sirenOn(i,"ผู้บุกรุกที่ประตูหลัง","ประตูหลังเปิดและ PIR หลังบ้านตรวจพบ · ไม่มีภาพยืนยัน");
+  render(); notifyLine(i,"ผู้บุกรุกที่ประตูหลัง","ประตูหลังเปิด + PIR · ไม่มีภาพยืนยัน · ไซเรนเปิดแล้ว",{lat:1.9}); render(); }
+function play(n){ const s=SCENES[n]; if(!s) return; reset(); RUNNING=n; s.run(); render(); }
+
+/* ---------- นาฬิกาเดิน ---------- */
+setInterval(()=>{
+  CLOCK++;
+  document.querySelectorAll("[data-clock]").forEach(e=>e.textContent=tstr());
+  document.querySelectorAll("[data-clock-full]").forEach(e=>e.textContent=`${DATE_TXT} ${tstr()}`);
+  if(STATE.siren){ STATE.siren.left--; if(STATE.siren.left<=0){ const i=inc(STATE.siren.incId); STATE.siren=null; if(i) addAct(i,"idle","ไซเรนดับเองครบ 180 วินาที"); render(); }
+    else document.querySelectorAll("[data-siren-left]").forEach(e=>e.textContent=mmss(STATE.siren.left)); }
+  if(STATE.entry){ STATE.entry.left--; if(STATE.entry.left<=0) entryExpired(); else document.querySelectorAll("[data-entry-left]").forEach(e=>e.textContent=mmss(STATE.entry.left)); }
+},1000);
+
+/* ---------- แผงนำเสนอ ---------- */
+let DEMO_OPEN = innerWidth > 900;
+function demo(){
+  return `<details class="demo" ${DEMO_OPEN?"open":""}>
+    <summary>แผงนำเสนอ</summary>
+    <div class="scn">${Object.entries(SCENES).map(([k,s])=>`<button type="button" data-play="${k}" data-running="${RUNNING==k}"><kbd>${k}</kbd>${s.name}</button>`).join("")}
+      <button type="button" data-reset><kbd>0</kbd>เริ่มใหม่</button></div>
+    <label class="field"><span>สถานะระบบ (สำหรับถ่ายภาพ)</span><select class="input" id="d-st">${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${STATE.status===k?"selected":""}>${v.title}</option>`).join("")}</select></label>
+    <label class="row"><input type="checkbox" id="d-dark" ${STATE.theme==="dark"?"checked":""}> ธีมมืด</label>
+    <span class="muted">ปุ่มลัด 1–5 เล่นฉาก · 0 เริ่มใหม่ · P ซ่อนแผงนี้</span>
+  </details>`;
+}
+function bindDemo(){
+  const d=document.querySelector(".demo"); if(!d) return;
+  d.ontoggle=()=>{DEMO_OPEN=d.open;};
+  d.querySelectorAll("[data-play]").forEach(b=>b.onclick=()=>play(+b.dataset.play));
+  d.querySelector("[data-reset]").onclick=reset;
+  document.getElementById("d-st").onchange=e=>{STATE.status=e.target.value; if(STATE.status==="off") STATE.mode="home"; else if(STATE.mode==="home") STATE.mode="night"; STATE.camOnline = STATE.status!=="partial" && STATE.status!=="down"; render();};
+  document.getElementById("d-dark").onchange=e=>{STATE.theme=e.target.checked?"dark":"light"; render();};
+}
+addEventListener("keydown",e=>{
+  if(e.target.closest && e.target.closest("input,select,textarea")) return;
+  if(document.getElementById("modal").innerHTML) return;
+  if(/^[1-5]$/.test(e.key)) play(+e.key);
+  else if(e.key==="0") reset();
+  else if(e.key==="p"||e.key==="P"||e.key==="ป"){ document.body.classList.toggle("shot"); }
+});
+
+/* ---------- ภาพกล้องจริง: วางไฟล์ assets/cam-front.jpg ---------- */
+let PHOTO=null, PHOTO_TRIED=false;
+function loadPhoto(){
+  const apply=()=>document.querySelectorAll("[data-photo]").forEach(el=>{el.style.backgroundImage=`url(${PHOTO})`; el.closest(".cam")?.classList.add("has-photo");});
+  if(PHOTO) return apply();
+  if(PHOTO_TRIED) return; PHOTO_TRIED=true;
+  const img=new Image(); img.onload=()=>{PHOTO="assets/cam-front.jpg"; apply();}; img.src="assets/cam-front.jpg";
+}
+
+const q=new URLSearchParams(location.search);
+if(q.get("shot")==="1") document.body.classList.add("shot");
+if(q.get("theme")==="dark") STATE.theme="dark";
+if(q.get("status")&&STATUS[q.get("status")]){ STATE.status=q.get("status"); if(STATE.status==="off") STATE.mode="home"; STATE.camOnline = !["partial","down"].includes(STATE.status); }
+if(q.get("siren")==="1"){ STATE.siren={left:135, title:"ผู้บุกรุกที่หน้าบ้าน", detail:"ข้ามรั้วเสมือนเวลา 20:52:03 และ PIR หน้าบ้านยืนยัน", incId:481}; STATE.cam={bbox:[0.40,0.30,0.53,0.86], lv:"INTRUDER", label:"บุคคล 0.88"}; }
+addEventListener("hashchange",()=>{render();scrollTo(0,0);});
+render();
+</script>
+</body>
+</html>

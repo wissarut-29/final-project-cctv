@@ -1,0 +1,34 @@
+"""ค่าตั้งค่าทั้งหมดอ่านจาก environment (แยกไฟล์ env ต่อ service ตามสเปก §16)."""
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _bool(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+class Settings:
+    database_url = os.getenv("DATABASE_URL", f"sqlite:///{ROOT / 'backend' / 'data' / 'dev.db'}")
+    internal_api_key = os.getenv("INTERNAL_API_KEY", "dev-internal-key")
+    cookie_secure = _bool("COOKIE_SECURE", "0")
+    session_days = int(os.getenv("SESSION_DAYS", "7"))
+    incident_gap_sec = int(os.getenv("INCIDENT_GAP_SEC", "120"))
+    siren_max_sec = int(os.getenv("SIREN_MAX_SEC", "180"))
+    stale_vision_sec = int(os.getenv("STALE_VISION_SEC", "30"))
+    stale_esp32_sec = int(os.getenv("STALE_ESP32_SEC", "15"))
+    line_token = os.getenv("LINE_CHANNEL_TOKEN", "")
+    line_to = [x for x in os.getenv("LINE_TO", "").split(",") if x]
+    line_monthly_quota = int(os.getenv("LINE_MONTHLY_QUOTA", "300"))
+    line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "5"))
+    telegram_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    telegram_chat = [x for x in os.getenv("TELEGRAM_CHAT_ID", "").split(",") if x]
+    public_base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+    demo_mode = _bool("DEMO_MODE", "1")
+    demo_password = os.getenv("DEMO_PASSWORD", "demo1234")
+    demo_pin = os.getenv("DEMO_PIN", "246810")
+    web_dir = Path(os.getenv("WEB_DIR", str(ROOT / "web")))
+
+
+settings = Settings()

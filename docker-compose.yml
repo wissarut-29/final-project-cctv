@@ -1,0 +1,26 @@
+# ระบบจริงแบบย่อ: PostgreSQL + Backend (FastAPI ส่งหน้าเว็บเอง)
+# ส่วนที่ยังไม่อยู่ในไฟล์นี้ (สเปก §16): mqtt, go2rtc, pipeline, hook, caddy, janitor, cloudflared
+name: smarthome
+
+networks:
+  core: {}
+
+services:
+  db:
+    image: postgres:16.4
+    env_file: ./env/db.env
+    networks: [core]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 10s, retries: 5 }
+    restart: unless-stopped
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    env_file: ./env/api.env
+    networks: [core]
+    ports: ["127.0.0.1:8000:8000"]   # เปิดเฉพาะในเครื่อง · ภายนอกเข้าผ่าน Caddy / tailscale serve / cloudflared
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
