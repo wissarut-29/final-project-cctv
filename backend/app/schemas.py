@@ -78,6 +78,11 @@ class LoginIn(BaseModel):
     password: str
 
 
+class PasswordIn(BaseModel):
+    current: str
+    new: str = Field(min_length=10, max_length=128)
+
+
 class PinIn(BaseModel):
     pin: str | None = None
 

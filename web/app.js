@@ -486,14 +486,12 @@ function render() {
       <nav class="nav">${NAV.map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}${href === "#/incidents" && S.open_count ? `<span class="count">${S.open_count}</span>` : ""}</a>`).join("")}</nav>
       <div class="side-foot">
         <div class="mascot-slot" aria-hidden="true"></div>
-        <div class="me"><span class="avatar">${esc(ME.display_name.slice(0, 1))}</span><div><b>${esc(ME.display_name)}</b><span>${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></div><button class="iconbtn" type="button" data-logout aria-label="ออกจากระบบ">${ic("log-out")}</button></div>
       </div>
     </aside>
     <div class="main">
       ${statusBand()}
       <div class="topbar">${t ? `<h1>${t}</h1>` : `<div class="crumb">${crumb}</div>`}
-        <div class="tools"><span class="clock hide-m">${ic("clock", "sm")}<time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
-          <button class="iconbtn" type="button" aria-label="เหตุการณ์ที่ยังเปิด ${S.open_count} รายการ" data-go="#/incidents">${ic("bell")}${S.open_count ? `<span class="dot"></span>` : ""}</button></div>
+        ${tbTools()}
       </div>
       <main class="content" id="content">${body}</main>
     </div>
@@ -511,6 +509,7 @@ function onStatus() {
   const key = JSON.stringify({ ...S, server_time: 0 });
   if (key === LAST_KEY && document.getElementById("band") && !isUnknown()) return;
   LAST_KEY = key;
+  refreshTopbar();
   const [p] = route();
   if (!p) return render();
   const band = document.getElementById("band");
@@ -538,6 +537,7 @@ function bind(root) {
   const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
   bindDemo();
   bindConfig(root);
+  bindTopbar(root);
 }
 async function act(path, body) {
   try { DETAIL = await api(path, { method: "POST", body: body || {} }); DETAIL = await api(`/incidents/${DETAIL.id}`); render(); } catch (e) { showErr(e); }
@@ -630,7 +630,7 @@ const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(l
 function connect() {
   if (!ME) return;
   WS = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  WS.onopen = () => { WS_OK = true; BACKOFF = 1000; };
+  WS.onopen = () => { WS_OK = true; BACKOFF = 1000; refreshTopbar(); };
   WS.onmessage = (m) => {
     LAST_MSG = Date.now();
     const { type, data } = JSON.parse(m.data);
@@ -649,6 +649,7 @@ function connect() {
   WS.onclose = (e) => {
     WS_OK = false;
     if (e.code === 4401) { ME = null; location.hash = "#/login"; return render(); }
+    refreshTopbar();
     onStatus();
     setTimeout(connect, BACKOFF); BACKOFF = Math.min(BACKOFF * 2, 15000);
   };
@@ -671,7 +672,6 @@ function demoPanel() {
     <summary>แผงนำเสนอ</summary>
     <div class="scn">${SCENES.map((s) => `<button type="button" data-play="${s.id}" data-running="${RUNNING == s.id}"><kbd>${s.id}</kbd>${s.name}</button>`).join("")}
       ${ME.role === "owner" ? `<button type="button" data-reset><kbd>0</kbd>ล้างข้อมูลและเริ่มใหม่</button>` : ""}</div>
-    <label class="row"><input type="checkbox" id="d-dark" ${THEME === "dark" ? "checked" : ""}> ธีมมืด</label>
     <span class="muted">ฉากส่งข้อมูลเข้า backend ผ่านเส้นทางเดียวกับ pipeline จริง · ปุ่มลัด 1–5, 0 · P ซ่อนแผง</span>
   </details>`;
 }
@@ -680,7 +680,6 @@ function bindDemo() {
   d.ontoggle = () => { DEMO_OPEN = d.open; };
   d.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => play(+b.dataset.play)));
   const r = d.querySelector("[data-reset]"); if (r) r.onclick = resetDemo;
-  d.querySelector("#d-dark").onchange = (e) => { THEME = e.target.checked ? "dark" : "light"; render(); };
 }
 const play = (n) => api(`/demo/play/${n}`, { method: "POST" }).then(() => { if (route()[0]) location.hash = "#/"; }).catch(showErr);
 const resetDemo = () => api("/demo/reset", { method: "POST" }).then(() => { document.getElementById("toasts").innerHTML = ""; load(); }).catch(showErr);
@@ -712,7 +711,7 @@ async function boot() {
   await load();
 }
 const q = new URLSearchParams(location.search);
-if (q.get("theme") === "dark") THEME = "dark";
+THEME = q.get("theme") === "dark" ? "dark" : store.get("theme", "light") === "dark" ? "dark" : "light";
 if (q.get("shot") === "1") document.body.classList.add("shot");
 addEventListener("hashchange", () => { scrollTo(0, 0); load(); });
 boot();
