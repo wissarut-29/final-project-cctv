@@ -346,7 +346,7 @@ function pageDetail() {
           <div class="row"><button class="btn ${i.verdict === "true_positive" ? "primary" : ""}" type="button" style="flex:1" data-verdict="true_positive">${ic("check")}เหตุจริง</button><button class="btn ${i.verdict === "false_positive" ? "primary" : ""}" type="button" style="flex:1" data-verdict="false_positive">${ic("x")}แจ้งเตือนผิด</button></div>
           <div><p class="small muted" style="margin-bottom:8px">ถ้าแจ้งเตือนผิด สาเหตุคือ</p>
           <div class="reasons">${Object.entries(REASON).map(([k, v]) => `<button class="fbtn" type="button" data-reason="${k}" aria-pressed="${i.verdict_reason === k}">${v}</button>`).join("")}</div></div>
-          <p class="note">${ic("info", "sm")}ผลที่ติดป้ายใช้คำนวณ Precision และการแจ้งเตือนผิดต่อวันในบทที่ 4${i.verdict ? ` · ติดป้ายแล้ว: <b>${VERDICT[i.verdict]}</b>` : ""}</p>
+          <p class="note">${ic("info", "sm")}<span>ผลที่ติดป้ายใช้คำนวณ Precision และการแจ้งเตือนผิดต่อวันในบทที่ 4${i.verdict ? ` · ติดป้ายแล้ว: <b>${VERDICT[i.verdict]}${i.verdict_reason ? ` (${REASON[i.verdict_reason]})` : ""}</b>` : ""}</span></p>
         </div></section>` : ""}
     </div>
   </div>`;
