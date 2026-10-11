@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from .config import settings
 from .db import SessionLocal
-from .enums import BEHAVIOR_TH, LEVEL_TH, LINE_LEVELS, SOURCE_TH
+from .enums import BEHAVIOR_TH, LEVEL_TH, SOURCE_TH
 from .models import Event, Incident, NotificationLog
 from .runtime import rt
 from .services import get_setting, line_quota_used
@@ -75,13 +75,9 @@ async def _send_telegram(text: str) -> tuple[str, int, str | None]:
 
 
 def choose_channel(db, inc: Incident) -> str:
-    if rt.force_line_fail and inc.max_level in LINE_LEVELS:
-        return "line"  # ฉากสาธิต "LINE ส่งไม่ได้" ต้องลอง LINE ก่อน เพื่อให้เห็นการสลับไป Telegram
-    if inc.is_test and not get_setting(db, "test_use_line"):
-        return "telegram"
-    if inc.max_level in LINE_LEVELS and get_setting(db, "line_enabled"):
-        return "line"
-    return "telegram"
+    """ใช้ LINE ทุกระดับ (รวมฉากทดสอบ) จนโควตาเดือนนี้เต็มหรือส่งไม่สำเร็จ แล้ว _send_line จะสลับไป Telegram เอง
+    (ผู้ใช้ตัดสิน 12 ต.ค. 2569 แทนกฎเดิมที่ส่ง LINE เฉพาะผู้บุกรุก/ระบบขัดข้อง) · ปิดสวิตช์ "ส่งเข้า LINE" = ใช้ Telegram อย่างเดียว"""
+    return "line" if get_setting(db, "line_enabled") else "telegram"
 
 
 async def notify_incident(incident_id: int, event_id: int):

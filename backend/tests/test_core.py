@@ -162,14 +162,30 @@ def test_notification_fallback_to_telegram(c):
         rt.force_line_fail = False
 
 
-def test_test_scene_goes_to_telegram(c):
-    r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross", is_test=True), headers=K).json()
+def test_line_used_for_every_level_until_full(c):
+    r = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering", is_test=True), headers=K).json()
     for _ in range(30):
         n = c.get(f"/api/v1/incidents/{r['incident_id']}").json()["notifications"]
         if n:
             break
         time.sleep(0.1)
-    assert n[0]["channel"] == "telegram"
+    assert n[0]["channel"] == "line"
+
+
+def test_line_full_falls_back_to_telegram(c):
+    from app.config import settings
+    old = settings.line_monthly_quota
+    settings.line_monthly_quota = 0  # โควตาเต็ม
+    try:
+        r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross"), headers=K).json()
+        for _ in range(30):
+            n = c.get(f"/api/v1/incidents/{r['incident_id']}").json()["notifications"]
+            if len(n) >= 2:
+                break
+            time.sleep(0.1)
+        assert [x["channel"] for x in n] == ["line", "telegram"] and "โควตา" in n[0]["error"]
+    finally:
+        settings.line_monthly_quota = old
 
 
 def test_auto_close():
