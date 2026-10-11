@@ -292,3 +292,13 @@ def test_users_create_member_needs_strong_pin(c):
     assert c.post("/api/v1/users", json=body).status_code == 422
     r = c.post("/api/v1/users", json={**body, "new_pin": "730195"})
     assert r.status_code in (200, 409)
+
+
+def test_change_password(c):
+    assert c.post("/api/v1/auth/password", json={"current": "wrong-pass-1", "new": "new-pass-12345"}).status_code == 403
+    assert c.post("/api/v1/auth/password", json={"current": "pw-test-1234", "new": "short"}).status_code == 422
+    assert c.post("/api/v1/auth/password", json={"current": "pw-test-1234", "new": "new-pass-12345"}).status_code == 200
+    assert c.get("/api/v1/me").status_code == 200  # เครื่องนี้ยังล็อกอินอยู่
+    c.post("/api/v1/auth/logout")
+    assert c.post("/api/v1/auth/login", json={"username": "owner", "password": "new-pass-12345"}).status_code == 200
+    c.post("/api/v1/auth/password", json={"current": "new-pass-12345", "new": "pw-test-1234"})  # คืนค่าให้เทสต์อื่น
