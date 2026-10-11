@@ -92,6 +92,92 @@ class FeedbackIn(BaseModel):
     reason: Literal["pet", "delivery", "household", "vehicle", "shadow_light", "weather", "other"] | None = None
 
 
+Point = list[float]
+
+
+class ZoneIn(BaseModel):
+    id: int | None = None
+    name: str = Field(min_length=1, max_length=64)
+    kind: Literal["fence_line", "watch", "ignore", "privacy_mask"]
+    points: list[Point]
+    direction: Literal["in", "out", "both"] | None = None
+    dwell_sec: int | None = Field(default=None, ge=5, le=600)
+    active_modes: list[Mode] = ["away", "night"]
+    enabled: bool = True
+
+    @field_validator("points")
+    @classmethod
+    def _points(cls, v):
+        for p in v:
+            if len(p) != 2 or not all(0 <= c <= 1 for c in p):
+                raise ValueError("จุดต้องเป็น [x,y] ในช่วง 0..1")
+        return [[round(p[0], 4), round(p[1], 4)] for p in v]
+
+    def check_shape(self):
+        need = 2 if self.kind == "fence_line" else 3
+        if len(self.points) < need:
+            raise ValueError(f"{self.name}: ต้องมีอย่างน้อย {need} จุด")
+        if len(self.points) > 40:
+            raise ValueError(f"{self.name}: จุดเกิน 40 จุด")
+
+
+class ZonesSaveIn(BaseModel):
+    zones: list[ZoneIn]
+    pin: str | None = None
+
+
+class CameraIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    location: str | None = Field(default=None, max_length=128)
+    source_type: Literal["demo", "sample", "go2rtc"] = "demo"
+    source_ref: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.\-]*$")
+    enabled: bool = True
+    pin: str | None = None
+
+
+class DetectionIn(BaseModel):
+    dwell_sec_default: int = Field(ge=10, le=600)
+    entry_delay_sec: int = Field(ge=10, le=180)
+    min_confidence: float = Field(ge=0.2, le=0.95)
+    confirm_frames: int = Field(ge=1, le=30)
+    siren_max_sec: int = Field(ge=30, le=600)
+    night_requires_sensor: bool = True
+    pin: str | None = None
+
+
+class ScheduleRuleIn(BaseModel):
+    mode: Mode
+    days: list[int]
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    enabled: bool = True
+
+    @field_validator("days")
+    @classmethod
+    def _days(cls, v):
+        if not v or any(d not in range(7) for d in v):
+            raise ValueError("วันต้องเป็น 0 (จันทร์) ถึง 6 (อาทิตย์)")
+        return sorted(set(v))
+
+
+class SchedulesSaveIn(BaseModel):
+    rules: list[ScheduleRuleIn]
+    pin: str | None = None
+
+
+class UserCreateIn(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_.]+$")
+    display_name: str = Field(min_length=1, max_length=64)
+    role: Literal["member", "viewer"]
+    password: str = Field(min_length=10, max_length=128)
+    new_pin: str | None = None
+    pin: str | None = None
+
+
+class UserUpdateIn(BaseModel):
+    active: bool
+    pin: str | None = None
+
+
 class NotifySettingsIn(BaseModel):
     line_enabled: bool | None = None
     test_use_line: bool | None = None

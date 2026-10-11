@@ -13,7 +13,9 @@ from . import models  # noqa: F401  ลงทะเบียนตาราง
 from .auth import COOKIE, user_from_token
 from .config import settings
 from .db import Base, SessionLocal, engine
-from .demo import ensure_users, router as demo_router, seed_history, virtual_devices
+from .demo import ensure_cameras, ensure_users, router as demo_router, seed_history, virtual_devices
+from .routes_config import router as config_router
+from .schedule import apply_due
 from .grouping import auto_close
 from .pipeline_in import push_status
 from .routes_api import router as api_router
@@ -28,12 +30,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 async def ticker():
     """ทุก 1 วินาที: ไซเรนดับเองครบเวลา · ทุก 5 วินาที: ส่ง status.tick · ทุก 15 วินาที: ปิด incident ที่เงียบ."""
-    n = 0
+    n, last_minute = 0, None
     while True:
         await asyncio.sleep(1)
         n += 1
         with SessionLocal() as db:
             changed = False
+            minute = now().strftime("%Y%m%d%H%M")
+            if minute != last_minute:
+                last_minute = minute
+                if apply_due(db):  # ถึงเวลาตามตารางโหมด
+                    changed = True
             if rt.siren and rt.siren.ends_at <= now():
                 siren_off(db, source="system")
                 changed = True
@@ -52,6 +59,7 @@ async def ticker():
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
+        ensure_cameras(db)
         if settings.demo_mode:
             ensure_users(db)
             seed_history(db)
@@ -94,6 +102,7 @@ async def security_headers(request: Request, call_next):
 
 
 app.include_router(api_router)
+app.include_router(config_router)
 app.include_router(internal_router)
 app.include_router(demo_router)
 

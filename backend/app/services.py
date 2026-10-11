@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import AlarmLog, AuditLog, Event, Incident, ModeLog, NotificationLog, Setting
+from .models import AlarmLog, AuditLog, Camera, Event, Incident, ModeLog, NotificationLog, Setting
 from .runtime import Siren, rt
 from .timeutil import bkk_day_start, iso, now
 
@@ -43,7 +43,8 @@ def siren_on(db: Session, incident_id: int, source="policy"):
     t = now()
     if rt.siren is None:
         db.add(AlarmLog(incident_id=incident_id, action="siren_on", source=source))
-    rt.siren = Siren(incident_id=incident_id, started_at=t, ends_at=t + timedelta(seconds=settings.siren_max_sec))
+    max_sec = int((get_setting(db, "detection") or {}).get("siren_max_sec", settings.siren_max_sec))
+    rt.siren = Siren(incident_id=incident_id, started_at=t, ends_at=t + timedelta(seconds=max_sec))
 
 
 def siren_off(db: Session, source="user", user_id=None):
@@ -107,8 +108,10 @@ def today_stats(db: Session) -> dict:
 
 
 def build_status(db: Session) -> dict:
+    from .schedule import next_change
     m = current_mode(db)
     status, reason = overall_status(m.mode)
+    cam_keys = db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all()
     det = rt.last_detection if rt.last_detection and (now() - rt.last_detection["ts_dt"]).total_seconds() < 20 else None
     return {
         "server_time": iso(now()),
@@ -118,6 +121,8 @@ def build_status(db: Session) -> dict:
         "spotlight": bool(rt.spotlight_until and rt.spotlight_until > now()),
         "entry": None if rt.entry is None else {"incident_id": rt.entry.incident_id, "deadline": iso(rt.entry.deadline), "source": rt.entry.source},
         "camera_online": _fresh("cam:front", settings.stale_vision_sec),
+        "cameras_online": {k: _fresh(f"cam:{k}", settings.stale_vision_sec) for k in cam_keys},
+        "next_change": next_change(db),
         "esp32_online": _fresh("esp32", settings.stale_esp32_sec),
         "sensors": {k: {"value": v["value"], "ts": iso(v["ts"])} for k, v in rt.sensors.items()},
         "last_detection": None if det is None else {k: v for k, v in det.items() if k != "ts_dt"},

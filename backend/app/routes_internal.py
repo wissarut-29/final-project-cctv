@@ -83,5 +83,8 @@ def _demo_only():
 
 @router.get("/config")
 def get_config(db: Session = Depends(get_db)):
+    """pipeline โหลดทุกครั้งที่ config_version เปลี่ยน: โหมด, กล้อง, พื้นที่, ค่าการตรวจจับ."""
+    from .routes_config import full_config
     m = current_mode(db)
-    return {"mode": m.mode, "mode_set_at": m.ts.isoformat() + "Z", "line_enabled": get_setting(db, "line_enabled")}
+    return {"mode": m.mode, "mode_set_at": m.ts.isoformat() + "Z", "line_enabled": get_setting(db, "line_enabled"),
+            **full_config(db)}

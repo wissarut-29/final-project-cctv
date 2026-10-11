@@ -48,7 +48,7 @@ async def handle_event(db: Session, p: EventIn) -> dict:
         if res.closed and rt.siren and rt.siren.incident_id == inc.id:
             siren_off(db, source="system")
     if p.bbox:
-        rt.last_detection = {"bbox": p.bbox, "level": p.level, "confidence": p.confidence, "ts": iso(ev.ts),
+        rt.last_detection = {"bbox": p.bbox, "level": p.level, "confidence": p.confidence, "ts": iso(ev.ts), "source": p.source,
                              "ts_dt": now(), "incident_id": inc.id if inc else None}
     elif p.behavior == "person_left":
         rt.last_detection = None
