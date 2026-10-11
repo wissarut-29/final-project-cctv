@@ -122,6 +122,47 @@ class Setting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
+class Camera(Base):
+    """กล้อง (สเปก §2.1) · ไม่เก็บ RTSP URL/รหัสผ่านกล้องในฐานข้อมูล เก็บแค่ชื่อสตรีมใน go2rtc"""
+    __tablename__ = "cameras"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), unique=True)  # ใช้ใน event.source = "cam:<key>"
+    name: Mapped[str] = mapped_column(String(64))
+    location: Mapped[str | None] = mapped_column(String(128))
+    source_type: Mapped[str] = mapped_column(String(16), default="demo")  # demo / sample / go2rtc
+    source_ref: Mapped[str | None] = mapped_column(String(128))  # ชื่อไฟล์ใน web/samples หรือชื่อสตรีม go2rtc
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Zone(Base):
+    """รั้วเสมือน / พื้นที่เฝ้าระวัง / พื้นที่ยกเว้น / บังความเป็นส่วนตัว · พิกัด normalized 0..1"""
+    __tablename__ = "zones"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))  # fence_line / watch / ignore / privacy_mask
+    points: Mapped[list] = mapped_column(JSON)  # [[x,y],...]
+    direction: Mapped[str | None] = mapped_column(String(8))  # in / out / both (เฉพาะ fence_line)
+    dwell_sec: Mapped[int | None] = mapped_column(Integer)  # เฉพาะ watch (NULL = ใช้ค่ากลาง)
+    active_modes: Mapped[list] = mapped_column(JSON, default=lambda: ["away", "night"])
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class ModeSchedule(Base):
+    """ตารางเปลี่ยนโหมด · ทำงานเฉพาะตอนถึงเวลาเริ่ม (แบบเทอร์โมสตัท §19.2)"""
+    __tablename__ = "mode_schedules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mode: Mapped[str] = mapped_column(String(8))
+    days: Mapped[list] = mapped_column(JSON)  # 0=จันทร์ … 6=อาทิตย์
+    start: Mapped[str] = mapped_column(String(5))  # "HH:MM" เวลาไทย
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -203,3 +203,76 @@ def test_resident_disarm_closes_entry_incident(c):
     assert r["incident_id"] == b["incident_id"]
     d = c.get(f"/api/v1/incidents/{b['incident_id']}").json()
     assert d["status"] == "closed" and d["resolution"] == "known_person"
+
+
+# ---------- กล้อง / พื้นที่ / ค่าการตรวจจับ / ตารางโหมด / ผู้ใช้ ----------
+def _front(c):
+    return next(x for x in c.get("/api/v1/config").json()["cameras"] if x["key"] == "front")
+
+
+def test_zones_save_needs_pin_and_bumps_version(c):
+    cam = _front(c)
+    v0 = c.get("/api/v1/config").json()["version"]
+    zones = [{"name": "รั้วใหม่", "kind": "fence_line", "points": [[0.1, 0.7], [0.9, 0.65]], "direction": "both"},
+             {"name": "หน้าประตู", "kind": "watch", "points": [[0.5, 0.6], [0.9, 0.6], [0.9, 0.95]], "dwell_sec": 60}]
+    assert c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": zones}).status_code == 403
+    r = c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": zones, "pin": "246810"})
+    assert r.status_code == 200 and r.json()["version"] == v0 + 1
+    cfg = c.get("/internal/config", headers=K).json()
+    front = next(x for x in cfg["cameras"] if x["key"] == "front")
+    assert [z["name"] for z in front["zones"]] == ["รั้วใหม่", "หน้าประตู"] and cfg["version"] == v0 + 1
+
+
+def test_zone_shape_validation(c):
+    cam = _front(c)
+    bad = [{"name": "พื้นที่", "kind": "watch", "points": [[0.1, 0.1], [0.2, 0.2]]}]
+    assert c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": bad, "pin": "246810"}).status_code == 422
+    out = [{"name": "x", "kind": "fence_line", "points": [[0.1, 0.1], [1.2, 0.2]]}]
+    assert c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": out, "pin": "246810"}).status_code == 422
+
+
+def test_camera_add_and_disable_needs_pin(c):
+    r = c.post("/api/v1/cameras", json={"name": "Back Yard", "source_type": "demo"}).json()
+    assert r["key"].startswith("back")
+    body = {"name": "Back Yard", "source_type": "demo", "enabled": False}
+    assert c.put(f"/api/v1/cameras/{r['id']}", json=body).status_code == 403
+    assert c.put(f"/api/v1/cameras/{r['id']}", json={**body, "pin": "246810"}).json()["enabled"] is False
+    assert c.delete(f"/api/v1/cameras/{r['id']}", headers={"X-Pin": "246810"}).status_code == 200
+
+
+def test_detection_settings(c):
+    body = {"dwell_sec_default": 60, "entry_delay_sec": 45, "min_confidence": 0.6, "confirm_frames": 3,
+            "siren_max_sec": 120, "night_requires_sensor": True}
+    assert c.put("/api/v1/settings/detection", json=body).status_code == 403
+    assert c.put("/api/v1/settings/detection", json={**body, "pin": "246810"}).json()["entry_delay_sec"] == 45
+    r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross", actions=["siren_on"]), headers=K).json()
+    st = c.get("/api/v1/status").json()["siren"]
+    left = (datetime.fromisoformat(st["ends_at"].rstrip("Z")) - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()
+    assert 100 < left <= 121
+    c.post("/api/v1/alarm/silence", json={"pin": "246810"})
+
+
+def test_schedule_thermostat():
+    from app.db import SessionLocal
+    from app.models import ModeLog, ModeSchedule
+    from app.schedule import apply_due, next_change
+    with SessionLocal() as db:
+        db.query(ModeSchedule).delete()
+        db.add(ModeSchedule(mode="away", days=list(range(7)), start="08:00"))
+        db.commit()
+        at = datetime(2026, 10, 12, 1, 0, 30)  # 08:00:30 เวลาไทย
+        db.add(ModeLog(mode="home", source="user"))
+        db.commit()
+        assert apply_due(db, at) == "away"
+        db.commit()
+        assert apply_due(db, at) is None  # โหมดตรงแล้ว ไม่เปลี่ยนซ้ำ
+        assert apply_due(db, at + timedelta(minutes=5)) is None  # ไม่บังคับนอกเวลาเริ่ม
+        nxt = next_change(db, at)
+        assert nxt["mode"] == "away" and nxt["at"].startswith("2026-10-13T01:00")
+
+
+def test_users_create_member_needs_strong_pin(c):
+    body = {"username": "mom", "display_name": "แม่", "role": "member", "password": "pw-mom-12345", "new_pin": "123456", "pin": "246810"}
+    assert c.post("/api/v1/users", json=body).status_code == 422
+    r = c.post("/api/v1/users", json={**body, "new_pin": "730195"})
+    assert r.status_code in (200, 409)

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .auth import err, require_role
 from .config import settings
 from .db import SessionLocal, get_db
-from .models import AlarmLog, Event, Incident, ModeLog, NotificationLog, User
+from .models import AlarmLog, Camera, Event, Incident, ModeLog, ModeSchedule, NotificationLog, User, Zone
 from .pipeline_in import handle_event, handle_heartbeat, handle_sensor, handle_vlm, push_status
 from .runtime import Runtime, rt
 from .scenarios import SCENES
@@ -63,8 +63,10 @@ async def virtual_devices():
                      ("vlm", {"latency_ms": random.randint(1300, 1900), "model": "Qwen3-VL-4B"}),
                      ("esp32", {"rssi": random.randint(-66, -58), "local_mode": False}),
                      ("disk", {"used_pct": 41}), ("db", {"ok": True})]
-            if not rt.demo_camera_down:
-                beats.append(("cam:front", {"resolution": "2560x1440", "codec": "H.264"}))
+            for key in db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all():
+                if key == "front" and rt.demo_camera_down:
+                    continue
+                beats.append((f"cam:{key}", {"resolution": "2560x1440" if key == "front" else "1920x1080", "codec": "H.264"}))
             for comp, m in beats:
                 await handle_heartbeat(db, HeartbeatIn(component=comp, status="ok", metrics=m))
         await asyncio.sleep(5)
@@ -80,6 +82,35 @@ def ensure_users(db: Session):
              password_hash=hash_secret(settings.demo_password), pin_hash=hash_secret(settings.demo_pin)),
         User(username="advisor", display_name="อาจารย์ที่ปรึกษา", role="viewer"),
     ])
+    db.commit()
+
+
+def ensure_cameras(db: Session):
+    """กล้องหน้าบ้านต้องมีเสมอ · โหมดสาธิตเพิ่มกล้องสาธิต 2 ตัวไว้ลองหน้าดูกล้องหลายช่อง พร้อมพื้นที่และตารางโหมดตัวอย่าง"""
+    if db.scalars(select(Camera).limit(1)).first():
+        return
+    front = Camera(key="front", name="กล้องหน้าบ้าน", location="ประตูรั้วหน้าบ้าน",
+                   source_type="demo" if settings.demo_mode else "go2rtc", source_ref="front", sort=0)
+    db.add(front)
+    if settings.demo_mode:
+        db.add_all([Camera(key="side", name="ข้างบ้าน (สาธิต)", location="ทางเดินข้างบ้าน", source_type="demo",
+                           source_ref="side", is_demo=True, sort=1),
+                    Camera(key="garage", name="โรงรถ (สาธิต)", location="โรงรถ", source_type="demo",
+                           source_ref="garage", is_demo=True, sort=2)])
+    db.flush()
+    db.add_all([
+        Zone(camera_id=front.id, name="รั้วหน้าบ้าน", kind="fence_line", points=[[0.04, 0.68], [0.62, 0.64]],
+             direction="in", active_modes=["away", "night"], sort=0),
+        Zone(camera_id=front.id, name="หน้าประตูบ้าน", kind="watch",
+             points=[[0.62, 0.62], [1.0, 0.58], [1.0, 1.0], [0.48, 1.0]], dwell_sec=None,
+             active_modes=["home", "away", "night"], sort=1),
+        Zone(camera_id=front.id, name="บังบ้านข้างเคียง", kind="privacy_mask",
+             points=[[0.74, 0.27], [0.92, 0.27], [0.92, 0.6], [0.74, 0.6]], active_modes=["home", "away", "night"], sort=2),
+    ])
+    if not db.scalars(select(ModeSchedule).limit(1)).first():
+        every, weekdays = [0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4]
+        db.add_all([ModeSchedule(mode="night", days=every, start="22:00"), ModeSchedule(mode="home", days=every, start="06:00"),
+                    ModeSchedule(mode="away", days=weekdays, start="08:00"), ModeSchedule(mode="home", days=weekdays, start="17:00")])
     db.commit()
 
 
