@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>เฝ้าบ้าน · ต้นแบบหน้าจอ</title>
+<title>AI-IDS · ต้นแบบหน้าจอ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
@@ -328,7 +328,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
    ยังไม่ได้ต่อ backend / กล้อง / ESP32 จริง
    ปุ่มลัด: 1–5 เล่นฉาก · 0 เริ่มใหม่ · P ซ่อน/แสดงแผงนำเสนอ
    ===================================================================== */
-const APP = { name:"เฝ้าบ้าน", sub:"ระบบตรวจจับผู้บุกรุก" }; // ชื่อชั่วคราว
+const APP = { name:"AI-IDS", sub:"ระบบตรวจจับผู้บุกรุกด้วยปัญญาประดิษฐ์" };
 const DATE_TXT = "อา. 11 ต.ค. 2569";
 const LV = {
   NORMAL:{th:"ปกติ", icon:"circle-check", c:"var(--grey)"},
@@ -744,7 +744,7 @@ function pageSettings(t){
       <section class="card"><div class="card-h"><h2>พื้นที่ทั้งหมด</h2><button class="btn sm act" type="button">${ic("plus")}เพิ่ม</button></div>
         <div class="card-b"><ul class="zl">
           <li aria-selected="true"><span class="sd ok"></span><span><b>รั้วหน้าบ้าน</b><br><span class="small muted">เส้นรั้ว · ข้ามเข้า = ผู้บุกรุก</span></span><span class="small muted">ไม่อยู่บ้าน, กลางคืน</span></li>
-          <li><span class="sd ok" style="opacity:.6"></span><span><b>หน้าประตูบ้าน</b><br><span class="small muted">พื้นที่เฝ้าระวัง · วนเวียนเกิน 30 วินาที</span></span><span class="small muted">ทุกโหมด</span></li>
+          <li><span class="sd ok" style="opacity:.6"></span><span><b>หน้าประตูบ้าน</b><br><span class="small muted">พื้นที่เฝ้าระวัง · วนเวียนเกิน 60 วินาที</span></span><span class="small muted">ทุกโหมด</span></li>
           <li><span class="sd idle"></span><span><b>บังบ้านข้างเคียง</b><br><span class="small muted">ปิดบังความเป็นส่วนตัว</span></span><span class="small muted">ตลอดเวลา</span></li>
         </ul></div></section>
       <section class="card"><div class="card-h"><h2>รั้วหน้าบ้าน</h2></div>

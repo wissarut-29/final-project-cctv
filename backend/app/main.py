@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI):
         t.cancel()
 
 
-app = FastAPI(title="เฝ้าบ้าน API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AI-IDS API", version="0.1.0", lifespan=lifespan)
 
 
 @app.exception_handler(HTTPException)
