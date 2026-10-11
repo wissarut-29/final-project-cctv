@@ -150,7 +150,7 @@ function cam({ det = null, big = true, offline = false, still = false } = {}) {
   }
   return `<div class="cam"><div class="photo" data-photo></div>${scene()}
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-      ${zoneShapes(camByKey("front")?.zones)}${box}
+      ${privacyShapes(camByKey("front")?.zones)}${box}
     </svg>
     ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>` : ""}
     <span class="badge tl">${still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · กล้องหน้าบ้าน</span>
