@@ -44,6 +44,9 @@ function zoneShape(z, i, selected) {
   return `<g data-zi="${i}"${op}${sel}><polygon points="${pts}" ${style}/>${label}</g>`;
 }
 const zoneShapes = (zones, sel = -1) => (zones || []).map((z, i) => zoneShape(z, i, i === sel)).join("");
+/* หน้าดูกล้องไม่วาดเส้น/เขต (แสดงเฉพาะในตัวแก้พื้นที่) แต่ยังบังความเป็นส่วนตัวไว้ เพราะเป็นการบังภาพจริง ไม่ใช่เครื่องหมาย */
+const privacyShapes = (zones) => (zones || []).filter((z) => z.kind === "privacy_mask" && z.enabled !== false)
+  .map((z) => `<polygon points="${z.points.map(P2).join(" ")}" fill="#0B100E"/>`).join("");
 
 /* ---------- ภาพกล้อง ---------- */
 function detBox(det) {
@@ -63,7 +66,7 @@ function feed(c, o = {}) {
   else { media = `<canvas class="feed-media" data-sim="${c.key}"></canvas>`; srcBadge = "ภาพจำลอง"; }
   return `<div class="cam" data-feed="${c.key}">
     ${c.key === "front" ? '<div class="photo" data-photo></div>' : ""}${scene(c.key)}${media}
-    <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === false ? "" : zoneShapes(c.zones)}${det ? detBox(det) : ""}</svg>
+    <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === true ? zoneShapes(c.zones) : o.zones === false ? "" : privacyShapes(c.zones)}${det ? detBox(det) : ""}</svg>
     ${!online && c.enabled ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
     <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · ${esc(c.name)}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
@@ -108,13 +111,11 @@ function pageCameras() {
   const n = LAYOUTS.includes(store.get("layout", 4)) ? store.get("layout", 4) : 4;
   const saved = store.get("slots", []);
   const slots = Array.from({ length: n }, (_, i) => (saved[i] && camByKey(saved[i])?.enabled ? saved[i] : cams[i]?.key || ""));
-  const showZones = store.get("showZones", true);
   const online = cams.filter((c) => S?.cameras_online?.[c.key]).length;
   const grid = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${k === 1 ? '<rect x="3" y="3" width="18" height="18" rx="2"/>' : k === 2 ? '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>' : k === 4 ? '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>' : [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => `<rect x="${3 + c * 6.3}" y="${3 + r * 6.3}" width="5" height="5" rx="1"/>`)).join("")}</svg>`;
   return `
   <div class="filters" role="toolbar" aria-label="รูปแบบการแสดงกล้อง">
     <div class="seg seg-inline" role="group" aria-label="จำนวนช่อง">${LAYOUTS.map((k) => `<button type="button" data-layout="${k}" aria-pressed="${n === k}" aria-label="${k} ช่อง">${grid(k)}<span>${k} ช่อง</span></button>`).join("")}</div>
-    <label class="row small" style="margin-left:8px"><span class="switch"><input type="checkbox" id="cam-zones" ${showZones ? "checked" : ""}><span></span></span>แสดงพื้นที่</label>
     <span class="small muted" style="margin-left:auto">ออนไลน์ ${online} จาก ${cams.length} กล้อง${ME.role === "owner" ? ` · <a href="#/settings/cameras">จัดการกล้อง</a>` : ""}</span>
   </div>
   <div class="cam-grid" style="--cols:${n === 1 ? 1 : n === 9 ? 3 : 2}">
@@ -126,7 +127,7 @@ function pageCameras() {
         ${c ? `<span class="chip ${S?.cameras_online?.[c.key] ? "lv-OK" : "lv-INTRUDER"}">${S?.cameras_online?.[c.key] ? "ออนไลน์" : "ขาดการติดต่อ"}</span>` : ""}
         ${c && n > 1 ? `<button class="iconbtn" type="button" data-solo="${c.key}" aria-label="ดู ${esc(c.name)} เต็มจอ">${ic("chevron-right")}</button>` : ""}
       </div>
-      ${feed(c, { zones: showZones, badge: n <= 4 })}
+      ${feed(c, { badge: n <= 4 })}
     </section>`; }).join("")}
   </div>
   ${cams.length < n ? `<p class="note">${ic("info", "sm")}มีกล้องที่เปิดใช้ ${cams.length} ตัว ช่องที่เหลือว่างไว้ · เพิ่มกล้องได้ที่ ตั้งค่า → กล้อง</p>` : ""}`;
@@ -138,7 +139,6 @@ function bindCameras(root) {
     store.set("slots", cur); render();
   }));
   root.querySelectorAll("[data-solo]").forEach((b) => (b.onclick = () => { store.set("layout", 1); store.set("slots", [b.dataset.solo]); render(); }));
-  const z = root.querySelector("#cam-zones"); if (z) z.onchange = () => { store.set("showZones", z.checked); render(); };
 }
 
 /* ---------- ตั้งค่า ---------- */
