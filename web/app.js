@@ -3,7 +3,7 @@
 "use strict";
 
 const API = "/api/v1", TZ = "Asia/Bangkok";
-const APP = { name: "เฝ้าบ้าน", sub: "ระบบตรวจจับผู้บุกรุก" };
+const APP = { name: "AI-IDS", sub: "ระบบตรวจจับผู้บุกรุกด้วยปัญญาประดิษฐ์" };
 const LV = {
   NORMAL: { th: "ปกติ", icon: "circle-check", c: "var(--grey)" },
   SUSPICIOUS: { th: "น่าสงสัย", icon: "eye", c: "var(--amber)" },
