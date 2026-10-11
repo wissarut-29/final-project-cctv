@@ -1,0 +1,740 @@
+/* หน้าเว็บของระบบจริง: ดึงข้อมูลจาก /api/v1 และรับเหตุการณ์สดทาง /ws
+   หน้าตาเหมือน mockup (สเปก §6.4) · ข้อความไทยของ behavior อยู่ที่นี่ ฐานข้อมูลเก็บแค่รหัส (สเปก §2.2) */
+"use strict";
+
+const API = "/api/v1", TZ = "Asia/Bangkok";
+const APP = { name: "เฝ้าบ้าน", sub: "ระบบตรวจจับผู้บุกรุก" };
+const LV = {
+  NORMAL: { th: "ปกติ", icon: "circle-check", c: "var(--grey)" },
+  SUSPICIOUS: { th: "น่าสงสัย", icon: "eye", c: "var(--amber)" },
+  INTRUDER: { th: "ผู้บุกรุก", icon: "siren", c: "var(--red)" },
+  FAIL_SAFE: { th: "ระบบขัดข้อง", icon: "plug-zap", c: "var(--purple)" },
+};
+const ST = { open: "ยังเปิดอยู่", acked: "รับทราบแล้ว", closed: "ปิดแล้ว" };
+const MODES = { home: { th: "อยู่บ้าน", icon: "house" }, away: { th: "ไม่อยู่บ้าน", icon: "door-open" }, night: { th: "กลางคืน", icon: "moon" } };
+const STATUS = {
+  off: { cls: "s-off", icon: "shield-off", title: "ปิดการเฝ้า" },
+  armed: { cls: "s-armed", icon: "shield-check", title: "เฝ้าอยู่" },
+  partial: { cls: "s-partial", icon: "shield-alert", title: "เฝ้าบางส่วน" },
+  down: { cls: "s-down", icon: "shield-x", title: "ไม่ได้เฝ้า" },
+  unknown: { cls: "s-unknown", icon: "wifi-off", title: "ไม่ทราบสถานะ" },
+};
+const BEH = {
+  person_passing: "คนเดินผ่านนอกรั้ว", pet: "สัตว์เลี้ยง", vehicle_passing: "รถผ่าน", resident_disarmed: "ผู้อยู่อาศัยปลดโหมดทันเวลา",
+  camera_online: "กล้องกลับมาออนไลน์", person_left: "บุคคลออกจากพื้นที่",
+  loitering: "ยืนวนเวียนหน้าบ้าน", face_covered_in_zone: "ปิดบังใบหน้าในพื้นที่เฝ้าระวัง", night_entry: "บุคคลเข้าพื้นที่ช่วงกลางคืน",
+  peeking_window: "ส่องหน้าต่าง", front_door_short: "บุคคลหน้าประตูช่วงสั้น", entry_pending: "ประตูเปิดระหว่างนับถอยหลัง",
+  fence_cross: "ข้ามรั้วเสมือนหน้าบ้าน", climbing: "ปีนรั้ว", door_open_with_person: "ประตูเปิดพร้อมพบบุคคล",
+  forced_entry: "งัดประตูหรือหน้าต่าง", door_open_motion: "ประตูเปิด + PIR ตรวจพบ",
+  camera_offline: "กล้องขาดการเชื่อมต่อ", pipeline_down: "ตัวตรวจจับหยุดทำงาน", vlm_down: "แบบจำลองภาษาภาพไม่ตอบ",
+  device_offline: "ตู้ควบคุมขาดการติดต่อ", disk_low: "พื้นที่ดิสก์ใกล้เต็ม", sensor_wire_cut: "สายเซ็นเซอร์ขาด",
+};
+const SRC = { "cam:front": "กล้องหน้าบ้าน", door_back: "ประตูหลัง (ไม่มีภาพ)", door_front: "ประตูหน้า", system: "ระบบ" };
+const REASON = { pet: "สัตว์เลี้ยง", delivery: "คนส่งของ", household: "คนในบ้าน", vehicle: "รถ", shadow_light: "เงาหรือแสง", weather: "ฝนหรือลม", other: "อื่น ๆ" };
+const VERDICT = { true_positive: "เหตุจริง", false_positive: "แจ้งเตือนผิด", uncertain: "ไม่แน่ใจ" };
+const SENS = {
+  pir_front: { name: "PIR หน้าบ้าน" }, door_front: { name: "ประตูหน้า" }, door_back: { name: "ประตูหลัง" }, pir_back: { name: "PIR หลังบ้าน" },
+};
+const SVAL = { clear: "ไม่มีการเคลื่อนไหว", motion: "ตรวจพบการเคลื่อนไหว", open: "เปิด", closed: "ปิด", wire_cut: "สายขาด" };
+const COMP = { "cam:front": "กล้องหน้าบ้าน (go2rtc)", pipeline: "ตัวตรวจจับ YOLO11", vlm: "แบบจำลองภาษาภาพ", esp32: "ตู้ควบคุม ESP32", disk: "พื้นที่ดิสก์", db: "ฐานข้อมูล" };
+
+/* ---------- ไอคอน (เส้นแบบ Lucide, ISC license) ---------- */
+const P = {
+  "layout-dashboard": '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  siren: '<path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.93 4.93.71.71"/><path d="M12 12v6"/>',
+  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17V9"/><path d="M13 17V5"/><path d="M18 17v-3"/>',
+  "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "heart-pulse": '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "shield-alert": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  "shield-x": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m14.5 9.5-5 5"/><path d="m9.5 9.5 5 5"/>',
+  "shield-off": '<path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/>',
+  "wifi-off": '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  "circle-check": '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "plug-zap": '<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/>',
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "door-open": '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  timer: '<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  send: '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  spline: '<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>',
+  "square-dashed": '<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  flask: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  "log-in": '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/>',
+  "log-out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  "image-off": '<line x1="2" x2="22" y1="2" y2="22"/><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"/><line x1="13.5" x2="6" y1="13.5" y2="21"/><line x1="18" x2="21" y1="12" y2="15"/><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"/><path d="M21 15V5a2 2 0 0 0-2-2H9"/>',
+};
+const ic = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- เวลา (เก็บ UTC แสดงเวลาไทย ปี พ.ศ.) ---------- */
+let SKEW = 0;
+const nowMs = () => Date.now() + SKEW;
+const fT = (iso) => (iso ? new Date(iso).toLocaleTimeString("th-TH", { timeZone: TZ, hour12: false }) : "–");
+const fHM = (iso) => (iso ? new Date(iso).toLocaleTimeString("th-TH", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }) : "–");
+const fD = (ms) => new Date(ms).toLocaleDateString("th-TH", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const dayKey = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: TZ });
+function fDay(iso) {
+  const k = dayKey(Date.parse(iso)), t = dayKey(nowMs()), y = dayKey(nowMs() - 864e5);
+  if (k === t) return "วันนี้";
+  if (k === y) return "เมื่อวาน";
+  return new Date(iso).toLocaleDateString("th-TH", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
+}
+const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.max(0, Math.floor(s)) % 60).padStart(2, "0")}`;
+const secsLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - nowMs()) / 1000));
+
+/* ---------- สถานะของหน้าเว็บ ---------- */
+let ME = null, S = null, LIST = [], OPEN = [], DETAIL = null, SUMMARY = null, QUALITY = null, HEALTH = null, NOTIFY = null;
+let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = innerWidth > 900;
+let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
+const F = { level: "", status: "", days: 7 };
+
+async function api(path, { method = "GET", body } = {}) {
+  const r = await fetch(API + path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "/auth/login") { ME = null; if (!location.hash.startsWith("#/login")) location.hash = "#/login"; }
+  if (!r.ok) throw Object.assign(new Error(j.error?.message || `เกิดข้อผิดพลาด (${r.status})`), { code: j.error?.code, status: r.status });
+  return j;
+}
+
+/* ---------- ส่วนประกอบ ---------- */
+const lvChip = (lv) => `<span class="chip lv-${lv}">${ic(LV[lv].icon)}${LV[lv].th}</span>`;
+const stTxt = (st) => (st === "open" ? `<span class="open-txt">${ST[st]}</span>` : `<span class="muted">${ST[st]}</span>`);
+const title = (i) => BEH[i.behavior] || i.behavior;
+const BOXC = { INTRUDER: "#FF5A5A", SUSPICIOUS: "#F4B740", NORMAL: "#C9D3CE" };
+
+function scene() {
+  return `<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="1600" height="900" fill="#1E2723"/><rect width="1600" height="380" fill="#28322D"/>
+    <polygon points="0,900 1600,900 1600,560 0,620" fill="#202925"/><polygon points="0,620 1600,560 1600,540 0,600" fill="#33403A"/>
+    <rect x="980" y="150" width="520" height="420" fill="#2E3934"/><rect x="1130" y="300" width="130" height="250" fill="#1A221E"/><rect x="1320" y="250" width="120" height="90" fill="#3A4741"/>
+    ${Array.from({ length: 22 }, (_, k) => `<rect x="${70 + k * 40}" y="${330 - k * 1.1}" width="10" height="${270 + k * 0.6}" fill="#3C4943"/>`).join("")}
+    <rect x="60" y="320" width="900" height="12" fill="#46544D"/><rect x="60" y="560" width="900" height="10" fill="#46544D"/>
+    <rect x="40" y="290" width="34" height="330" fill="#4A5852"/><rect x="950" y="290" width="34" height="330" fill="#4A5852"/>
+  </svg>`;
+}
+function cam({ det = null, big = true, offline = false, still = false } = {}) {
+  let box = "";
+  if (det && det.bbox) {
+    const [x1, y1, x2, y2] = det.bbox, col = BOXC[det.level] || "#FF5A5A";
+    const label = `บุคคล ${det.confidence != null ? det.confidence.toFixed(2) : ""}`.trim();
+    box = `<rect x="${x1 * 1600}" y="${y1 * 900}" width="${(x2 - x1) * 1600}" height="${(y2 - y1) * 900}" fill="none" stroke="${col}" stroke-width="5" rx="4"/>
+      <rect x="${x1 * 1600}" y="${y1 * 900 - 56}" width="${label.length * 24 + 28}" height="50" rx="8" fill="${col}"/>
+      <text x="${x1 * 1600 + 14}" y="${y1 * 900 - 20}" fill="#120C0C" font-size="34" font-weight="600" font-family="IBM Plex Sans Thai">${label}</text>`;
+  }
+  return `<div class="cam"><div class="photo" data-photo></div>${scene()}
+    <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="1000,560 1600,520 1600,900 760,900" fill="rgba(61,190,131,.14)" stroke="#3DBE83" stroke-width="3" stroke-dasharray="4 8"/>
+      <polyline points="60,610 990,575" fill="none" stroke="#3DBE83" stroke-width="5" stroke-dasharray="18 12"/>
+      <text x="80" y="595" fill="#BFF0D6" font-size="30" font-family="IBM Plex Sans Thai">รั้วเสมือน</text>${box}
+    </svg>
+    ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>` : ""}
+    <span class="badge tl">${still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · กล้องหน้าบ้าน</span>
+    ${big && !offline ? `<span class="badge tr">${ic("video", "sm")}ภาพตัวอย่าง (ยังไม่ต่อกล้อง)</span>` : ""}
+    <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
+  </div>`;
+}
+function thumb(i) {
+  if (!i.camera_id || !i.bbox || i.level === "FAIL_SAFE") return `<div class="thumb noimg">${ic("image-off")}</div>`;
+  const [x1, y1, x2, y2] = i.bbox, col = BOXC[i.level] || "#C9D3CE";
+  return `<div class="thumb"><div class="photo" data-photo style="position:absolute;inset:0;background-size:cover;background-position:center"></div>
+  <svg viewBox="0 0 160 90" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><polygon points="0,62 160,56 160,90 0,90" fill="#202925"/><rect x="${x1 * 160}" y="${y1 * 90}" width="${(x2 - x1) * 160}" height="${(y2 - y1) * 90}" fill="none" stroke="${col}" stroke-width="2"/></svg></div>`;
+}
+const hot = (v) => v === "motion" || v === "open" || v === "wire_cut";
+const sCol = (v) => (hot(v) ? "var(--red)" : v === "closed" ? "var(--green)" : "var(--grey)");
+const sCls = (v) => (hot(v) ? "alert" : v === "closed" ? "ok" : "idle");
+function plan() {
+  const s = S.sensors, camC = S.camera_online ? "var(--green)" : "var(--amber)";
+  const ring = (cx, cy, v) => (hot(v) ? `<circle cx="${cx}" cy="${cy}" r="15" fill="none" stroke="var(--red)" stroke-width="2" opacity=".5"/>` : "");
+  return `<svg class="plan" viewBox="0 0 320 230" role="img" aria-label="แผนผังบ้านและตำแหน่งเซ็นเซอร์">
+    <rect x="10" y="10" width="300" height="200" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
+    <rect x="70" y="40" width="180" height="110" rx="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
+    <text x="160" y="100" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตัวบ้าน</text>
+    <line x1="120" y1="210" x2="200" y2="210" stroke="var(--surface-2)" stroke-width="6"/>
+    <text x="160" y="226" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="IBM Plex Sans Thai">ประตูรั้ว · ถนน</text>
+    <path d="M160 196 L120 168 L200 168 Z" fill="color-mix(in srgb,${camC} 18%,transparent)"/>
+    <circle cx="160" cy="196" r="9" fill="${camC}"/><text x="176" y="200" font-size="12" fill="var(--ink)" font-family="IBM Plex Sans Thai">กล้อง</text>
+    <rect x="148" y="146" width="24" height="8" rx="2" fill="${sCol(s.door_front.value)}"/>
+    <rect x="148" y="36" width="24" height="8" rx="2" fill="${sCol(s.door_back.value)}"/>${ring(160, 40, s.door_back.value)}
+    <circle cx="232" cy="164" r="8" fill="${sCol(s.pir_front.value)}"/>${ring(232, 164, s.pir_front.value)}
+    <circle cx="232" cy="24" r="8" fill="${sCol(s.pir_back.value)}"/>${ring(232, 24, s.pir_back.value)}
+    <rect x="80" y="120" width="22" height="18" rx="3" fill="${S.siren ? "var(--red)" : S.esp32_online ? "var(--ink)" : "var(--amber)"}"/><text x="108" y="134" font-size="11" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตู้ควบคุม</text>
+  </svg>`;
+}
+
+/* ---------- กราฟ ---------- */
+function stackedBars(days) {
+  const W = 640, H = 250, L = 36, B = 34, T = 24, bw = 44, step = (W - L - 16) / days.length;
+  const tot = days.map((d) => d.SUSPICIOUS + d.INTRUDER + d.FAIL_SAFE), max = Math.max(4, Math.ceil(Math.max(...tot) / 2) * 2);
+  const y = (v) => H - B - (v / max) * (H - B - T);
+  let g = "";
+  for (let v = 0; v <= max; v += max > 10 ? 4 : 2) g += `<line class="gl" x1="${L}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  let bars = "";
+  days.forEach((d, k) => {
+    const x = L + k * step + (step - bw) / 2; let acc = 0;
+    [["SUSPICIOUS", "var(--amber)"], ["INTRUDER", "var(--red)"], ["FAIL_SAFE", "var(--purple)"]].forEach(([n, c]) => {
+      const v = d[n]; if (!v) return;
+      bars += `<rect x="${x}" y="${y(acc + v)}" width="${bw}" height="${y(acc) - y(acc + v)}" fill="${c}" rx="3"><title>${LV[n].th} ${v}</title></rect>`; acc += v;
+    });
+    const lbl = new Date(d.date + "T12:00:00+07:00").toLocaleDateString("th-TH", { timeZone: TZ, weekday: "short", day: "numeric" });
+    bars += `<text class="val" x="${x + bw / 2}" y="${y(acc) - 6}" text-anchor="middle">${acc}</text><text x="${x + bw / 2}" y="${H - 12}" text-anchor="middle">${lbl}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="จำนวนเหตุการณ์ต่อวันแยกตามระดับ">${g}${bars}</svg>`;
+}
+function heat(m) {
+  const days = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."], W = 640, H = 200, L = 34, T = 8, cw = (W - L - 4) / 24, ch = (H - T - 24) / 7;
+  const max = Math.max(1, ...m.flat()); let s = "";
+  days.forEach((d, r) => {
+    s += `<text x="${L - 6}" y="${T + r * ch + ch / 2 + 4}" text-anchor="end">${d}</text>`;
+    for (let h = 0; h < 24; h++) {
+      const v = m[r][h], a = v ? 0.25 + 0.65 * (v / max) : 0;
+      s += `<rect x="${L + h * cw + 1}" y="${T + r * ch + 1}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="${v ? `color-mix(in srgb,var(--ink) ${Math.round(a * 100)}%,var(--surface))` : "var(--grey-tint)"}"><title>${d} ${h}:00 · ${v} เรื่อง</title></rect>`;
+    }
+  });
+  for (let h = 0; h < 24; h += 3) s += `<text x="${L + h * cw + cw / 2}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, "0")}</text>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="ช่วงเวลาที่เกิดเหตุการณ์ วัน × ชั่วโมง">${s}</svg>`;
+}
+function hbars(rows) {
+  if (!rows.length) return `<p class="muted">ยังไม่มีข้อมูลในช่วงนี้</p>`;
+  const W = 640, L = 230, rh = 34, H = rows.length * rh + 8, max = Math.max(...rows.map((r) => r[1]), 1);
+  let s = "";
+  rows.forEach((r, k) => {
+    const w = (r[1] / max) * (W - L - 60), y = k * rh + 6;
+    s += `<text x="${L - 12}" y="${y + 18}" text-anchor="end" style="fill:var(--ink)">${esc(r[0])}</text><rect x="${L}" y="${y + 5}" width="${Math.max(w, 2)}" height="18" rx="4" fill="${r[2]}"/><text class="val" x="${L + w + 8}" y="${y + 19}">${r[1]}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+const quotaBar = (q) => `<div><div class="row small" style="justify-content:space-between"><span>โควตา LINE เดือนนี้</span><span class="num">${q.used} / ${q.limit} ข้อความ</span></div><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, (q.used / q.limit) * 100)}%;${q.used / q.limit >= 0.8 ? "background:var(--amber)" : ""}"></i></div></div>`;
+const protoNote = (t) => `<div class="proto-note">${ic("info", "sm")}${t}</div>`;
+
+/* ---------- หน้า ---------- */
+function pageDashboard() {
+  const m = MODES[S.mode], t = S.today;
+  const modeNote = S.mode_source === "user" ? `ตั้งเองเวลา ${fHM(S.mode_set_at)}` : S.mode_source === "schedule" ? "ตามตารางเวลา" : `ตั้งโดยระบบเวลา ${fHM(S.mode_set_at)}`;
+  return `
+  <div class="dash">
+    <div class="stack">
+      ${cam({ det: S.last_detection, offline: !S.camera_online })}
+      <div class="card today" aria-label="สถิติวันนี้">
+        <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
+        <div><div class="v num" style="color:var(--red)">${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
+        <div><div class="v num">${t.false_alarms}</div><div class="l">แจ้งเตือนผิด</div></div>
+        <div><div class="v num">${t.avg_latency_s ?? "–"}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
+      </div>
+    </div>
+    <div class="stack">
+      <section class="card" aria-labelledby="h-mode">
+        <div class="card-h"><h2 id="h-mode">โหมดการทำงาน</h2>${S.spotlight ? `<span class="act chip lv-SUSPICIOUS">ไฟสปอตไลต์เปิด</span>` : ""}</div>
+        <div class="card-b stack">
+          <div class="seg" role="group" aria-label="เลือกโหมด">
+            ${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}" ${ME.role === "viewer" ? "disabled" : ""}>${ic(v.icon)}${v.th}</button>`).join("")}
+          </div>
+          <p class="small muted">${m.th} · ${modeNote}${S.mode === "home" ? " · เปลี่ยนเป็นโหมดเฝ้าระวังได้ทันที" : " · เปลี่ยนเป็นอยู่บ้านต้องใส่ PIN"}</p>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-plan">
+        <div class="card-h"><h2 id="h-plan">เซ็นเซอร์รอบบ้าน</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
+        <div class="card-b">${plan()}
+          <ul class="sensors" style="margin-top:8px">
+            ${Object.entries(SENS).map(([k, d]) => `<li><span class="sd ${sCls(S.sensors[k].value)}"></span><span>${d.name} · ${SVAL[S.sensors[k].value]}</span><time class="small muted">${S.sensors[k].ts ? fHM(S.sensors[k].ts) : "–"}</time></li>`).join("")}
+          </ul>
+        </div>
+      </section>
+    </div>
+  </div>
+  <section class="card" aria-labelledby="h-open">
+    <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด</h2><a class="act" href="#/incidents">ดูทั้งหมด</a></div>
+    ${OPEN.length ? `<ul class="inc-list">${OPEN.map(incRow).join("")}</ul>` : `<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ค้าง ระบบกำลังเฝ้าตามโหมดปัจจุบัน</div>`}
+  </section>`;
+}
+const incRow = (i) => `<li><a class="inc" href="#/incidents/${i.id}">${thumb(i)}
+  <div><div class="row" style="gap:8px;flex-wrap:wrap">${lvChip(i.level)}<span class="t">${esc(title(i))}</span></div>
+  <div class="m"><span>${SRC[i.source] || i.source}</span><time>${fDay(i.started_at)} ${fT(i.started_at)}</time><span>${i.event_count} เหตุย่อย</span><span>${ST[i.status]}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></div>
+  <span class="go btn">ดู ${ic("chevron-right", "sm")}</span></a></li>`;
+
+function pageIncidents() {
+  const fb = (key, val, label) => `<button class="fbtn" type="button" data-f="${key}" data-v="${val}" aria-pressed="${String(F[key]) === String(val)}">${label}</button>`;
+  return `
+  <div class="filters" role="toolbar" aria-label="ตัวกรอง">
+    ${fb("level", "", "ทุกระดับ")}${["SUSPICIOUS", "INTRUDER", "FAIL_SAFE"].map((k) => fb("level", k, LV[k].th)).join("")}
+    <span class="fsep"></span>${fb("status", "", "ทุกสถานะ")}${fb("status", "open", "ยังไม่ปิด")}${fb("status", "closed", "ปิดแล้ว")}
+    <span class="fsep"></span>${fb("days", 1, "วันนี้")}${fb("days", 7, "7 วัน")}${fb("days", 30, "30 วัน")}
+    ${ME.role === "owner" ? `<a class="btn" href="${API}/reports/export.csv?days=${F.days}" style="margin-left:auto">${ic("download")}ส่งออก CSV</a>` : ""}
+  </div>
+  <section class="card">
+    ${LIST.length ? `<div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>ภาพ</th><th>เรื่อง</th><th>ระดับ</th><th class="hide-m">แหล่ง</th><th>เริ่ม</th><th class="hide-m">เหตุย่อย</th><th>สถานะ</th><th class="hide-m">ผลตรวจของเจ้าของบ้าน</th></tr></thead>
+      <tbody>${LIST.map((i) => `<tr>
+        <td>${thumb(i)}</td>
+        <td><a class="t" href="#/incidents/${i.id}" style="color:inherit;text-decoration:none">${esc(title(i))}</a><div class="small muted mono">#${i.id}${i.is_test ? ` <span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></td>
+        <td>${lvChip(i.level)}</td><td class="hide-m">${SRC[i.source] || i.source}</td>
+        <td class="num" style="white-space:nowrap">${fDay(i.started_at)}<br><span class="muted">${fT(i.started_at)}</span></td>
+        <td class="hide-m num">${i.event_count}</td><td>${stTxt(i.status)}</td>
+        <td class="hide-m">${i.verdict ? VERDICT[i.verdict] + (i.verdict_reason ? ` · ${REASON[i.verdict_reason]}` : "") : i.resolution === "known_person" ? "ผู้อยู่อาศัย" : `<span class="muted">รอติดป้าย</span>`}</td></tr>`).join("")}</tbody>
+    </table></div>` : `<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ตามตัวกรองนี้</div>`}
+    <div class="card-b small muted" style="border-top:1px solid var(--line)">แสดง ${LIST.length} เรื่อง · เหตุระดับปกติไม่สร้างเรื่องในรายการนี้ (นับไว้ในหน้าสรุปผล)</div>
+  </section>`;
+}
+
+const EVC = { SUSPICIOUS: "var(--amber)", INTRUDER: "var(--red)", FAIL_SAFE: "var(--purple)", NORMAL: "var(--grey)" };
+function pageDetail() {
+  const i = DETAIL; if (!i) return `<div class="loading">กำลังโหลด…</div>`;
+  const evs = i.events || [], vlmEv = [...evs].reverse().find((e) => e.vlm_text), ruleEv = [...evs].reverse().find((e) => e.policy_rule && e.level === i.level) || [...evs].reverse().find((e) => e.policy_rule);
+  const canAct = ME.role !== "viewer";
+  const acts = [
+    ...i.alarms.map((a) => [a.action === "siren_on" ? "alert" : a.action === "light_on" ? "warn" : "idle",
+      { siren_on: "ไซเรนเปิด", siren_off: a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : "ไซเรนดับเอง/ปิดโดยระบบ", light_on: "ไฟสปอตไลต์เปิด" }[a.action] || a.action, a.at]),
+    ...i.notifications.map((n) => [n.status === "failed" ? "alert" : "ok",
+      `${n.channel === "line" ? "LINE" : "Telegram"} · ${n.status === "sent" ? `ส่งถึง ${n.recipients} คน` : n.status === "dry_run" ? "จำลองการส่ง (ยังไม่ใส่ token)" : "ส่งไม่สำเร็จ: " + (n.error || "")}${n.latency_ms != null ? ` · ${(n.latency_ms / 1000).toFixed(1)} วินาทีหลังตรวจพบ` : ""}`, n.sent_at]),
+  ].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]));
+  return `
+  <div class="row" style="flex-wrap:wrap;gap:10px">${lvChip(i.level)}${stTxt(i.status)}<span class="small muted mono">#${i.id}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div>
+  <div class="row" style="flex-wrap:wrap;gap:12px;margin-top:-8px">
+    <h1 style="flex:1;min-width:240px">${esc(title(i))}</h1>
+    ${canAct && i.status === "open" ? `<button class="btn primary" type="button" data-ack>${ic("check")}รับทราบ</button>` : ""}
+    ${canAct && i.status !== "closed" ? `<button class="btn" type="button" data-resolve>ปิดเรื่อง</button>` : ""}
+  </div>
+  <div class="detail">
+    <div class="stack">
+      <div class="card" style="overflow:hidden">
+        ${i.camera_id && i.level !== "FAIL_SAFE" ? cam({ det: { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence }, big: false, still: true })
+          : `<div class="noimg-big">${ic("image-off", "lg")}<div><b>${i.level === "FAIL_SAFE" ? "เหตุจากระบบ ไม่มีภาพ" : "ไม่มีภาพยืนยัน"}</b><br><span class="small">${i.level === "FAIL_SAFE" ? "ดูรายละเอียดในหน้าสุขภาพระบบ" : "จุดนี้ไม่มีกล้อง ระบบตัดสินจากเซ็นเซอร์ประตูและ PIR"}</span></div></div>`}
+        <div class="card-b small muted" style="border-top:1px solid var(--line);padding-block:10px">${i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</div>
+      </div>
+      <section class="card">
+        <div class="card-h"><h2>ไทม์ไลน์</h2><span class="act small muted">${evs.length} เหตุย่อย</span></div>
+        <div class="card-b"><ul class="timeline">
+          ${evs.map((e) => `<li><time class="tm">${fT(e.ts)}</time><span class="dot" style="background:${EVC[e.level]}"></span><div><b>${esc(BEH[e.behavior] || e.behavior)}</b><div class="small muted">${[e.confidence != null ? `ความมั่นใจ ${e.confidence.toFixed(2)}` : "", e.track_id != null ? `track ${e.track_id}` : "", e.actions ? e.actions.map((a) => ({ siren_on: "เปิดไซเรน", spotlight_on: "เปิดไฟสปอตไลต์" }[a])).join(", ") : "", e.vlm_latency_ms ? `VLM ${(e.vlm_latency_ms / 1000).toFixed(1)} วินาที` : ""].filter(Boolean).join(" · ")}</div></div></li>`).join("")}
+        </ul></div>
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <div class="card-h"><h2>ผลจากแบบจำลองภาษาภาพ</h2><span class="act small muted">Qwen3-VL-4B</span></div>
+        <div class="card-b stack">${vlmEv ? `<p class="vlm">${esc(vlmEv.vlm_text)}</p><dl class="kv"><dt>พฤติกรรม</dt><dd>${esc(vlmEv.vlm_label || "–")}</dd><dt>ใช้เวลา</dt><dd>${vlmEv.vlm_latency_ms ? (vlmEv.vlm_latency_ms / 1000).toFixed(1) + " วินาที" : "–"}</dd></dl><p class="note">${ic("info", "sm")}ใช้ประกอบการตัดสินเท่านั้น</p>`
+          : `<p class="muted">${i.camera_id ? "ยังไม่มีผล หรือเหตุนี้ไม่ได้ส่งให้แบบจำลองวิเคราะห์" : "ไม่มีภาพจึงไม่ได้ส่งให้แบบจำลองวิเคราะห์"}</p>`}</div>
+      </section>
+      ${ruleEv ? `<section class="card"><div class="card-h"><h2>ทำไมระบบตัดสินแบบนี้</h2></div><div class="card-b"><div class="rule">${esc(ruleEv.policy_rule)}</div></div></section>` : ""}
+      ${acts.length ? `<section class="card"><div class="card-h"><h2>สิ่งที่ระบบทำ</h2></div><div class="card-b"><ul class="sensors">${acts.map((a) => `<li><span class="sd ${a[0]}"></span><span>${esc(a[1])}</span><time class="small muted">${fT(a[2])}</time></li>`).join("")}</ul></div></section>` : ""}
+      ${canAct ? `<section class="card">
+        <div class="card-h"><h2>เหตุการณ์นี้เป็นเหตุจริงไหม</h2></div>
+        <div class="card-b stack">
+          <div class="row"><button class="btn ${i.verdict === "true_positive" ? "primary" : ""}" type="button" style="flex:1" data-verdict="true_positive">${ic("check")}เหตุจริง</button><button class="btn ${i.verdict === "false_positive" ? "primary" : ""}" type="button" style="flex:1" data-verdict="false_positive">${ic("x")}แจ้งเตือนผิด</button></div>
+          <div><p class="small muted" style="margin-bottom:8px">ถ้าแจ้งเตือนผิด สาเหตุคือ</p>
+          <div class="reasons">${Object.entries(REASON).map(([k, v]) => `<button class="fbtn" type="button" data-reason="${k}" aria-pressed="${i.verdict_reason === k}">${v}</button>`).join("")}</div></div>
+          <p class="note">${ic("info", "sm")}ผลที่ติดป้ายใช้คำนวณ Precision และการแจ้งเตือนผิดต่อวันในบทที่ 4${i.verdict ? ` · ติดป้ายแล้ว: <b>${VERDICT[i.verdict]}</b>` : ""}</p>
+        </div></section>` : ""}
+    </div>
+  </div>`;
+}
+
+function pageSummary() {
+  const s = SUMMARY; if (!s) return `<div class="loading">กำลังโหลด…</div>`;
+  const n = (ch, st) => s.notifications.filter((x) => x.channel === ch && (!st || st.includes(x.status))).reduce((a, x) => a + x.count, 0);
+  const behColor = (b) => (["fence_cross", "climbing", "door_open_with_person", "forced_entry", "door_open_motion"].includes(b) ? "var(--red)" : ["camera_offline", "pipeline_down", "vlm_down", "device_offline", "disk_low", "sensor_wire_cut"].includes(b) ? "var(--purple)" : "var(--amber)");
+  return `
+  <div class="filters"><span class="small muted">7 วันล่าสุด · ข้อมูลจากฐานข้อมูลจริง${S.demo ? " (มีข้อมูลสาธิตย้อนหลัง)" : ""}</span></div>
+  <div class="grid-2">
+    <section class="card"><div class="card-h"><h2>เหตุการณ์ต่อวัน</h2><span class="act small muted">รวม ${s.days.reduce((a, d) => a + d.SUSPICIOUS + d.INTRUDER + d.FAIL_SAFE, 0)} เรื่อง</span></div>
+      <div class="card-b stack">${stackedBars(s.days)}<div class="legend"><span><i style="background:var(--amber)"></i>น่าสงสัย</span><span><i style="background:var(--red)"></i>ผู้บุกรุก</span><span><i style="background:var(--purple)"></i>ระบบขัดข้อง</span></div></div></section>
+    <section class="card"><div class="card-h"><h2>ช่วงเวลาที่เกิดเหตุ</h2><span class="act small muted">วัน × ชั่วโมง</span></div>
+      <div class="card-b stack">${heat(s.heat)}<div class="legend"><span><i style="background:var(--grey-tint)"></i>ไม่มี</span><span><i style="background:color-mix(in srgb,var(--ink) 50%,var(--surface))"></i>บ้าง</span><span><i style="background:color-mix(in srgb,var(--ink) 90%,var(--surface))"></i>มากที่สุด</span></div></div></section>
+    <section class="card"><div class="card-h"><h2>พฤติกรรมที่พบ</h2><span class="act small muted">ระดับปกติ ${s.normal_events} ครั้ง</span></div>
+      <div class="card-b">${hbars(s.behaviors.map(([b, c]) => [BEH[b] || b, c, behColor(b)]))}</div></section>
+    <section class="card"><div class="card-h"><h2>การแจ้งเตือนที่ส่งออก</h2></div>
+      <div class="card-b stack">${hbars([["LINE", n("line", ["sent", "dry_run"]), "var(--green)"], ["LINE ส่งไม่สำเร็จ", n("line", ["failed"]), "var(--red)"], ["Telegram", n("telegram", ["sent", "dry_run"]), "var(--muted)"]])}${quotaBar(s.line_quota)}</div></section>
+  </div>`;
+}
+
+function pageReports() {
+  const q = QUALITY || {}, pct = (v) => (v == null ? "ยังไม่มีข้อมูล" : `${Math.round(v * 100)}%`);
+  const K = [
+    ["Recall ของผู้บุกรุก", "ฉากบุกรุกที่ตัดสินเป็น INTRUDER ÷ ฉากบุกรุกทั้งหมด", "≥ 90% ทั้งกลางวันและกลางคืน", "ต้องมีตาราง test_runs (ขั้นถัดไป)", null],
+    ["Precision ของการแจ้งเตือน", "เหตุจริง ÷ (เหตุจริง + แจ้งเตือนผิด)", "≥ 80%", `${pct(q.precision)} (${q.tp ?? 0}/${(q.tp ?? 0) + (q.fp ?? 0)})`, q.precision == null ? null : q.precision >= 0.8],
+    ["แจ้งเตือนผิดต่อวัน", "นับจากป้ายที่เจ้าของบ้านติด", "≤ 2 ครั้ง/วัน", `${q.false_per_day ?? "–"} ครั้ง/วัน`, q.false_per_day == null ? null : q.false_per_day <= 2],
+    ["เวลาแจ้งเตือน (ส่งออก)", "t_notified − t_detect", "≤ 5 วิ (ไม่รวม VLM)", q.latency_p95_s == null ? "ยังไม่มีข้อมูล" : `p50 ${q.latency_p50_s} วิ · p95 ${q.latency_p95_s} วิ`, q.latency_p95_s == null ? null : q.latency_p95_s <= 5],
+    ["ความเร็วตัวตรวจจับ", "TensorRT ขณะรันพร้อม VLM", "≥ 15 FPS ต่อกล้อง", HEALTH?.components?.find((c) => c.component === "pipeline")?.metrics?.fps ? `${HEALTH.components.find((c) => c.component === "pipeline").metrics.fps} FPS (จาก heartbeat)` : "รอ pipeline จริง", null],
+  ];
+  return `
+  ${protoNote(`ค่าในตารางคำนวณจากฐานข้อมูลจริงของระบบ ${S.demo ? "แต่ตอนนี้ข้อมูลมาจากโหมดสาธิตและตัวจำลอง ไม่ใช่การติดตั้งจริง" : ""} · เวลาแจ้งเตือนคือเวลาที่ส่งออก ไม่ใช่เวลาที่ข้อความถึงมือถือ`)}
+  <section class="card">
+    <div class="card-h"><h2>ตัวชี้วัดตามตารางที่ 3.20</h2><span class="act small muted">${q.labelled ?? 0} จาก ${q.total ?? 0} เรื่องติดป้ายแล้ว</span></div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>ตัวชี้วัด</th><th class="hide-m">วิธีวัด</th><th>ค่าเป้าหมาย</th><th>ผล 7 วัน</th><th>สถานะ</th></tr></thead>
+      <tbody>${K.map((k) => `<tr><td class="t">${k[0]}</td><td class="hide-m muted">${k[1]}</td><td>${k[2]}</td><td class="num">${k[3]}</td><td>${k[4] === true ? `<span class="pass">${ic("circle-check", "sm")}ผ่าน</span>` : k[4] === false ? `<span class="chip lv-INTRUDER">${ic("x")}ยังไม่ผ่าน</span>` : `<span class="pending">${ic("clock", "sm")}รอข้อมูล</span>`}</td></tr>`).join("")}</tbody>
+    </table></div>
+  </section>
+  ${ME.role === "owner" ? `<section class="card"><div class="card-h"><h2>ส่งออกรายงาน</h2></div>
+    <form class="card-b stack" id="export-form">
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <div class="field" style="flex:1;min-width:160px"><label for="r-days">ช่วงเวลา</label><select id="r-days" class="input"><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="1">วันนี้</option></select></div>
+        <div class="field" style="flex:1;min-width:160px"><label for="r-fmt">รูปแบบไฟล์</label><select id="r-fmt" class="input"><option>CSV (เปิดด้วย Excel)</option></select></div>
+      </div>
+      <label class="row small"><input type="checkbox" id="r-test" checked> รวมฉากทดสอบ</label>
+      <button class="btn primary" type="submit">${ic("download")}ส่งออกรายงาน</button>
+    </form></section>` : ""}`;
+}
+
+function pageHealth() {
+  const h = HEALTH; if (!h) return `<div class="loading">กำลังโหลด…</div>`;
+  const by = (n) => h.components.find((c) => c.component === n) || {};
+  const met = (c) => { const m = c.metrics || {}; return [m.fps && `${m.fps} FPS`, m.latency_ms && `ตอบ ${(m.latency_ms / 1000).toFixed(1)} วินาที`, m.rssi && `สัญญาณ ${m.rssi} dBm`, m.used_pct && `ใช้ ${m.used_pct}%`, m.resolution && `${m.resolution} · ${m.codec || ""}`, m.model].filter(Boolean).join(" · ") || "–"; };
+  const chip = (st) => st === "ok" ? `<span class="chip lv-OK">${ic("circle-check")}ปกติ</span>` : st === "unknown" ? `<span class="chip lv-NORMAL">${ic("clock")}ยังไม่เคยรายงาน</span>` : st === "degraded" ? `<span class="chip lv-SUSPICIOUS">${ic("shield-alert")}ช้ากว่าปกติ</span>` : `<span class="chip lv-INTRUDER">${ic("x")}ขาดการติดต่อ</span>`;
+  const stale = (c, max) => (c.status === "ok" && c.age_s != null && c.age_s > max ? "down" : c.status);
+  const row = (n, max) => { const c = by(n); return `<tr><td class="t">${COMP[n]}</td><td>${chip(stale(c, max))}</td><td class="num">${esc(met(c))}</td><td class="num muted">${c.age_s != null ? `${c.age_s} วินาทีที่แล้ว` : "–"}</td></tr>`; };
+  const grp = (t, icon, rows, desc) => `<section class="card"><div class="card-h">${ic(icon)}<h2>${t}</h2><span class="act small muted">${desc}</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ส่วนประกอบ</th><th>สถานะ</th><th>ค่าที่วัดได้</th><th>เห็นล่าสุด</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  const ext = (name, ok, txt) => `<tr><td class="t">${name}</td><td>${ok ? `<span class="chip lv-OK">${ic("circle-check")}พร้อม</span>` : `<span class="chip lv-NORMAL">${ic("info")}ยังไม่ตั้งค่า</span>`}</td><td colspan="2">${txt}</td></tr>`;
+  return `<div class="grid-2">
+    ${grp("ทางภาพ", "video", row("cam:front", 30) + row("pipeline", 30) + row("vlm", 60), h.vision_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
+    ${grp("ทางเซ็นเซอร์และไซเรน", "radio", row("esp32", 15), h.sensor_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
+    ${grp("เครื่องแม่ข่าย", "server", row("disk", 120) + row("db", 120), "")}
+    <section class="card"><div class="card-h">${ic("globe")}<h2>การแจ้งเตือนออกนอกบ้าน</h2></div><div class="tbl-wrap"><table class="tbl"><tbody>
+      ${ext("LINE Messaging API", h.line_configured, `โควตา ${h.line_quota.used} / ${h.line_quota.limit}${h.line_configured ? "" : " · ตอนนี้จำลองการส่ง"}`)}
+      ${ext("Telegram (สำรอง)", h.telegram_configured, h.telegram_configured ? "พร้อมส่ง" : "ตอนนี้จำลองการส่ง")}
+    </tbody></table></div></section>
+  </div>
+  ${S.demo ? protoNote("โหมดสาธิต: heartbeat มาจากอุปกรณ์จำลองในเครื่องแม่ข่าย ระบบจริงอุปกรณ์จะส่งมาเอง") : ""}`;
+}
+
+function settingsTabs(t) {
+  const T = [["zones", "รั้วเสมือนและพื้นที่"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"]];
+  return `<nav class="tabs" aria-label="หมวดการตั้งค่า">${T.map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+}
+function pageSettings(t) {
+  t = t || "notify"; let body = "";
+  if (t === "notify") {
+    const n = NOTIFY; if (!n) return settingsTabs(t) + `<div class="loading">กำลังโหลด…</div>`;
+    const own = ME.role === "owner";
+    body = `<div class="grid-2">
+      <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
+        <div class="card-b">
+          <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
+          <div class="sw-row"><div class="txt"><b>ฉากทดสอบส่งเข้า LINE</b><span>เปิดชั่วคราวตอนเดโมให้กรรมการดู แล้วปิดหลังเดโม</span></div><label class="switch"><input type="checkbox" id="sw-test" ${n.test_use_line ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ฉากทดสอบส่งเข้า LINE"><span></span></label></div>
+          <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE เฉพาะระดับผู้บุกรุกและระบบขัดข้อง ไม่เกิน 5 ข้อความต่อชั่วโมง</p></div>
+        </div></section>
+      <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
+        <div class="card-b stack"><p class="small muted">ใช้เมื่อ LINE ส่งไม่สำเร็จ (โควตาหมด, LINE ไม่ตอบ) ระดับน่าสงสัย และฉากทดสอบ</p>
+          <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
+      <section class="card" style="grid-column:1/-1"><div class="card-h"><h2>ระดับที่แจ้งเตือน</h2></div>
+        <div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ระดับ</th><th>มือถือ</th><th>ไซเรน</th><th>ไฟสปอตไลต์</th></tr></thead><tbody>
+          <tr><td>${lvChip("INTRUDER")}</td><td>LINE ทันที</td><td>เปิด (กลางคืนต้องมีเซ็นเซอร์ยืนยัน)</td><td>เปิด</td></tr>
+          <tr><td>${lvChip("SUSPICIOUS")}</td><td>Telegram</td><td>ไม่เปิด</td><td>เปิด</td></tr>
+          <tr><td>${lvChip("FAIL_SAFE")}</td><td>LINE ข้อความ</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
+          <tr><td>${lvChip("NORMAL")}</td><td>ไม่แจ้ง</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
+        </tbody></table></div></div></section></div>`;
+  } else {
+    body = protoNote("หน้านี้ยังเป็นต้นแบบ ยังไม่ได้ต่อ backend (อยู่ในงานขั้นถัดไป)") + {
+      zones: `<section class="card" style="overflow:hidden"><div class="card-h"><h2>กล้องหน้าบ้าน</h2><div class="act tool"><button class="btn sm" type="button" disabled>${ic("spline")}เส้นรั้ว</button><button class="btn sm" type="button" disabled>${ic("square-dashed")}พื้นที่</button></div></div>${cam({ big: false, still: true })}</section>`,
+      schedule: `<section class="card"><div class="card-b">กลางคืน 22:00–05:00 ทุกวัน · ไม่อยู่บ้าน 08:00–17:00 จ.–ศ.</div></section>`,
+      users: `<section class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ชื่อ</th><th>บทบาท</th></tr></thead><tbody><tr><td>เจ้าของบ้าน</td><td>เจ้าของ</td></tr><tr><td>สมาชิกในบ้าน</td><td>สมาชิก</td></tr><tr><td>อาจารย์ที่ปรึกษา</td><td>ผู้ชม (เห็นเฉพาะฉากทดสอบ)</td></tr></tbody></table></div></section>`,
+    }[t];
+  }
+  return settingsTabs(t) + body;
+}
+
+function pageLogin(errMsg = "") {
+  return `<div class="login">
+    <div class="login-brand">
+      <div class="row">${ic("shield-check", "lg")}<b style="font-size:18px">${APP.name}</b></div>
+      <div class="stack"><h1>บ้านของคุณ เฝ้าให้ทั้งกลางวันและกลางคืน</h1><p>ตรวจจับผู้บุกรุกด้วยภาพจากกล้องและเซ็นเซอร์ประตู แจ้งเตือนทาง LINE ภายในไม่กี่วินาที</p></div>
+      <div class="mascot-slot" aria-hidden="true"></div>
+      <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์</p>
+    </div>
+    <div class="login-form">
+      <form id="login-form">
+        <h1>เข้าสู่ระบบ</h1>
+        <div class="field"><label for="u">ชื่อผู้ใช้</label><input id="u" class="input" autocomplete="username" required></div>
+        <div class="field"><label for="pw">รหัสผ่าน</label><input id="pw" class="input" type="password" autocomplete="current-password" required></div>
+        <p class="err-msg" role="alert">${esc(errMsg)}</p>
+        <button class="btn primary" type="submit">${ic("log-in")}เข้าสู่ระบบ</button>
+        <p class="small muted">ลืมรหัสผ่าน ให้เจ้าของบ้านรีเซ็ตที่เครื่องแม่ข่าย</p>
+      </form>
+    </div></div>`;
+}
+
+/* ---------- เปลือกแอป ---------- */
+const NAV = [["#/", "แดชบอร์ด", "layout-dashboard"], ["#/incidents", "เหตุการณ์", "siren"], ["#/summary", "สรุปผล", "chart"], ["#/reports", "รายงาน", "file-text"], ["#/health", "สุขภาพระบบ", "heart-pulse"], ["#/settings/notify", "ตั้งค่า", "settings"]];
+const TITLES = { "": "แดชบอร์ด", incidents: "เหตุการณ์", summary: "สรุปผล", reports: "รายงาน", health: "สุขภาพระบบ", settings: "ตั้งค่า" };
+const route = () => location.hash.replace(/^#\/?/, "").split("/");
+
+function isUnknown() { return !WS_OK || Date.now() - LAST_MSG > 12000; }
+function statusBand() {
+  if (!S) return `<header class="status s-unknown" id="band"><span class="s-icon">${ic("wifi-off", "lg")}</span><div class="s-text"><div class="s-title">กำลังเชื่อมต่อ…</div></div></header>`;
+  if (isUnknown() && LAST_STATUS_AT) {
+    return `<header class="status s-unknown" id="band" role="status"><span class="s-icon">${ic("wifi-off", "lg")}</span><div class="s-text"><div class="s-title">ไม่ทราบสถานะ</div><div class="s-detail">หน้าจอไม่ได้อัปเดตตั้งแต่ ${fT(new Date(LAST_STATUS_AT).toISOString())} กำลังเชื่อมต่อใหม่ ห้ามถือว่าระบบปกติ</div></div></header>`;
+  }
+  if (S.siren) {
+    return `<header class="status s-siren" id="band" role="alert"><span class="s-icon">${ic("siren", "lg")}</span><div class="s-text"><div class="s-title">ไซเรนกำลังดัง · เหตุการณ์ #${S.siren.incident_id}</div><div class="s-detail">ไซเรนจะดับเองเมื่อครบ 3 นาที หรือปิดด้วย PIN</div></div><div class="s-right"><span>ดับเองใน <b class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</b></span><a href="#/incidents/${S.siren.incident_id}" style="color:inherit;font-weight:600">ดูเหตุการณ์</a></div></header>`;
+  }
+  if (S.entry) {
+    return `<header class="status s-partial" id="band" role="alert"><span class="s-icon">${ic("timer", "lg")}</span><div class="s-text"><div class="s-title">นับถอยหลังก่อนแจ้งเตือน <span class="s-count" data-entry-left>${mmss(secsLeft(S.entry.deadline))}</span></div><div class="s-detail">${esc(SRC[S.entry.source] || S.entry.source)}เปิด · ถ้าเป็นคนในบ้าน ให้ปลดโหมดก่อนหมดเวลา</div></div><div class="s-right">${ME.role !== "viewer" ? `<button class="btn sm primary" type="button" data-disarm>${ic("lock", "sm")}ปลดโหมด (ใส่ PIN)</button>` : ""}</div></header>`;
+  }
+  const s = STATUS[S.status], m = MODES[S.mode];
+  return `<header class="status ${s.cls}" id="band" role="status"><span class="s-icon">${ic(s.icon, "lg")}</span>
+    <div class="s-text"><div class="s-title">${s.title}${S.status !== "off" ? ` · โหมด${m.th}` : ""}</div><div class="s-detail">${esc(S.reason)}</div></div>
+    <div class="s-right"><span class="row" style="gap:6px">${ic("clock", "sm")}อัปเดต <time data-clock>${fT(S.server_time)}</time></span></div></header>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = THEME;
+  const [p, arg] = route(), root = document.getElementById("root");
+  if (!ME || p === "login") { root.innerHTML = pageLogin(); bindLogin(); return; }
+  if (!S) { root.innerHTML = `<div class="loading">กำลังโหลด…</div>`; return; }
+  let body = "", t = TITLES[p || ""] ?? "แดชบอร์ด", crumb = "";
+  if (!p) body = pageDashboard();
+  else if (p === "incidents" && arg) { body = pageDetail(); crumb = `<a href="#/incidents">เหตุการณ์</a>${ic("chevron-right", "sm")}<span>#${esc(arg)}</span>`; t = ""; }
+  else if (p === "incidents") body = pageIncidents();
+  else if (p === "summary") body = pageSummary();
+  else if (p === "reports") body = pageReports();
+  else if (p === "health") body = pageHealth();
+  else if (p === "settings") body = pageSettings(arg);
+  const isCur = (href) => (href === "#/" ? !p : !!p && href.startsWith("#/" + p));
+  root.innerHTML = `
+  <div class="app">
+    <aside class="side" aria-label="เมนูหลัก">
+      <div class="brand"><span class="brand-mark">${ic("shield-check")}</span><div><b>${APP.name}</b><span>${APP.sub}</span></div></div>
+      ${S.demo ? `<span class="demo-tag">${ic("flask", "sm")}โหมดสาธิต</span>` : ""}
+      <nav class="nav">${NAV.map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}${href === "#/incidents" && S.open_count ? `<span class="count">${S.open_count}</span>` : ""}</a>`).join("")}</nav>
+      <div class="side-foot">
+        <div class="mascot-slot" aria-hidden="true"></div>
+        <div class="me"><span class="avatar">${esc(ME.display_name.slice(0, 1))}</span><div><b>${esc(ME.display_name)}</b><span>${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></div><button class="iconbtn" type="button" data-logout aria-label="ออกจากระบบ">${ic("log-out")}</button></div>
+      </div>
+    </aside>
+    <div class="main">
+      ${statusBand()}
+      <div class="topbar">${t ? `<h1>${t}</h1>` : `<div class="crumb">${crumb}</div>`}
+        <div class="tools"><span class="clock hide-m">${ic("clock", "sm")}<time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
+          <button class="iconbtn" type="button" aria-label="เหตุการณ์ที่ยังเปิด ${S.open_count} รายการ" data-go="#/incidents">${ic("bell")}${S.open_count ? `<span class="dot"></span>` : ""}</button></div>
+      </div>
+      <main class="content" id="content">${body}</main>
+    </div>
+  </div>
+  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[4], NAV[5]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}</nav>
+  ${S.siren && ME.role !== "viewer" ? `<button class="siren-fab" type="button" data-silence>${ic("siren", "lg")}ปิดไซเรน <small>ดับเองใน <span class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</span></small></button>` : ""}
+  ${demoPanel()}`;
+  bind(root);
+  loadPhoto();
+}
+
+/* อัปเดตเฉพาะส่วนที่ขึ้นกับสถานะ เพื่อไม่ให้ฟอร์มที่กำลังกรอกหาย */
+let LAST_KEY = "";
+function onStatus() {
+  const key = JSON.stringify({ ...S, server_time: 0 });
+  if (key === LAST_KEY && document.getElementById("band") && !isUnknown()) return;
+  LAST_KEY = key;
+  const [p] = route();
+  if (!p) return render();
+  const band = document.getElementById("band");
+  if (band) { band.outerHTML = statusBand(); bind(document.getElementById("root")); }
+  const fab = document.querySelector(".siren-fab");
+  if (!!fab !== !!(S.siren && ME?.role !== "viewer")) render();
+}
+
+function bind(root) {
+  root.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => changeMode(b.dataset.mode)));
+  root.querySelectorAll("[data-silence]").forEach((b) => (b.onclick = () => pinModal("ปิดไซเรน", "ไซเรนจะหยุดทันที ระบบยังเฝ้าต่อในโหมดเดิม", (pin) => api("/alarm/silence", { method: "POST", body: { pin } }).then((r) => { S = r; render(); toast({ app: "sys", title: "ปิดไซเรนแล้ว", body: "ระบบยังเฝ้าต่อ" }); }))));
+  root.querySelectorAll("[data-disarm]").forEach((b) => (b.onclick = () => changeMode("home")));
+  root.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => (location.hash = b.dataset.go)));
+  root.querySelectorAll("[data-logout]").forEach((b) => (b.onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
+  root.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
+  const ack = root.querySelector("[data-ack]"); if (ack) ack.onclick = () => act(`/incidents/${DETAIL.id}/ack`);
+  const res = root.querySelector("[data-resolve]"); if (res) res.onclick = () => act(`/incidents/${DETAIL.id}/resolve`);
+  root.querySelectorAll("[data-verdict]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: b.dataset.verdict, reason: b.dataset.verdict === "false_positive" ? DETAIL.verdict_reason || null : null })));
+  root.querySelectorAll("[data-reason]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: "false_positive", reason: b.dataset.reason })));
+  const sl = root.querySelector("#sw-line"); if (sl) sl.onchange = (e) => {
+    const on = e.target.checked; e.target.checked = !on;
+    const go = (pin) => api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin } }).then((r) => { NOTIFY = r; render(); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "แจ้งเตือนจะส่งทาง Telegram แทน" }); });
+    on ? go(null).catch(showErr) : pinModal("ปิดส่ง LINE", "การปิดช่องทางแจ้งเตือนถือเป็นการลดการป้องกัน ต้องใส่ PIN", go);
+  };
+  const st = root.querySelector("#sw-test"); if (st) st.onchange = (e) => api("/settings/notify", { method: "PUT", body: { test_use_line: e.target.checked } }).then((r) => { NOTIFY = r; }).catch(showErr);
+  const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
+  bindDemo();
+}
+async function act(path, body) {
+  try { DETAIL = await api(path, { method: "POST", body: body || {} }); DETAIL = await api(`/incidents/${DETAIL.id}`); render(); } catch (e) { showErr(e); }
+}
+function changeMode(k) {
+  if (k === S.mode) return;
+  const go = (pin) => api("/mode", { method: "PUT", body: { mode: k, pin } }).then((r) => { S = r; render(); });
+  if (k === "home") pinModal("เปลี่ยนเป็นโหมดอยู่บ้าน", "การลดการป้องกันต้องใส่ PIN ทุกครั้ง", go);
+  else go(null).catch(showErr);
+}
+const showErr = (e) => toast({ app: "sys", title: "ทำรายการไม่สำเร็จ", body: e.message });
+
+function bindLogin() {
+  const f = document.getElementById("login-form"); if (!f) return;
+  document.getElementById("u").focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      ME = await api("/auth/login", { method: "POST", body: { username: f.u.value, password: f.pw.value } });
+      if (location.hash.startsWith("#/login")) location.hash = "#/";
+      await boot();
+    } catch (err) { document.getElementById("root").innerHTML = pageLogin(err.message); bindLogin(); }
+  };
+}
+
+/* ---------- PIN ---------- */
+function pinModal(title, desc, submit) {
+  let pin = "", busy = false, msg = "";
+  const m = document.getElementById("modal");
+  const close = () => { m.innerHTML = ""; document.removeEventListener("keydown", kb, true); };
+  const kb = (e) => { if (/^\d$/.test(e.key)) { e.stopPropagation(); press(e.key); } else if (e.key === "Backspace") { pin = pin.slice(0, -1); draw(); } else if (e.key === "Escape") close(); };
+  const press = async (n) => {
+    if (busy) return; pin += n;
+    if (pin.length < 6) return draw();
+    busy = true; draw();
+    try { await submit(pin); close(); } catch (e) { busy = false; pin = ""; msg = e.message; draw(); }
+  };
+  const draw = () => {
+    m.innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="pin-h">
+      <h2 id="pin-h">${title}</h2><p class="small muted">${desc}</p>
+      <div class="pin" aria-label="ใส่ PIN แล้ว ${pin.length} จาก 6 หลัก">${Array.from({ length: 6 }, (_, k) => `<span class="${k < pin.length ? "f" : ""}"></span>`).join("")}</div>
+      <p class="err-msg" role="alert">${busy ? "กำลังตรวจสอบ…" : esc(msg)}</p>
+      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join("")}<button type="button" data-c>ยกเลิก</button><button type="button" data-n="0">0</button><button type="button" data-b aria-label="ลบ">${ic("x")}</button></div>
+      <p class="small muted">ผิด 5 ครั้งใน 15 นาที บัญชีนี้จะใส่ PIN ไม่ได้ 15 นาที</p></div></div>`;
+    m.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => press(b.dataset.n)));
+    m.querySelector("[data-c]").onclick = close;
+    m.querySelector("[data-b]").onclick = () => { pin = pin.slice(0, -1); draw(); };
+  };
+  document.addEventListener("keydown", kb, true); draw();
+}
+
+/* ---------- ข้อความเด้ง ---------- */
+function toast({ app = "sys", title, body = "", note = "", buttons = [] }) {
+  const wrap = document.getElementById("toasts");
+  const head = app === "line" ? `<span class="appi app-line">LINE</span>LINE · ${APP.name}` : app === "tg" ? `<span class="appi app-tg">TG</span>Telegram · ${APP.name}` : `${ic("info", "sm")}ระบบ`;
+  const el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status");
+  el.innerHTML = `<div class="th">${head}<span>· ตอนนี้</span><button type="button" aria-label="ปิดข้อความ">${ic("x", "sm")}</button></div>
+    <div><b>${esc(title)}</b>${body ? `<div class="small muted tbody" style="white-space:pre-line">${esc(body)}</div>` : ""}${note ? `<div class="small" style="color:var(--amber);margin-top:4px">${esc(note)}</div>` : ""}</div>
+    ${buttons.length ? `<div class="tbtns">${buttons.map((b, k) => `<button class="btn sm ${k === 0 ? "primary" : ""}" type="button" data-k="${k}">${esc(b[0])}</button>`).join("")}</div>` : ""}`;
+  el.querySelector(".th button").onclick = () => el.remove();
+  el.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => { el.remove(); buttons[+b.dataset.k][1](); }));
+  wrap.prepend(el);
+  while (wrap.children.length > 3) wrap.lastElementChild.remove();
+  setTimeout(() => el.remove(), 12000);
+}
+
+/* ---------- ข้อมูลตามหน้า ---------- */
+let loadSeq = 0;
+async function load() {
+  const [p, arg] = route(), seq = ++loadSeq;
+  if (!ME) return render();
+  try {
+    if (!p) OPEN = (await api("/incidents?days=7&status=open")).items;
+    else if (p === "incidents" && arg) DETAIL = await api(`/incidents/${arg}`);
+    else if (p === "incidents") LIST = (await api(`/incidents?days=${F.days}${F.level ? `&level=${F.level}` : ""}${F.status ? `&status=${F.status}` : ""}`)).items;
+    else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
+    else if (p === "reports") { [QUALITY, HEALTH] = await Promise.all([api("/stats/quality?days=7"), api("/health")]); }
+    else if (p === "health") HEALTH = await api("/health");
+    else if (p === "settings" && (arg || "notify") === "notify") NOTIFY = await api("/settings/notify");
+  } catch (e) { if (e.status === 404) DETAIL = null; else if (e.status !== 401) showErr(e); }
+  if (seq === loadSeq) render();
+}
+let reloadTimer = null;
+const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 250); };
+
+/* ---------- WebSocket ---------- */
+function connect() {
+  if (!ME) return;
+  WS = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  WS.onopen = () => { WS_OK = true; BACKOFF = 1000; };
+  WS.onmessage = (m) => {
+    LAST_MSG = Date.now();
+    const { type, data } = JSON.parse(m.data);
+    if (type === "status") { S = data; SKEW = Date.parse(data.server_time) - Date.now(); LAST_STATUS_AT = Date.parse(data.server_time); onStatus(); }
+    else if (type === "incident") {
+      reloadSoon(); // ข้อความเด้งมาจาก "notify" เท่านั้น ไม่ซ้ำกับแถบสถานะ
+    } else if (type === "notify") {
+      const app = data.channel === "line" ? "line" : "tg";
+      toast({ app, title: `${LV[data.level].th}: ${BEH[data.behavior] || data.behavior}`, body: data.text.split("\n").slice(1).join("\n"),
+        note: [data.fallback ? `LINE ส่งไม่สำเร็จ (${data.first_error}) ระบบส่งทาง Telegram แทน` : "", data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : ""].filter(Boolean).join(" · "),
+        buttons: [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] });
+      reloadSoon();
+    } else if (type === "demo") { RUNNING = data.running; const d = document.querySelector(".demo"); if (d) d.outerHTML = demoPanel(); bindDemo(); }
+  };
+  WS.onclose = (e) => {
+    WS_OK = false;
+    if (e.code === 4401) { ME = null; location.hash = "#/login"; return render(); }
+    onStatus();
+    setTimeout(connect, BACKOFF); BACKOFF = Math.min(BACKOFF * 2, 15000);
+  };
+}
+setInterval(() => { if (WS && WS.readyState === 1) WS.send("ping"); }, 20000);
+
+/* ---------- นาฬิกาและนับถอยหลัง ---------- */
+setInterval(() => {
+  const iso = new Date(nowMs()).toISOString();
+  document.querySelectorAll("[data-clock-full]").forEach((e) => (e.textContent = `${fD(nowMs())} ${fT(iso)}`));
+  if (S?.siren) document.querySelectorAll("[data-siren-left]").forEach((e) => (e.textContent = mmss(secsLeft(S.siren.ends_at))));
+  if (S?.entry) document.querySelectorAll("[data-entry-left]").forEach((e) => (e.textContent = mmss(secsLeft(S.entry.deadline))));
+  if (ME && S && isUnknown() !== document.querySelector("#band")?.classList.contains("s-unknown")) onStatus();
+}, 1000);
+
+/* ---------- แผงนำเสนอ (โหมดสาธิตเท่านั้น) ---------- */
+function demoPanel() {
+  if (!S?.demo || !SCENES || ME?.role === "viewer") return "";
+  return `<details class="demo" ${DEMO_OPEN ? "open" : ""}>
+    <summary>แผงนำเสนอ</summary>
+    <div class="scn">${SCENES.map((s) => `<button type="button" data-play="${s.id}" data-running="${RUNNING == s.id}"><kbd>${s.id}</kbd>${s.name}</button>`).join("")}
+      ${ME.role === "owner" ? `<button type="button" data-reset><kbd>0</kbd>ล้างข้อมูลและเริ่มใหม่</button>` : ""}</div>
+    <label class="row"><input type="checkbox" id="d-dark" ${THEME === "dark" ? "checked" : ""}> ธีมมืด</label>
+    <span class="muted">ฉากส่งข้อมูลเข้า backend ผ่านเส้นทางเดียวกับ pipeline จริง · ปุ่มลัด 1–5, 0 · P ซ่อนแผง</span>
+  </details>`;
+}
+function bindDemo() {
+  const d = document.querySelector(".demo"); if (!d) return;
+  d.ontoggle = () => { DEMO_OPEN = d.open; };
+  d.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => play(+b.dataset.play)));
+  const r = d.querySelector("[data-reset]"); if (r) r.onclick = resetDemo;
+  d.querySelector("#d-dark").onchange = (e) => { THEME = e.target.checked ? "dark" : "light"; render(); };
+}
+const play = (n) => api(`/demo/play/${n}`, { method: "POST" }).then(() => { if (route()[0]) location.hash = "#/"; }).catch(showErr);
+const resetDemo = () => api("/demo/reset", { method: "POST" }).then(() => { document.getElementById("toasts").innerHTML = ""; load(); }).catch(showErr);
+addEventListener("keydown", (e) => {
+  if (!ME || !S?.demo || e.target.closest?.("input,select,textarea") || document.getElementById("modal").innerHTML) return;
+  if (/^[1-5]$/.test(e.key)) play(+e.key);
+  else if (e.key === "0" && ME.role === "owner") resetDemo();
+  else if ("pPป".includes(e.key)) document.body.classList.toggle("shot");
+});
+
+/* ---------- ภาพกล้องจริง: วางไฟล์ web/assets/cam-front.jpg ---------- */
+let PHOTO = null, PHOTO_TRIED = false;
+function loadPhoto() {
+  const apply = () => document.querySelectorAll("[data-photo]").forEach((el) => { el.style.backgroundImage = `url(${PHOTO})`; el.closest(".cam")?.classList.add("has-photo"); });
+  if (PHOTO) return apply();
+  if (PHOTO_TRIED) return; PHOTO_TRIED = true;
+  const img = new Image(); img.onload = () => { PHOTO = "assets/cam-front.jpg"; apply(); }; img.src = "assets/cam-front.jpg";
+}
+
+/* ---------- เริ่มต้น ---------- */
+async function boot() {
+  try { ME = await api("/me"); } catch { ME = null; }
+  if (!ME) { if (!location.hash.startsWith("#/login")) location.hash = "#/login"; return render(); }
+  S = await api("/status"); SKEW = Date.parse(S.server_time) - Date.now(); LAST_STATUS_AT = Date.parse(S.server_time); LAST_MSG = Date.now();
+  if (S.demo && ME.role !== "viewer") SCENES = (await api("/demo/scenes")).scenes;
+  if (!WS || WS.readyState > 1) connect();
+  await load();
+}
+const q = new URLSearchParams(location.search);
+if (q.get("theme") === "dark") THEME = "dark";
+if (q.get("shot") === "1") document.body.classList.add("shot");
+addEventListener("hashchange", () => { scrollTo(0, 0); load(); });
+boot();

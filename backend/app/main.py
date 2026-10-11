@@ -1,0 +1,132 @@
+"""จุดเริ่มต้นของ Backend: API + WebSocket + ส่งหน้าเว็บจาก origin เดียวกัน (สเปก §1.1)."""
+import asyncio
+import contextlib
+import logging
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import models  # noqa: F401  ลงทะเบียนตาราง
+from .auth import COOKIE, user_from_token
+from .config import settings
+from .db import Base, SessionLocal, engine
+from .demo import ensure_users, router as demo_router, seed_history, virtual_devices
+from .grouping import auto_close
+from .pipeline_in import push_status
+from .routes_api import router as api_router
+from .routes_internal import router as internal_router
+from .runtime import rt
+from .services import build_status, siren_off
+from .timeutil import now
+from .ws import hub
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+
+async def ticker():
+    """ทุก 1 วินาที: ไซเรนดับเองครบเวลา · ทุก 5 วินาที: ส่ง status.tick · ทุก 15 วินาที: ปิด incident ที่เงียบ."""
+    n = 0
+    while True:
+        await asyncio.sleep(1)
+        n += 1
+        with SessionLocal() as db:
+            changed = False
+            if rt.siren and rt.siren.ends_at <= now():
+                siren_off(db, source="system")
+                changed = True
+            if rt.entry and (now() - rt.entry.deadline).total_seconds() > 10:
+                rt.entry = None
+                changed = True
+            if n % 15 == 0 and auto_close(db, now()):
+                changed = True
+                await hub.broadcast("incident", {"auto_closed": True})
+            db.commit()
+            if changed or n % 5 == 0:
+                await push_status(db)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        if settings.demo_mode:
+            ensure_users(db)
+            seed_history(db)
+    tasks = [asyncio.create_task(ticker())]
+    if settings.demo_mode:
+        tasks.append(asyncio.create_task(virtual_devices()))
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="เฝ้าบ้าน API", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    detail = exc.detail if isinstance(exc.detail, dict) else {"code": "ERROR", "message": str(exc.detail)}
+    return JSONResponse({"error": detail}, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    msg = "; ".join(f"{'.'.join(str(x) for x in e['loc'][1:])}: {e['msg']}" for e in exc.errors())
+    return JSONResponse({"error": {"code": "VALIDATION", "message": msg}}, status_code=422)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Content-Security-Policy",
+                            "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                            "font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'self' 'unsafe-inline'; "
+                            "connect-src 'self' ws: wss:; frame-ancestors 'none'")
+    if request.url.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
+app.include_router(api_router)
+app.include_router(internal_router)
+app.include_router(demo_router)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    origin, host = ws.headers.get("origin"), ws.headers.get("host")
+    if origin and urlparse(origin).netloc != host:
+        await ws.close(code=4403)
+        return
+    with SessionLocal() as db:
+        user = user_from_token(db, ws.cookies.get(COOKIE))
+        db.commit()
+        if user is None:
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        await hub.add(ws)
+        await ws.send_json({"type": "status", "seq": hub.seq, "data": build_status(db)})
+    try:
+        while True:
+            await ws.receive_text()  # ping จากหน้าเว็บ
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.remove(ws)
+
+
+# ต้องลงทะเบียนท้ายสุด: path อื่นที่ไม่ใช่ /api, /internal, /ws ส่งหน้าเว็บ
+if settings.web_dir.exists():
+    app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
