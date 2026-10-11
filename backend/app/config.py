@@ -21,7 +21,7 @@ class Settings:
     line_token = os.getenv("LINE_CHANNEL_TOKEN", "")
     line_to = [x for x in os.getenv("LINE_TO", "").split(",") if x]
     line_monthly_quota = int(os.getenv("LINE_MONTHLY_QUOTA", "300"))
-    line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "5"))
+    line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "10"))
     telegram_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
     telegram_chat = [x for x in os.getenv("TELEGRAM_CHAT_ID", "").split(",") if x]
     public_base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
