@@ -1,0 +1,444 @@
+/* ภาพกล้อง, หน้ากล้อง (เลือกจำนวนช่อง/เลือกกล้อง), ตัวแก้พื้นที่บนภาพกล้อง และหน้าตั้งค่าที่บันทึกลง backend จริง
+   โหลดก่อน app.js · ใช้ฟังก์ชันกลางจาก app.js (api, ic, esc, toast, pinModal, render, S, ME) ตอนถูกเรียกเท่านั้น */
+"use strict";
+
+let CONFIG = null;              // {version, detection, cameras:[{..., zones:[]}]}
+let SCHED = null, USERS = null;
+let DIRTY = null;               // ข้อความเตือนเมื่อมีการแก้ที่ยังไม่บันทึก
+let ZED = null;                 // สถานะตัวแก้พื้นที่
+const ZK = {
+  fence_line: { th: "เส้นรั้ว", icon: "spline", min: 2 },
+  watch: { th: "พื้นที่เฝ้าระวัง", icon: "square-dashed", min: 3 },
+  ignore: { th: "พื้นที่ยกเว้น", icon: "x", min: 3 },
+  privacy_mask: { th: "บังความเป็นส่วนตัว", icon: "eye", min: 3 },
+};
+const DAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
+const SRC_TYPE = { demo: "ภาพจำลอง (ไม่มีกล้องจริง)", sample: "ไฟล์วิดีโอตัวอย่าง (web/samples)", go2rtc: "สตรีมจาก go2rtc" };
+const camByKey = (k) => CONFIG?.cameras.find((c) => c.key === k);
+const camById = (id) => CONFIG?.cameras.find((c) => c.id === +id);
+const loadConfig = async () => { CONFIG = await api("/config"); };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("aiids." + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("aiids." + k, JSON.stringify(v)); } catch { /* ใช้ค่าเริ่มต้น */ } },
+};
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/* ---------- วาดพื้นที่ทับภาพกล้อง (viewBox 1600×900, พิกัดเก็บเป็น 0..1) ---------- */
+const P2 = ([x, y]) => `${(x * 1600).toFixed(1)},${(y * 900).toFixed(1)}`;
+function fenceArrows(z) {
+  const p = z.points, k = Math.max(0, Math.floor((p.length - 1) / 2)), a = p[k], b = p[k + 1] || p[k];
+  const mx = ((a[0] + b[0]) / 2) * 1600, my = ((a[1] + b[1]) / 2) * 900;
+  let dx = (b[0] - a[0]) * 1600, dy = (b[1] - a[1]) * 900; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+  const nx = -dy, ny = dx; // ด้าน "ในบ้าน" = ด้านขวาของทิศที่วาดเส้น
+  const arrow = (s) => { const ex = mx + nx * 70 * s, ey = my + ny * 70 * s, hx = nx * 22 * s, hy = ny * 22 * s;
+    return `<line x1="${mx}" y1="${my}" x2="${ex}" y2="${ey}" stroke="#3DBE83" stroke-width="5"/><polygon points="${ex + hx},${ey + hy} ${ex - hy * 0.8},${ey + hx * 0.8} ${ex + hy * 0.8},${ey - hx * 0.8}" fill="#3DBE83"/>`; };
+  return z.direction === "both" ? arrow(1) + arrow(-1) : arrow(z.direction === "out" ? -1 : 1);
+}
+function zoneShape(z, i, selected) {
+  if (z.enabled === false && !selected) return "";
+  const op = z.enabled === false ? ' opacity=".35"' : "", sel = selected ? ' class="z-sel"' : "";
+  const pts = z.points.map(P2).join(" "), lx = z.points[0][0] * 1600 + 8, ly = z.points[0][1] * 900 - 14;
+  const label = `<text x="${lx}" y="${ly}" fill="#fff" font-size="30" font-family="IBM Plex Sans Thai" paint-order="stroke" stroke="rgba(0,0,0,.55)" stroke-width="6">${esc(z.name)}</text>`;
+  if (z.kind === "fence_line") return `<g data-zi="${i}"${op}${sel}><polyline points="${pts}" fill="none" stroke="transparent" stroke-width="40"/><polyline points="${pts}" fill="none" stroke="#3DBE83" stroke-width="6" stroke-dasharray="20 12"/>${fenceArrows(z)}${label}</g>`;
+  const style = { watch: 'fill="rgba(244,183,64,.18)" stroke="#F4B740" stroke-width="4"', ignore: 'fill="rgba(200,210,205,.18)" stroke="#C9D3CE" stroke-width="4" stroke-dasharray="10 10"', privacy_mask: 'fill="rgba(10,14,12,.88)" stroke="#fff" stroke-width="2" stroke-dasharray="8 8"' }[z.kind];
+  return `<g data-zi="${i}"${op}${sel}><polygon points="${pts}" ${style}/>${label}</g>`;
+}
+const zoneShapes = (zones, sel = -1) => (zones || []).map((z, i) => zoneShape(z, i, i === sel)).join("");
+
+/* ---------- ภาพกล้อง ---------- */
+function detBox(det) {
+  const [x1, y1, x2, y2] = det.bbox, col = BOXC[det.level] || "#FF5A5A";
+  const label = `บุคคล ${det.confidence != null ? det.confidence.toFixed(2) : ""}`.trim();
+  return `<rect x="${x1 * 1600}" y="${y1 * 900}" width="${(x2 - x1) * 1600}" height="${(y2 - y1) * 900}" fill="none" stroke="${col}" stroke-width="5" rx="4"/>
+    <rect x="${x1 * 1600}" y="${y1 * 900 - 56}" width="${label.length * 24 + 28}" height="50" rx="8" fill="${col}"/>
+    <text x="${x1 * 1600 + 14}" y="${y1 * 900 - 20}" fill="#120C0C" font-size="34" font-weight="600" font-family="IBM Plex Sans Thai">${label}</text>`;
+}
+function feed(c, o = {}) {
+  if (!c) return `<div class="cam"><div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้เลือกกล้อง</b></div></div></div>`;
+  const online = S?.cameras_online?.[c.key] ?? true;
+  const det = o.det !== false && S?.last_detection?.source === `cam:${c.key}` ? S.last_detection : null;
+  let media = "", srcBadge = "";
+  if (c.source_type === "sample" && c.source_ref) { media = `<video class="feed-media" src="samples/${esc(c.source_ref)}" autoplay muted loop playsinline data-fallback="${c.key}"></video>`; srcBadge = "วิดีโอตัวอย่าง"; }
+  else if (c.source_type === "go2rtc") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ต่อ go2rtc</b><br><span class="small" style="opacity:.85">สตรีม "${esc(c.source_ref || c.key)}" จะแสดงเมื่อติดตั้งกล้องจริง</span></div></div>`; srcBadge = "go2rtc"; }
+  else { media = `<canvas class="feed-media" data-sim="${c.key}"></canvas>`; srcBadge = "ภาพจำลอง"; }
+  return `<div class="cam" data-feed="${c.key}">
+    ${c.key === "front" ? '<div class="photo" data-photo></div>' : ""}${scene(c.key)}${media}
+    <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === false ? "" : zoneShapes(c.zones)}${det ? detBox(det) : ""}</svg>
+    ${!online && c.enabled ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
+    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · ${esc(c.name)}</span>
+    ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
+    <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
+  </div>`;
+}
+
+/* ภาพจำลอง: กรอบตรวจจับเคลื่อนที่เอง (คนเดินผ่านนอกรั้ว = ปกติ) ให้เห็นว่าภาพยังสดอยู่ */
+const SIM_PATH = {
+  front: (t) => { const u = (t / 14000) % 1; return { x: -0.08 + u * 1.16, y: 0.36, w: 0.045, h: 0.22, label: "บุคคล 0.82" }; },
+  side: (t) => { const u = (t / 11000) % 1; return { x: 0.46, y: 0.05 + u * 0.75, w: 0.06, h: 0.24, label: "บุคคล 0.79" }; },
+  garage: (t) => { const u = (t / 9000) % 1; return { x: 1.05 - u * 1.3, y: 0.55, w: 0.22, h: 0.2, label: "รถยนต์ 0.91" }; },
+};
+function simTick(t) {
+  document.querySelectorAll("canvas[data-sim]").forEach((cv) => {
+    const r = cv.getBoundingClientRect(); if (!r.width) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext("2d"); g.clearRect(0, 0, W, H);
+    const key = cv.dataset.sim;
+    if (S?.last_detection?.source === `cam:${key}`) return; // มีกรอบจริงจาก backend อยู่แล้ว
+    const f = (SIM_PATH[key] || SIM_PATH.side)(t + key.length * 3000), x = f.x * W, y = f.y * H, w = f.w * W, h = f.h * H;
+    g.strokeStyle = "rgba(201,211,206,.9)"; g.lineWidth = 2 * dpr; g.strokeRect(x, y, w, h);
+    g.font = `600 ${12 * dpr}px "IBM Plex Sans Thai", sans-serif`; const tw = g.measureText(f.label).width + 10 * dpr;
+    g.fillStyle = "rgba(201,211,206,.9)"; g.fillRect(x, y - 18 * dpr, tw, 16 * dpr);
+    g.fillStyle = "#121916"; g.fillText(f.label, x + 5 * dpr, y - 6 * dpr);
+  });
+  requestAnimationFrame(simTick);
+}
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(simTick);
+
+/* ---------- หน้ากล้อง ---------- */
+const LAYOUTS = [1, 2, 4, 9];
+function pageCameras() {
+  if (!CONFIG) return `<div class="loading">กำลังโหลด…</div>`;
+  const cams = CONFIG.cameras.filter((c) => c.enabled);
+  const n = LAYOUTS.includes(store.get("layout", 4)) ? store.get("layout", 4) : 4;
+  const saved = store.get("slots", []);
+  const slots = Array.from({ length: n }, (_, i) => (saved[i] && camByKey(saved[i])?.enabled ? saved[i] : cams[i]?.key || ""));
+  const showZones = store.get("showZones", true);
+  const online = cams.filter((c) => S?.cameras_online?.[c.key]).length;
+  const grid = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${k === 1 ? '<rect x="3" y="3" width="18" height="18" rx="2"/>' : k === 2 ? '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>' : k === 4 ? '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>' : [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => `<rect x="${3 + c * 6.3}" y="${3 + r * 6.3}" width="5" height="5" rx="1"/>`)).join("")}</svg>`;
+  return `
+  <div class="filters" role="toolbar" aria-label="รูปแบบการแสดงกล้อง">
+    <div class="seg seg-inline" role="group" aria-label="จำนวนช่อง">${LAYOUTS.map((k) => `<button type="button" data-layout="${k}" aria-pressed="${n === k}" aria-label="${k} ช่อง">${grid(k)}<span>${k} ช่อง</span></button>`).join("")}</div>
+    <label class="row small" style="margin-left:8px"><span class="switch"><input type="checkbox" id="cam-zones" ${showZones ? "checked" : ""}><span></span></span>แสดงพื้นที่</label>
+    <span class="small muted" style="margin-left:auto">ออนไลน์ ${online} จาก ${cams.length} กล้อง${ME.role === "owner" ? ` · <a href="#/settings/cameras">จัดการกล้อง</a>` : ""}</span>
+  </div>
+  <div class="cam-grid" style="--cols:${n === 1 ? 1 : n === 9 ? 3 : 2}">
+    ${slots.map((key, i) => { const c = camByKey(key); return `<section class="card cam-tile" aria-label="ช่องที่ ${i + 1}">
+      <div class="tile-h">
+        <select class="input sm-input" data-slot="${i}" aria-label="เลือกกล้องช่องที่ ${i + 1}">
+          <option value="">— เลือกกล้อง —</option>${cams.map((x) => `<option value="${x.key}" ${x.key === key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+        </select>
+        ${c ? `<span class="chip ${S?.cameras_online?.[c.key] ? "lv-OK" : "lv-INTRUDER"}">${S?.cameras_online?.[c.key] ? "ออนไลน์" : "ขาดการติดต่อ"}</span>` : ""}
+        ${c && n > 1 ? `<button class="iconbtn" type="button" data-solo="${c.key}" aria-label="ดู ${esc(c.name)} เต็มจอ">${ic("chevron-right")}</button>` : ""}
+      </div>
+      ${feed(c, { zones: showZones, badge: n <= 4 })}
+    </section>`; }).join("")}
+  </div>
+  ${cams.length < n ? `<p class="note">${ic("info", "sm")}มีกล้องที่เปิดใช้ ${cams.length} ตัว ช่องที่เหลือว่างไว้ · เพิ่มกล้องได้ที่ ตั้งค่า → กล้อง</p>` : ""}`;
+}
+function bindCameras(root) {
+  root.querySelectorAll("[data-layout]").forEach((b) => (b.onclick = () => { store.set("layout", +b.dataset.layout); render(); }));
+  root.querySelectorAll("[data-slot]").forEach((s) => (s.onchange = () => {
+    const n = store.get("layout", 4), cur = Array.from({ length: n }, (_, i) => root.querySelector(`[data-slot="${i}"]`)?.value || "");
+    store.set("slots", cur); render();
+  }));
+  root.querySelectorAll("[data-solo]").forEach((b) => (b.onclick = () => { store.set("layout", 1); store.set("slots", [b.dataset.solo]); render(); }));
+  const z = root.querySelector("#cam-zones"); if (z) z.onchange = () => { store.set("showZones", z.checked); render(); };
+}
+
+/* ---------- ตั้งค่า ---------- */
+const STABS = [["zones", "รั้วเสมือนและพื้นที่"], ["cameras", "กล้อง"], ["detection", "การตรวจจับ"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"]];
+function pageSettingsV2(t) {
+  t = STABS.some(([k]) => k === t) ? t : "zones";
+  const tabs = `<nav class="tabs" aria-label="หมวดการตั้งค่า">${STABS.filter(([k]) => k !== "users" || ME.role === "owner").map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+  const ro = ME.role !== "owner" && t !== "notify" ? `<div class="proto-note">${ic("lock", "sm")}ดูได้อย่างเดียว · แก้ไขได้เฉพาะเจ้าของบ้าน</div>` : "";
+  if (!CONFIG) return tabs + `<div class="loading">กำลังโหลด…</div>`;
+  const body = { zones: tabZones, cameras: tabCameras, detection: tabDetection, schedule: tabSchedule, notify: tabNotify, users: tabUsers }[t]();
+  return tabs + ro + body;
+}
+const owner = () => ME.role === "owner";
+
+/* --- รั้วเสมือนและพื้นที่ --- */
+function zedInit(camId) {
+  const c = camById(camId) || CONFIG.cameras[0];
+  ZED = { camId: c.id, zones: clone(c.zones || []), sel: (c.zones || []).length ? 0 : null, vsel: null, adding: null, draft: [], dirty: false, drag: null };
+}
+function zedDirty() { ZED.dirty = true; DIRTY = "พื้นที่ที่แก้ยังไม่ได้บันทึก"; const s = document.getElementById("ze-state"); if (s) s.innerHTML = zedStateText(); }
+const zedStateText = () => ZED.dirty ? `<span style="color:var(--amber);font-weight:600">${ic("info", "sm")} ยังไม่ได้บันทึก</span>` : `<span class="muted">ตัวตรวจจับใช้พื้นที่ฉบับที่ ${CONFIG.version}</span>`;
+function tabZones() {
+  if (!ZED || !camById(ZED.camId)) zedInit(store.get("zedCam", CONFIG.cameras[0]?.id));
+  const c = camById(ZED.camId), z = ZED.sel != null ? ZED.zones[ZED.sel] : null, ed = owner();
+  const kindBtns = Object.entries(ZK).map(([k, v]) => `<button class="btn sm" type="button" data-add="${k}" ${ed ? "" : "disabled"}>${ic(v.icon, "sm")}${v.th}</button>`).join("");
+  const hint = ZED.adding ? `<div class="ze-hint">${ic(ZK[ZED.adding].icon, "sm")}<span>คลิกบนภาพเพื่อวางจุดของ<b>${ZK[ZED.adding].th}</b> · วางแล้ว ${ZED.draft.length} จุด (ต้องมีอย่างน้อย ${ZK[ZED.adding].min})</span><button class="btn sm primary" type="button" data-finish ${ZED.draft.length < ZK[ZED.adding].min ? "disabled" : ""}>เสร็จ</button><button class="btn sm" type="button" data-cancel-add>ยกเลิก</button></div>` : "";
+  return `
+  <div class="zone-ed">
+    <section class="card" style="overflow:hidden">
+      <div class="card-h" style="flex-wrap:wrap">
+        ${CONFIG.cameras.length > 1 ? `<select class="input sm-input" id="ze-cam" aria-label="เลือกกล้อง">${CONFIG.cameras.map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : `<h2>${esc(c.name)}</h2>`}
+        <div class="act tool">${kindBtns}</div>
+      </div>
+      ${hint}
+      <div class="ze-stage">${feed(c, { zones: false, det: false, still: true, badge: false })}
+        <svg id="ze-svg" class="ze-svg ${ZED.adding ? "adding" : ""}" viewBox="0 0 1600 900" preserveAspectRatio="none" role="application" aria-label="พื้นที่บนภาพกล้อง ลากจุดเพื่อแก้รูปร่าง">${zedSvg()}</svg>
+      </div>
+      <div class="card-b small muted" style="border-top:1px solid var(--line)">ลากจุดสีขาวเพื่อย้าย · คลิกจุดเล็กกลางเส้นเพื่อเพิ่มจุด · เลือกจุดแล้วกด Delete เพื่อลบ · พิกัดเก็บเป็นสัดส่วน 0–1 ของภาพ ใช้ได้ทุกความละเอียด</div>
+    </section>
+    <div class="stack">
+      <section class="card"><div class="card-h"><h2>พื้นที่ของกล้องนี้</h2><span class="act small muted">${ZED.zones.length} พื้นที่</span></div>
+        ${ZED.zones.length ? `<ul class="zl" style="padding:4px 18px">${ZED.zones.map((x, i) => `<li ${i === ZED.sel ? 'aria-selected="true"' : ""}><span class="zk zk-${x.kind}"></span><button type="button" class="linkbtn" data-sel="${i}"><b>${esc(x.name)}</b><br><span class="small muted">${ZK[x.kind].th}${x.kind === "fence_line" ? ` · ${{ in: "ข้ามเข้า", out: "ข้ามออก", both: "ข้ามทั้งสองทาง" }[x.direction || "in"]}` : ""}${x.kind === "watch" ? ` · วนเวียนเกิน ${x.dwell_sec || CONFIG.detection.dwell_sec_default} วินาที` : ""}</span></button><span class="small ${x.enabled === false ? "muted" : ""}">${x.enabled === false ? "ปิดอยู่" : (x.kind === "privacy_mask" ? "ตลอดเวลา" : x.active_modes.map((m) => MODES[m].th).join(", "))}</span></li>`).join("")}</ul>` : `<div class="empty">${ic("square-dashed")}ยังไม่มีพื้นที่ · กดปุ่มด้านบนภาพเพื่อเพิ่ม</div>`}
+      </section>
+      ${z ? zedProps(z, ed) : ""}
+      <section class="card"><div class="card-b stack">
+        <div id="ze-state" class="small">${zedStateText()}</div>
+        <div class="row"><button class="btn" type="button" data-discard ${ZED.dirty ? "" : "disabled"} style="flex:1">ยกเลิกการแก้</button>
+        <button class="btn primary" type="button" data-save-zones ${ed ? "" : "disabled"} style="flex:1">${ic("lock", "sm")}บันทึก (ใส่ PIN)</button></div>
+      </div></section>
+    </div>
+  </div>`;
+}
+function zedProps(z, ed) {
+  const dis = ed ? "" : "disabled";
+  const modeChips = z.kind === "privacy_mask" ? `<p class="small muted">บังตลอดเวลาทุกโหมด</p>` : `<div class="filters">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="fbtn" data-zmode="${k}" aria-pressed="${z.active_modes.includes(k)}" ${dis}>${v.th}</button>`).join("")}</div>`;
+  return `<section class="card"><div class="card-h"><span class="zk zk-${z.kind}"></span><h2>${ZK[z.kind].th}</h2></div>
+    <div class="card-b stack">
+      <div class="field"><label for="z-name">ชื่อ</label><input id="z-name" class="input" value="${esc(z.name)}" maxlength="64" ${dis}></div>
+      ${z.kind === "fence_line" ? `<div class="field"><label>ทิศที่ถือว่าบุกรุก (ลูกศรบนภาพ)</label><div class="filters">${[["in", "ข้ามเข้าในบ้าน"], ["out", "ข้ามออก"], ["both", "ทั้งสองทาง"]].map(([k, v]) => `<button type="button" class="fbtn" data-zdir="${k}" aria-pressed="${(z.direction || "in") === k}" ${dis}>${v}</button>`).join("")}<button type="button" class="btn sm" data-zflip ${dis}>สลับด้าน</button></div></div>` : ""}
+      ${z.kind === "watch" ? `<div class="field"><label for="z-dwell">ยืนวนเวียนเกินกี่วินาทีจึงน่าสงสัย</label><input id="z-dwell" class="input" type="number" min="5" max="600" placeholder="ใช้ค่ากลาง ${CONFIG.detection.dwell_sec_default}" value="${z.dwell_sec ?? ""}" ${dis}></div>` : ""}
+      <div class="field"><label>ใช้ในโหมด</label>${modeChips}</div>
+      <div class="sw-row" style="padding:4px 0;border:0"><div class="txt"><b>เปิดใช้พื้นที่นี้</b></div><label class="switch"><input type="checkbox" id="z-enabled" ${z.enabled !== false ? "checked" : ""} ${dis} aria-label="เปิดใช้พื้นที่นี้"><span></span></label></div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn sm" type="button" data-zdelv ${ed && ZED.vsel != null && z.points.length > ZK[z.kind].min ? "" : "disabled"}>${ic("x", "sm")}ลบจุดที่เลือก</button>
+      <button class="btn sm" type="button" data-zdel ${dis} style="color:var(--red)">${ic("trash", "sm")}ลบพื้นที่นี้</button></div>
+      <p class="mono muted" style="word-break:break-all">${z.points.map((p) => `(${p[0].toFixed(2)}, ${p[1].toFixed(2)})`).join(" ")}</p>
+    </div></section>`;
+}
+function zedSvg() {
+  let s = zoneShapes(ZED.zones, ZED.sel ?? -1);
+  const z = ZED.sel != null ? ZED.zones[ZED.sel] : null;
+  if (z && !ZED.adding && owner()) {
+    const pts = z.points, closed = z.kind !== "fence_line";
+    for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      s += `<circle data-mi="${i}" cx="${((a[0] + b[0]) / 2) * 1600}" cy="${((a[1] + b[1]) / 2) * 900}" r="11" fill="#157A4F" stroke="#fff" stroke-width="3" class="ze-mid"/>`;
+    }
+    pts.forEach((p, i) => { s += `<rect data-vi="${i}" x="${p[0] * 1600 - 15}" y="${p[1] * 900 - 15}" width="30" height="30" rx="6" fill="${i === ZED.vsel ? "#F4B740" : "#fff"}" stroke="#157A4F" stroke-width="5" class="ze-v"/>`; });
+  }
+  if (ZED.adding && ZED.draft.length) {
+    const pts = ZED.draft.map(P2).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="10 8"/>` + ZED.draft.map((p) => `<circle cx="${p[0] * 1600}" cy="${p[1] * 900}" r="10" fill="#fff"/>`).join("");
+  }
+  return s;
+}
+const drawZed = () => { const svg = document.getElementById("ze-svg"); if (svg) svg.innerHTML = zedSvg(); };
+function relPt(e, el) { const r = el.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map((v) => Math.round(v * 10000) / 10000); }
+function finishAdd() {
+  const k = ZED.adding; if (!k || ZED.draft.length < ZK[k].min) return;
+  const n = ZED.zones.filter((z) => z.kind === k).length + 1;
+  ZED.zones.push({ id: null, name: `${ZK[k].th} ${n}`, kind: k, points: ZED.draft, direction: k === "fence_line" ? "in" : null, dwell_sec: null,
+    active_modes: k === "fence_line" || k === "watch" ? ["away", "night"] : ["home", "away", "night"], enabled: true });
+  ZED.sel = ZED.zones.length - 1; ZED.vsel = null; ZED.adding = null; ZED.draft = []; zedDirty(); render();
+}
+function bindZones(root) {
+  const svg = root.querySelector("#ze-svg"); if (!svg || !ZED) return;
+  const ed = owner(), z = () => (ZED.sel != null ? ZED.zones[ZED.sel] : null);
+  svg.onpointerdown = (e) => {
+    const p = relPt(e, svg), t = e.target.closest("[data-vi],[data-mi],[data-zi]");
+    if (ZED.adding) { ZED.draft.push(p); drawZed(); const h = root.querySelector(".ze-hint span"); if (h) h.innerHTML = `คลิกบนภาพเพื่อวางจุดของ<b>${ZK[ZED.adding].th}</b> · วางแล้ว ${ZED.draft.length} จุด (ต้องมีอย่างน้อย ${ZK[ZED.adding].min})`; const f = root.querySelector("[data-finish]"); if (f) f.disabled = ZED.draft.length < ZK[ZED.adding].min; return; }
+    if (!ed) { if (t?.dataset.zi != null) { ZED.sel = +t.dataset.zi; render(); } return; }
+    if (t?.dataset.vi != null) { ZED.vsel = +t.dataset.vi; ZED.drag = ZED.vsel; svg.setPointerCapture(e.pointerId); drawZed(); }
+    else if (t?.dataset.mi != null) { const i = +t.dataset.mi; z().points.splice(i + 1, 0, p); ZED.vsel = ZED.drag = i + 1; svg.setPointerCapture(e.pointerId); zedDirty(); drawZed(); }
+    else if (t?.dataset.zi != null) { ZED.sel = +t.dataset.zi; ZED.vsel = null; render(); }
+    else if (ZED.sel != null) { ZED.sel = null; ZED.vsel = null; render(); }
+  };
+  svg.onpointermove = (e) => { if (ZED.drag == null) return; z().points[ZED.drag] = relPt(e, svg); zedDirty(); drawZed(); };
+  svg.onpointerup = () => { if (ZED.drag != null) { ZED.drag = null; render(); } };
+  const cam = root.querySelector("#ze-cam"); if (cam) cam.onchange = () => {
+    if (ZED.dirty && !confirm("พื้นที่ของกล้องนี้ยังไม่ได้บันทึก ทิ้งการแก้แล้วเปลี่ยนกล้อง?")) { cam.value = ZED.camId; return; }
+    store.set("zedCam", +cam.value); zedInit(+cam.value); DIRTY = null; render(); };
+  root.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => { ZED.adding = b.dataset.add; ZED.draft = []; ZED.sel = null; render(); }));
+  const fin = root.querySelector("[data-finish]"); if (fin) fin.onclick = finishAdd;
+  const ca = root.querySelector("[data-cancel-add]"); if (ca) ca.onclick = () => { ZED.adding = null; ZED.draft = []; render(); };
+  root.querySelectorAll("[data-sel]").forEach((b) => (b.onclick = () => { ZED.sel = +b.dataset.sel; ZED.vsel = null; render(); }));
+  const nm = root.querySelector("#z-name"); if (nm) { nm.oninput = () => { z().name = nm.value; zedDirty(); drawZed(); }; nm.onchange = () => render(); }
+  root.querySelectorAll("[data-zdir]").forEach((b) => (b.onclick = () => { z().direction = b.dataset.zdir; zedDirty(); render(); }));
+  const fl = root.querySelector("[data-zflip]"); if (fl) fl.onclick = () => { z().points.reverse(); zedDirty(); render(); };
+  const dw = root.querySelector("#z-dwell"); if (dw) dw.onchange = () => { z().dwell_sec = dw.value ? Math.max(5, Math.min(600, +dw.value)) : null; zedDirty(); render(); };
+  root.querySelectorAll("[data-zmode]").forEach((b) => (b.onclick = () => { const m = b.dataset.zmode, a = z().active_modes; z().active_modes = a.includes(m) ? a.filter((x) => x !== m) : [...a, m]; zedDirty(); render(); }));
+  const en = root.querySelector("#z-enabled"); if (en) en.onchange = () => { z().enabled = en.checked; zedDirty(); render(); };
+  const dv = root.querySelector("[data-zdelv]"); if (dv) dv.onclick = () => zedDelVertex();
+  const dz = root.querySelector("[data-zdel]"); if (dz) dz.onclick = () => { ZED.zones.splice(ZED.sel, 1); ZED.sel = ZED.zones.length ? 0 : null; ZED.vsel = null; zedDirty(); render(); };
+  const dc = root.querySelector("[data-discard]"); if (dc) dc.onclick = () => { zedInit(ZED.camId); DIRTY = null; render(); };
+  const sv = root.querySelector("[data-save-zones]"); if (sv) sv.onclick = () => pinModal("บันทึกพื้นที่", "การแก้รั้วเสมือนและพื้นที่ต้องใส่ PIN · ตัวตรวจจับจะโหลดฉบับใหม่ทันที", async (pin) => {
+    const r = await api(`/cameras/${ZED.camId}/zones`, { method: "PUT", body: { zones: ZED.zones, pin } });
+    await loadConfig(); zedInit(ZED.camId); DIRTY = null; render();
+    toast({ app: "sys", title: "บันทึกพื้นที่แล้ว", body: `ตัวตรวจจับใช้ฉบับที่ ${r.version}` });
+  });
+}
+function zedDelVertex() { const z = ZED.zones[ZED.sel]; if (!z || ZED.vsel == null || z.points.length <= ZK[z.kind].min) return; z.points.splice(ZED.vsel, 1); ZED.vsel = null; zedDirty(); render(); }
+addEventListener("keydown", (e) => {
+  if (!ZED || !location.hash.startsWith("#/settings/zones") || e.target.closest?.("input,select,textarea") || document.getElementById("modal")?.innerHTML) return;
+  if (ZED.adding && e.key === "Enter") { e.preventDefault(); finishAdd(); }
+  else if (ZED.adding && e.key === "Escape") { ZED.adding = null; ZED.draft = []; render(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && ZED.vsel != null && owner()) { e.preventDefault(); zedDelVertex(); }
+}, true);
+
+/* --- กล้อง --- */
+function camForm(c) {
+  const id = c ? c.id : "new", dis = owner() ? "" : "disabled";
+  return `<div class="cam-form" data-cform="${id}">
+    <div class="field"><label for="cn-${id}">ชื่อกล้อง</label><input id="cn-${id}" class="input" data-f="name" value="${esc(c?.name || "")}" maxlength="64" ${dis}></div>
+    <div class="field"><label for="cl-${id}">ตำแหน่ง</label><input id="cl-${id}" class="input" data-f="location" value="${esc(c?.location || "")}" maxlength="128" ${dis}></div>
+    <div class="field"><label for="ct-${id}">แหล่งภาพ</label><select id="ct-${id}" class="input" data-f="source_type" ${dis}>${Object.entries(SRC_TYPE).map(([k, v]) => `<option value="${k}" ${(c?.source_type || "demo") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    <div class="field"><label for="cr-${id}">ชื่อไฟล์หรือชื่อสตรีม</label><input id="cr-${id}" class="input" data-f="source_ref" value="${esc(c?.source_ref || "")}" placeholder="เช่น front.mp4 หรือ front" maxlength="128" ${dis}></div>
+  </div>`;
+}
+function tabCameras() {
+  return `<div class="stack">
+    ${CONFIG.cameras.map((c) => `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.is_demo ? `<span class="tag test">${ic("flask", "sm")}กล้องสาธิต</span>` : ""}
+      <span class="act chip ${!c.enabled ? "lv-NORMAL" : S?.cameras_online?.[c.key] ? "lv-OK" : "lv-INTRUDER"}">${!c.enabled ? "ปิดใช้งาน" : S?.cameras_online?.[c.key] ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
+      <div class="card-b cam-set"><div class="cam-prev">${feed(c, { badge: false })}</div>
+        <div class="stack">${camForm(c)}
+          <div class="sw-row" style="border:0;padding:0"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-cen="${c.id}" ${c.enabled ? "checked" : ""} ${owner() ? "" : "disabled"} aria-label="เปิดใช้กล้อง ${esc(c.name)}"><span></span></label></div>
+          ${owner() ? `<div class="row"><button class="btn primary" type="button" data-csave="${c.id}">บันทึก</button><button class="btn" type="button" data-cdel="${c.id}" style="color:var(--red)">${ic("trash", "sm")}ลบกล้อง</button><span class="small muted">รหัสสตรีม cam:${esc(c.key)}</span></div>` : ""}
+        </div></div></section>`).join("")}
+    ${owner() ? `<section class="card"><div class="card-h"><h2>เพิ่มกล้อง</h2></div><div class="card-b stack">${camForm(null)}<div><button class="btn primary" type="button" data-cadd>${ic("plus", "sm")}เพิ่มกล้อง</button></div>
+      <p class="note">${ic("info", "sm")}ไม่เก็บรหัสผ่านกล้องหรือ RTSP URL ในระบบ · ตั้งค่าการเชื่อมกล้องที่ go2rtc แล้วใส่แค่ชื่อสตรีมที่นี่ · ไฟล์วิดีโอตัวอย่างวางที่โฟลเดอร์ web/samples</p></div></section>` : ""}
+  </div>`;
+}
+function readCam(root, id) {
+  const f = root.querySelector(`[data-cform="${id}"]`), v = (k) => f.querySelector(`[data-f="${k}"]`).value.trim();
+  return { name: v("name"), location: v("location") || null, source_type: v("source_type"), source_ref: v("source_ref") || null };
+}
+function bindCamSettings(root) {
+  root.querySelectorAll("[data-csave]").forEach((b) => (b.onclick = () => {
+    const id = +b.dataset.csave, c = camById(id), en = root.querySelector(`[data-cen="${id}"]`).checked, body = { ...readCam(root, id), enabled: en };
+    const go = async (pin) => { await api(`/cameras/${id}`, { method: "PUT", body: { ...body, pin } }); await loadConfig(); render(); toast({ app: "sys", title: "บันทึกกล้องแล้ว", body: body.name }); };
+    if (c.enabled && !en) pinModal("ปิดกล้อง", `ปิด "${c.name}" ถือเป็นการลดการป้องกัน ต้องใส่ PIN`, go); else go(null).catch(showErr);
+  }));
+  root.querySelectorAll("[data-cdel]").forEach((b) => (b.onclick = () => { const c = camById(b.dataset.cdel);
+    pinModal("ลบกล้อง", `ลบ "${c.name}" และพื้นที่ทั้งหมดของกล้องนี้ ย้อนกลับไม่ได้`, async (pin) => { await api(`/cameras/${c.id}`, { method: "DELETE", headers: { "X-Pin": pin } }); await loadConfig(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: c.name }); }); }));
+  const add = root.querySelector("[data-cadd]"); if (add) add.onclick = async () => {
+    const body = readCam(root, "new"); if (!body.name) return toast({ app: "sys", title: "ใส่ชื่อกล้องก่อน", body: "" });
+    try { await api("/cameras", { method: "POST", body: { ...body, enabled: true } }); await loadConfig(); render(); toast({ app: "sys", title: "เพิ่มกล้องแล้ว", body: body.name }); } catch (e) { showErr(e); }
+  };
+}
+
+/* --- การตรวจจับ --- */
+const DET_FIELDS = [
+  ["dwell_sec_default", "ยืนวนเวียนเกินกี่วินาทีจึงน่าสงสัย", "วินาที", 10, 600, 5, "ค่ากลางของพื้นที่เฝ้าระวัง (ตั้งแยกรายพื้นที่ได้)"],
+  ["entry_delay_sec", "เวลานับถอยหลังก่อนเปิดไซเรน", "วินาที", 10, 180, 5, "ให้เจ้าของบ้านปลดโหมดทันเมื่อเข้าบ้านขณะโหมดไม่อยู่บ้านหรือกลางคืน"],
+  ["min_confidence", "ความมั่นใจขั้นต่ำของตัวตรวจจับ", "", 0.2, 0.95, 0.05, "สูงขึ้น = แจ้งผิดน้อยลง แต่อาจพลาดคนที่อยู่ไกลหรือมืด"],
+  ["confirm_frames", "ต้องเห็นต่อเนื่องกี่เฟรมจึงยืนยัน", "เฟรม", 1, 30, 1, "กันไฟหน้ารถหรือแมลงที่ผ่านแค่เฟรมเดียว"],
+  ["siren_max_sec", "ไซเรนดับเองเมื่อครบ", "วินาที", 30, 600, 10, "ไม่ขึ้นกับคำสั่งปิด"],
+];
+function tabDetection() {
+  const d = CONFIG.detection, dis = owner() ? "" : "disabled";
+  return `<section class="card"><div class="card-h"><h2>ค่าการตรวจจับ</h2><span class="act small muted">ตัวตรวจจับใช้ฉบับที่ ${CONFIG.version}</span></div>
+    <form class="card-b stack" id="det-form">
+      ${DET_FIELDS.map(([k, label, unit, min, max, step, help]) => `<div class="det-row"><div><label for="d-${k}"><b>${label}</b></label><p class="small muted">${help}</p></div>
+        <div class="det-ctl"><input type="range" id="d-${k}-r" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}" ${dis} aria-label="${label}">
+        <input id="d-${k}" class="input num" type="number" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}-r" ${dis}><span class="small muted">${unit}</span></div></div>`).join("")}
+      <div class="sw-row" style="border-top:1px solid var(--line)"><div class="txt"><b>โหมดกลางคืน เปิดไซเรนเมื่อเซ็นเซอร์ยืนยันเท่านั้น</b><span>ลดไซเรนดังผิดตอนกลางคืน (ตามแผนข้อ 4.2)</span></div><label class="switch"><input type="checkbox" id="d-night" ${d.night_requires_sensor ? "checked" : ""} ${dis} aria-label="โหมดกลางคืนต้องมีเซ็นเซอร์ยืนยัน"><span></span></label></div>
+      ${owner() ? `<div><button class="btn primary" type="submit">${ic("lock", "sm")}บันทึก (ใส่ PIN)</button></div>` : ""}
+    </form></section>`;
+}
+function bindDetection(root) {
+  root.querySelectorAll("[data-mirror]").forEach((el) => (el.oninput = () => { const o = root.querySelector("#" + el.dataset.mirror); if (o) o.value = el.value; DIRTY = "ค่าการตรวจจับยังไม่ได้บันทึก"; }));
+  const f = root.querySelector("#det-form"); if (f) f.onsubmit = (e) => { e.preventDefault();
+    const body = Object.fromEntries(DET_FIELDS.map(([k]) => [k, +root.querySelector(`#d-${k}`).value])); body.night_requires_sensor = root.querySelector("#d-night").checked;
+    pinModal("บันทึกค่าการตรวจจับ", "ค่าการตรวจจับมีผลกับการแจ้งเตือน ต้องใส่ PIN", async (pin) => { await api("/settings/detection", { method: "PUT", body: { ...body, pin } }); DIRTY = null; await loadConfig(); render(); toast({ app: "sys", title: "บันทึกค่าการตรวจจับแล้ว", body: `ฉบับที่ ${CONFIG.version}` }); }); };
+}
+
+/* --- ตารางโหมด --- */
+let SDRAFT = null;
+function modeAt(rules, d, h) {
+  for (let back = 0; back < 7 * 24; back++) {
+    const t = d * 24 + h - back, dd = ((Math.floor(t / 24) % 7) + 7) % 7, hh = ((t % 24) + 24) % 24;
+    const r = rules.filter((x) => x.enabled && x.days.includes(dd) && +x.start.slice(0, 2) === hh).sort((a, b) => b.start.localeCompare(a.start))[0];
+    if (r) return r.mode;
+  }
+  return null;
+}
+function tabSchedule() {
+  if (!SCHED) return `<div class="loading">กำลังโหลด…</div>`;
+  if (!SDRAFT) SDRAFT = clone(SCHED.rules);
+  const dis = owner() ? "" : "disabled", cls = { night: "n", away: "a", home: "" };
+  return `<div class="stack"><section class="card"><div class="card-h"><h2>ภาพรวมสัปดาห์</h2><span class="act small muted">${SCHED.next ? `รอบถัดไป ${fDay(SCHED.next.at)} ${fHM(SCHED.next.at)} → ${MODES[SCHED.next.mode].th}` : "ไม่มีรอบที่ตั้งไว้"}</span></div>
+      <div class="card-b stack"><div class="week"><span></span>${Array.from({ length: 24 }, (_, h) => `<span class="h">${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>`).join("")}
+        ${DAYS.map((d, k) => `<span class="d">${d}</span>${Array.from({ length: 24 }, (_, h) => { const m = modeAt(SDRAFT, k, h); return `<i class="${cls[m] ?? ""}" title="${d} ${h}:00 ${m ? MODES[m].th : ""}"></i>`; }).join("")}`).join("")}</div>
+        <div class="legend"><span><i style="background:color-mix(in srgb,var(--purple) 55%,var(--surface))"></i>กลางคืน</span><span><i style="background:color-mix(in srgb,var(--amber) 45%,var(--surface))"></i>ไม่อยู่บ้าน</span><span><i style="background:var(--grey-tint)"></i>อยู่บ้าน</span></div>
+        <p class="note">${ic("info", "sm")}เปลี่ยนโหมดเฉพาะตอนถึงเวลาเริ่ม ถ้าเปลี่ยนเองระหว่างช่วง โหมดที่ตั้งเองจะอยู่จนถึงรอบเปลี่ยนถัดไป</p></div></section>
+    <section class="card"><div class="card-h"><h2>กฎเปลี่ยนโหมด</h2>${owner() ? `<button class="btn sm act" type="button" data-radd>${ic("plus", "sm")}เพิ่มกฎ</button>` : ""}</div>
+      <div class="card-b stack">${SDRAFT.length ? SDRAFT.map((r, i) => `<div class="rule-row">
+        <input class="input num" type="time" value="${r.start}" data-rstart="${i}" aria-label="เวลาเริ่ม" ${dis}>
+        <select class="input" data-rmode="${i}" aria-label="โหมด" ${dis}>${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${r.mode === k ? "selected" : ""}>${v.th}</option>`).join("")}</select>
+        <div class="filters">${DAYS.map((d, k) => `<button type="button" class="fbtn day" data-rday="${i}:${k}" aria-pressed="${r.days.includes(k)}" ${dis}>${d}</button>`).join("")}</div>
+        <label class="switch"><input type="checkbox" data-ren="${i}" ${r.enabled ? "checked" : ""} ${dis} aria-label="เปิดใช้กฎนี้"><span></span></label>
+        ${owner() ? `<button class="iconbtn" type="button" data-rdel="${i}" aria-label="ลบกฎ">${ic("trash", "sm")}</button>` : ""}</div>`).join("") : `<div class="empty">${ic("clock")}ยังไม่มีกฎ · โหมดจะเปลี่ยนเฉพาะเมื่อกดเอง</div>`}
+        ${owner() ? `<div class="row"><button class="btn" type="button" data-rreset>ยกเลิกการแก้</button><button class="btn primary" type="button" data-rsave>${ic("lock", "sm")}บันทึก (ใส่ PIN)</button></div>` : ""}</div></section></div>`;
+}
+function bindSchedule(root) {
+  const dirty = () => { DIRTY = "ตารางโหมดยังไม่ได้บันทึก"; };
+  root.querySelectorAll("[data-rstart]").forEach((el) => (el.onchange = () => { SDRAFT[+el.dataset.rstart].start = el.value; dirty(); render(); }));
+  root.querySelectorAll("[data-rmode]").forEach((el) => (el.onchange = () => { SDRAFT[+el.dataset.rmode].mode = el.value; dirty(); render(); }));
+  root.querySelectorAll("[data-rday]").forEach((el) => (el.onclick = () => { const [i, k] = el.dataset.rday.split(":").map(Number), r = SDRAFT[i]; r.days = r.days.includes(k) ? r.days.filter((x) => x !== k) : [...r.days, k].sort(); dirty(); render(); }));
+  root.querySelectorAll("[data-ren]").forEach((el) => (el.onchange = () => { SDRAFT[+el.dataset.ren].enabled = el.checked; dirty(); render(); }));
+  root.querySelectorAll("[data-rdel]").forEach((el) => (el.onclick = () => { SDRAFT.splice(+el.dataset.rdel, 1); dirty(); render(); }));
+  const add = root.querySelector("[data-radd]"); if (add) add.onclick = () => { SDRAFT.push({ mode: "night", days: [0, 1, 2, 3, 4, 5, 6], start: "22:00", enabled: true }); dirty(); render(); };
+  const rs = root.querySelector("[data-rreset]"); if (rs) rs.onclick = () => { SDRAFT = null; DIRTY = null; render(); };
+  const sv = root.querySelector("[data-rsave]"); if (sv) sv.onclick = () => {
+    if (SDRAFT.some((r) => !r.days.length)) return toast({ app: "sys", title: "บันทึกไม่ได้", body: "ทุกกฎต้องเลือกอย่างน้อย 1 วัน" });
+    pinModal("บันทึกตารางโหมด", "ตารางที่เปลี่ยนเป็นอยู่บ้านเองได้ถือเป็นการลดการป้องกัน ต้องใส่ PIN", async (pin) => { SCHED = await api("/schedules", { method: "PUT", body: { rules: SDRAFT, pin } }); SDRAFT = null; DIRTY = null; render(); toast({ app: "sys", title: "บันทึกตารางโหมดแล้ว", body: "" }); });
+  };
+}
+
+/* --- การแจ้งเตือน --- */
+function tabNotify() {
+  const n = NOTIFY; if (!n) return `<div class="loading">กำลังโหลด…</div>`;
+  const own = owner();
+  return `<div class="grid-2">
+    <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
+      <div class="card-b">
+        <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
+        <div class="sw-row"><div class="txt"><b>ฉากทดสอบส่งเข้า LINE</b><span>เปิดชั่วคราวตอนเดโมให้กรรมการดู แล้วปิดหลังเดโม</span></div><label class="switch"><input type="checkbox" id="sw-test" ${n.test_use_line ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ฉากทดสอบส่งเข้า LINE"><span></span></label></div>
+        <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE เฉพาะระดับผู้บุกรุกและระบบขัดข้อง ไม่เกิน 5 ข้อความต่อชั่วโมง</p></div>
+      </div></section>
+    <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
+      <div class="card-b stack"><p class="small muted">ใช้เมื่อ LINE ส่งไม่สำเร็จ (โควตาหมด, LINE ไม่ตอบ) ระดับน่าสงสัย และฉากทดสอบ</p>
+        <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
+  </div>`;
+}
+
+/* --- ผู้ใช้ --- */
+function tabUsers() {
+  if (!owner()) return "";
+  if (!USERS) return `<div class="loading">กำลังโหลด…</div>`;
+  const R = { owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม (เห็นเฉพาะฉากทดสอบ)" };
+  return `<div class="stack"><section class="card"><div class="card-h"><h2>ผู้ใช้</h2><span class="act small muted">${USERS.length} บัญชี</span></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ชื่อ</th><th>ชื่อผู้ใช้</th><th>บทบาท</th><th>PIN</th><th>เปิดใช้</th></tr></thead><tbody>
+      ${USERS.map((u) => `<tr><td class="t">${esc(u.display_name)}</td><td class="mono">${esc(u.username)}</td><td>${R[u.role]}</td><td>${u.has_pin ? "ตั้งแล้ว" : `<span class="muted">–</span>`}</td>
+        <td><label class="switch"><input type="checkbox" data-uact="${u.id}" ${u.active ? "checked" : ""} ${u.id === ME.id ? "disabled" : ""} aria-label="เปิดใช้ ${esc(u.username)}"><span></span></label></td></tr>`).join("")}
+    </tbody></table></div></section>
+    <section class="card"><div class="card-h"><h2>เพิ่มผู้ใช้</h2></div><form class="card-b stack" id="u-form">
+      <div class="grid-2" style="gap:12px">
+        <div class="field"><label for="u-name">ชื่อที่แสดง</label><input id="u-name" class="input" required maxlength="64"></div>
+        <div class="field"><label for="u-user">ชื่อผู้ใช้ (a-z, 0-9)</label><input id="u-user" class="input" required pattern="[a-z0-9_.]{3,32}" autocomplete="off"></div>
+        <div class="field"><label for="u-role">บทบาท</label><select id="u-role" class="input"><option value="member">สมาชิก (เปลี่ยนโหมด/ปิดไซเรนได้ด้วย PIN)</option><option value="viewer">ผู้ชม (ดูได้อย่างเดียว)</option></select></div>
+        <div class="field"><label for="u-pass">รหัสผ่าน (อย่างน้อย 10 ตัว)</label><input id="u-pass" class="input" type="password" minlength="10" required autocomplete="new-password"></div>
+        <div class="field"><label for="u-pin">PIN ของสมาชิก (6 หลัก ห้ามเลขเรียงหรือซ้ำ)</label><input id="u-pin" class="input num" inputmode="numeric" pattern="\\d{6}" maxlength="6" autocomplete="off"></div>
+      </div>
+      <div><button class="btn primary" type="submit">${ic("lock", "sm")}เพิ่มผู้ใช้ (ใส่ PIN ของคุณ)</button></div>
+    </form></section></div>`;
+}
+function bindUsers(root) {
+  root.querySelectorAll("[data-uact]").forEach((el) => (el.onchange = () => { const on = el.checked; el.checked = !on;
+    pinModal(on ? "เปิดใช้บัญชี" : "ปิดบัญชี", "การจัดการผู้ใช้ต้องใส่ PIN", async (pin) => { await api(`/users/${el.dataset.uact}`, { method: "PUT", body: { active: on, pin } }); USERS = (await api("/users")).items; render(); }); }));
+  const f = root.querySelector("#u-form"); if (f) f.onsubmit = (e) => { e.preventDefault();
+    const body = { display_name: f.querySelector("#u-name").value, username: f.querySelector("#u-user").value, role: f.querySelector("#u-role").value, password: f.querySelector("#u-pass").value, new_pin: f.querySelector("#u-pin").value || null };
+    pinModal("เพิ่มผู้ใช้", "ยืนยันด้วย PIN ของคุณ", async (pin) => { await api("/users", { method: "POST", body: { ...body, pin } }); USERS = (await api("/users")).items; render(); toast({ app: "sys", title: "เพิ่มผู้ใช้แล้ว", body: body.display_name }); }); };
+}
+
+function bindConfig(root) {
+  bindCameras(root); bindZones(root); bindCamSettings(root); bindDetection(root); bindSchedule(root); bindUsers(root);
+}
+
+/* ---------- เตือนก่อนออกจากหน้าเมื่อยังไม่บันทึก ---------- */
+let LAST_HASH = location.hash, SKIP_HASH = false;
+addEventListener("hashchange", (e) => {
+  if (SKIP_HASH) { SKIP_HASH = false; e.stopImmediatePropagation(); return; }
+  if (DIRTY && !confirm(`${DIRTY} ออกจากหน้านี้และทิ้งการแก้?`)) { e.stopImmediatePropagation(); SKIP_HASH = true; location.hash = LAST_HASH; return; }
+  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; }
+  if (!location.hash.startsWith("#/settings/zones")) ZED = null;
+  if (!location.hash.startsWith("#/settings/schedule")) SDRAFT = null;
+  LAST_HASH = location.hash;
+});
+addEventListener("beforeunload", (e) => { if (DIRTY) { e.preventDefault(); e.returnValue = ""; } });
