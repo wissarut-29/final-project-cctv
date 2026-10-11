@@ -106,8 +106,8 @@ let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = innerWidth > 900
 let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
 const F = { level: "", status: "", days: 7 };
 
-async function api(path, { method = "GET", body } = {}) {
-  const r = await fetch(API + path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+async function api(path, { method = "GET", body, headers = {} } = {}) {
+  const r = await fetch(API + path, { method, credentials: "same-origin", headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "/auth/login") { ME = null; if (!location.hash.startsWith("#/login")) location.hash = "#/login"; }
   if (!r.ok) throw Object.assign(new Error(j.error?.message || `เกิดข้อผิดพลาด (${r.status})`), { code: j.error?.code, status: r.status });
@@ -120,7 +120,16 @@ const stTxt = (st) => (st === "open" ? `<span class="open-txt">${ST[st]}</span>`
 const title = (i) => BEH[i.behavior] || i.behavior;
 const BOXC = { INTRUDER: "#FF5A5A", SUSPICIOUS: "#F4B740", NORMAL: "#C9D3CE" };
 
-function scene() {
+function scene(key = "front") {
+  if (key !== "front") {
+    // ฉากของกล้องสาธิต: ทางเดิน/โรงรถ แบบรูปทรงเรียบ ๆ
+    const garage = key === "garage";
+    return `<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="1600" height="900" fill="${garage ? "#1C2421" : "#202924"}"/>
+      <polygon points="0,900 1600,900 ${garage ? "1600,420 0,420" : "1100,180 500,180"}" fill="${garage ? "#262F2B" : "#2A332F"}"/>
+      ${garage ? '<rect x="120" y="120" width="1360" height="300" fill="#2E3834"/><rect x="200" y="160" width="520" height="260" fill="#232B27"/><rect x="880" y="160" width="520" height="260" fill="#232B27"/>' : '<rect x="0" y="0" width="420" height="900" fill="#2C3631"/><rect x="1180" y="0" width="420" height="900" fill="#29322E"/><rect x="460" y="40" width="680" height="140" fill="#323D38"/>'}
+    </svg>`;
+  }
   return `<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <rect width="1600" height="900" fill="#1E2723"/><rect width="1600" height="380" fill="#28322D"/>
     <polygon points="0,900 1600,900 1600,560 0,620" fill="#202925"/><polygon points="0,620 1600,560 1600,540 0,600" fill="#33403A"/>
@@ -141,9 +150,7 @@ function cam({ det = null, big = true, offline = false, still = false } = {}) {
   }
   return `<div class="cam"><div class="photo" data-photo></div>${scene()}
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points="1000,560 1600,520 1600,900 760,900" fill="rgba(61,190,131,.14)" stroke="#3DBE83" stroke-width="3" stroke-dasharray="4 8"/>
-      <polyline points="60,610 990,575" fill="none" stroke="#3DBE83" stroke-width="5" stroke-dasharray="18 12"/>
-      <text x="80" y="595" fill="#BFF0D6" font-size="30" font-family="IBM Plex Sans Thai">รั้วเสมือน</text>${box}
+      ${zoneShapes(camByKey("front")?.zones)}${box}
     </svg>
     ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>` : ""}
     <span class="badge tl">${still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · กล้องหน้าบ้าน</span>
@@ -231,7 +238,7 @@ function pageDashboard() {
   return `
   <div class="dash">
     <div class="stack">
-      ${cam({ det: S.last_detection, offline: !S.camera_online })}
+      ${feed(camByKey("front") || CONFIG?.cameras[0])}
       <div class="card today" aria-label="สถิติวันนี้">
         <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
         <div><div class="v num" style="color:var(--red)">${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
@@ -413,42 +420,6 @@ function pageHealth() {
   ${S.demo ? protoNote("โหมดสาธิต: heartbeat มาจากอุปกรณ์จำลองในเครื่องแม่ข่าย ระบบจริงอุปกรณ์จะส่งมาเอง") : ""}`;
 }
 
-function settingsTabs(t) {
-  const T = [["zones", "รั้วเสมือนและพื้นที่"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"]];
-  return `<nav class="tabs" aria-label="หมวดการตั้งค่า">${T.map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
-}
-function pageSettings(t) {
-  t = t || "notify"; let body = "";
-  if (t === "notify") {
-    const n = NOTIFY; if (!n) return settingsTabs(t) + `<div class="loading">กำลังโหลด…</div>`;
-    const own = ME.role === "owner";
-    body = `<div class="grid-2">
-      <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
-        <div class="card-b">
-          <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
-          <div class="sw-row"><div class="txt"><b>ฉากทดสอบส่งเข้า LINE</b><span>เปิดชั่วคราวตอนเดโมให้กรรมการดู แล้วปิดหลังเดโม</span></div><label class="switch"><input type="checkbox" id="sw-test" ${n.test_use_line ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ฉากทดสอบส่งเข้า LINE"><span></span></label></div>
-          <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE เฉพาะระดับผู้บุกรุกและระบบขัดข้อง ไม่เกิน 5 ข้อความต่อชั่วโมง</p></div>
-        </div></section>
-      <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
-        <div class="card-b stack"><p class="small muted">ใช้เมื่อ LINE ส่งไม่สำเร็จ (โควตาหมด, LINE ไม่ตอบ) ระดับน่าสงสัย และฉากทดสอบ</p>
-          <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
-      <section class="card" style="grid-column:1/-1"><div class="card-h"><h2>ระดับที่แจ้งเตือน</h2></div>
-        <div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ระดับ</th><th>มือถือ</th><th>ไซเรน</th><th>ไฟสปอตไลต์</th></tr></thead><tbody>
-          <tr><td>${lvChip("INTRUDER")}</td><td>LINE ทันที</td><td>เปิด (กลางคืนต้องมีเซ็นเซอร์ยืนยัน)</td><td>เปิด</td></tr>
-          <tr><td>${lvChip("SUSPICIOUS")}</td><td>Telegram</td><td>ไม่เปิด</td><td>เปิด</td></tr>
-          <tr><td>${lvChip("FAIL_SAFE")}</td><td>LINE ข้อความ</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
-          <tr><td>${lvChip("NORMAL")}</td><td>ไม่แจ้ง</td><td>ไม่เปิด</td><td>ไม่เปิด</td></tr>
-        </tbody></table></div></div></section></div>`;
-  } else {
-    body = protoNote("หน้านี้ยังเป็นต้นแบบ ยังไม่ได้ต่อ backend (อยู่ในงานขั้นถัดไป)") + {
-      zones: `<section class="card" style="overflow:hidden"><div class="card-h"><h2>กล้องหน้าบ้าน</h2><div class="act tool"><button class="btn sm" type="button" disabled>${ic("spline")}เส้นรั้ว</button><button class="btn sm" type="button" disabled>${ic("square-dashed")}พื้นที่</button></div></div>${cam({ big: false, still: true })}</section>`,
-      schedule: `<section class="card"><div class="card-b">กลางคืน 22:00–05:00 ทุกวัน · ไม่อยู่บ้าน 08:00–17:00 จ.–ศ.</div></section>`,
-      users: `<section class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ชื่อ</th><th>บทบาท</th></tr></thead><tbody><tr><td>เจ้าของบ้าน</td><td>เจ้าของ</td></tr><tr><td>สมาชิกในบ้าน</td><td>สมาชิก</td></tr><tr><td>อาจารย์ที่ปรึกษา</td><td>ผู้ชม (เห็นเฉพาะฉากทดสอบ)</td></tr></tbody></table></div></section>`,
-    }[t];
-  }
-  return settingsTabs(t) + body;
-}
-
 function pageLogin(errMsg = "") {
   return `<div class="login">
     <div class="login-brand">
@@ -470,8 +441,8 @@ function pageLogin(errMsg = "") {
 }
 
 /* ---------- เปลือกแอป ---------- */
-const NAV = [["#/", "แดชบอร์ด", "layout-dashboard"], ["#/incidents", "เหตุการณ์", "siren"], ["#/summary", "สรุปผล", "chart"], ["#/reports", "รายงาน", "file-text"], ["#/health", "สุขภาพระบบ", "heart-pulse"], ["#/settings/notify", "ตั้งค่า", "settings"]];
-const TITLES = { "": "แดชบอร์ด", incidents: "เหตุการณ์", summary: "สรุปผล", reports: "รายงาน", health: "สุขภาพระบบ", settings: "ตั้งค่า" };
+const NAV = [["#/", "แดชบอร์ด", "layout-dashboard"], ["#/cameras", "กล้อง", "video"], ["#/incidents", "เหตุการณ์", "siren"], ["#/summary", "สรุปผล", "chart"], ["#/reports", "รายงาน", "file-text"], ["#/health", "สุขภาพระบบ", "heart-pulse"], ["#/settings/zones", "ตั้งค่า", "settings"]];
+const TITLES = { "": "แดชบอร์ด", cameras: "กล้อง", incidents: "เหตุการณ์", summary: "สรุปผล", reports: "รายงาน", health: "สุขภาพระบบ", settings: "ตั้งค่า" };
 const route = () => location.hash.replace(/^#\/?/, "").split("/");
 
 function isUnknown() { return !WS_OK || Date.now() - LAST_MSG > 12000; }
@@ -489,7 +460,7 @@ function statusBand() {
   const s = STATUS[S.status], m = MODES[S.mode];
   return `<header class="status ${s.cls}" id="band" role="status"><span class="s-icon">${ic(s.icon, "lg")}</span>
     <div class="s-text"><div class="s-title">${s.title}${S.status !== "off" ? ` · โหมด${m.th}` : ""}</div><div class="s-detail">${esc(S.reason)}</div></div>
-    <div class="s-right"><span class="row" style="gap:6px">${ic("clock", "sm")}อัปเดต <time data-clock>${fT(S.server_time)}</time></span></div></header>`;
+    <div class="s-right"><span class="row" style="gap:6px">${ic("clock", "sm")}อัปเดต <time data-clock>${fT(S.server_time)}</time></span>${S.next_change ? `<span>ตามตาราง ${fHM(S.next_change.at)} เปลี่ยนเป็น${MODES[S.next_change.mode].th}</span>` : ""}</div></header>`;
 }
 
 function render() {
@@ -504,7 +475,8 @@ function render() {
   else if (p === "summary") body = pageSummary();
   else if (p === "reports") body = pageReports();
   else if (p === "health") body = pageHealth();
-  else if (p === "settings") body = pageSettings(arg);
+  else if (p === "cameras") body = pageCameras();
+  else if (p === "settings") body = pageSettingsV2(arg);
   const isCur = (href) => (href === "#/" ? !p : !!p && href.startsWith("#/" + p));
   root.innerHTML = `
   <div class="app">
@@ -526,7 +498,7 @@ function render() {
       <main class="content" id="content">${body}</main>
     </div>
   </div>
-  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[4], NAV[5]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}</nav>
+  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[5], NAV[6]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}</nav>
   ${S.siren && ME.role !== "viewer" ? `<button class="siren-fab" type="button" data-silence>${ic("siren", "lg")}ปิดไซเรน <small>ดับเองใน <span class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</span></small></button>` : ""}
   ${demoPanel()}`;
   bind(root);
@@ -566,6 +538,7 @@ function bind(root) {
   const st = root.querySelector("#sw-test"); if (st) st.onchange = (e) => api("/settings/notify", { method: "PUT", body: { test_use_line: e.target.checked } }).then((r) => { NOTIFY = r; }).catch(showErr);
   const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
   bindDemo();
+  bindConfig(root);
 }
 async function act(path, body) {
   try { DETAIL = await api(path, { method: "POST", body: body || {} }); DETAIL = await api(`/incidents/${DETAIL.id}`); render(); } catch (e) { showErr(e); }
@@ -644,7 +617,10 @@ async function load() {
     else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
     else if (p === "reports") { [QUALITY, HEALTH] = await Promise.all([api("/stats/quality?days=7"), api("/health")]); }
     else if (p === "health") HEALTH = await api("/health");
-    else if (p === "settings" && (arg || "notify") === "notify") NOTIFY = await api("/settings/notify");
+    else if (p === "settings" && arg === "notify") NOTIFY = await api("/settings/notify");
+    else if (p === "settings" && arg === "schedule") { SCHED = await api("/schedules"); }
+    else if (p === "settings" && arg === "users" && ME.role === "owner") USERS = (await api("/users")).items;
+    else if (p === "cameras" || p === "settings") await loadConfig();
   } catch (e) { if (e.status === 404) DETAIL = null; else if (e.status !== 401) showErr(e); }
   if (seq === loadSeq) render();
 }
@@ -668,7 +644,8 @@ function connect() {
         note: [data.fallback ? `LINE ส่งไม่สำเร็จ (${data.first_error}) ระบบส่งทาง Telegram แทน` : "", data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : ""].filter(Boolean).join(" · "),
         buttons: [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] });
       reloadSoon();
-    } else if (type === "demo") { RUNNING = data.running; const d = document.querySelector(".demo"); if (d) d.outerHTML = demoPanel(); bindDemo(); }
+    } else if (type === "config") { loadConfig().then(() => { if (!document.getElementById("modal").innerHTML) render(); }); }
+    else if (type === "demo") { RUNNING = data.running; const d = document.querySelector(".demo"); if (d) d.outerHTML = demoPanel(); bindDemo(); }
   };
   WS.onclose = (e) => {
     WS_OK = false;
@@ -710,6 +687,7 @@ const play = (n) => api(`/demo/play/${n}`, { method: "POST" }).then(() => { if (
 const resetDemo = () => api("/demo/reset", { method: "POST" }).then(() => { document.getElementById("toasts").innerHTML = ""; load(); }).catch(showErr);
 addEventListener("keydown", (e) => {
   if (!ME || !S?.demo || e.target.closest?.("input,select,textarea") || document.getElementById("modal").innerHTML) return;
+  if (location.hash.startsWith("#/settings")) return; // ตัวแก้พื้นที่ใช้คีย์บอร์ด
   if (/^[1-5]$/.test(e.key)) play(+e.key);
   else if (e.key === "0" && ME.role === "owner") resetDemo();
   else if ("pPป".includes(e.key)) document.body.classList.toggle("shot");
@@ -729,6 +707,7 @@ async function boot() {
   try { ME = await api("/me"); } catch { ME = null; }
   if (!ME) { if (!location.hash.startsWith("#/login")) location.hash = "#/login"; return render(); }
   S = await api("/status"); SKEW = Date.parse(S.server_time) - Date.now(); LAST_STATUS_AT = Date.parse(S.server_time); LAST_MSG = Date.now();
+  await loadConfig();
   if (S.demo && ME.role !== "viewer") SCENES = (await api("/demo/scenes")).scenes;
   if (!WS || WS.readyState > 1) connect();
   await load();
