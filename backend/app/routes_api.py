@@ -239,6 +239,7 @@ def health(user: User = Depends(current_user), db: Session = Depends(get_db)):
 def get_notify(user: User = Depends(current_user), db: Session = Depends(get_db)):
     return {"line_enabled": get_setting(db, "line_enabled"), "test_use_line": get_setting(db, "test_use_line"),
             "line_quota": {"used": line_quota_used(db), "limit": settings.line_monthly_quota},
+            "line_max_per_hour": settings.line_max_per_hour,
             "line_configured": bool(settings.line_token and settings.line_to),
             "telegram_configured": bool(settings.telegram_token and settings.telegram_chat)}
 
