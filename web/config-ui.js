@@ -77,7 +77,12 @@ const SIM_PATH = {
   side: (t) => { const u = (t / 11000) % 1; return { x: 0.46, y: 0.05 + u * 0.75, w: 0.06, h: 0.24, label: "บุคคล 0.79" }; },
   garage: (t) => { const u = (t / 9000) % 1; return { x: 1.05 - u * 1.3, y: 0.55, w: 0.22, h: 0.2, label: "รถยนต์ 0.91" }; },
 };
+/* เป็นภาพกล้อง ไม่ใช่ลูกเล่นตกแต่ง จึงแสดงเสมอ · ถ้าผู้ใช้ตั้งให้ลดภาพเคลื่อนไหว ขยับเป็นจังหวะทุก 1 วินาทีแทนการเลื่อนลื่น */
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lastSim = -1e9;
 function simTick(t) {
+  if (REDUCED && t - lastSim < 1000) return requestAnimationFrame(simTick);
+  lastSim = t;
   document.querySelectorAll("canvas[data-sim]").forEach((cv) => {
     const r = cv.getBoundingClientRect(); if (!r.width) return;
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
@@ -93,7 +98,7 @@ function simTick(t) {
   });
   requestAnimationFrame(simTick);
 }
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(simTick);
+requestAnimationFrame(simTick);
 
 /* ---------- หน้ากล้อง ---------- */
 const LAYOUTS = [1, 2, 4, 9];

@@ -136,8 +136,9 @@ def seed_history(db: Session):
     today = bkk_day_start()
     for days_ago, hour, lv, beh, src, verdict in HISTORY:
         t = today - timedelta(days=days_ago) + timedelta(hours=hour, minutes=rnd.randint(0, 59), seconds=rnd.randint(0, 59))
-        if t > now():
-            t = now() - timedelta(hours=1 + days_ago)
+        if t > now():  # เวลายังมาไม่ถึง (เช่นเพิ่งเลยเที่ยงคืน) → ย่อลงในช่วงที่ผ่านมาแล้วของวันนี้ ให้ "วันนี้" มีข้อมูลเสมอ
+            elapsed = max(60.0, (now() - today).total_seconds() - 60)
+            t = today + timedelta(seconds=elapsed * (hour + 1) / 25)
         cam = src.startswith("cam:")
         box = [.40, .30, .53, .86] if cam and lv != "FAIL_SAFE" else None
         inc = Incident(source=src, camera_id=1 if cam else None, mode="night" if hour >= 20 or hour < 6 else "away",
