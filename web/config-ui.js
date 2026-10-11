@@ -394,11 +394,10 @@ function tabNotify() {
     <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
       <div class="card-b">
         <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
-        <div class="sw-row"><div class="txt"><b>ฉากทดสอบส่งเข้า LINE</b><span>เปิดชั่วคราวตอนเดโมให้กรรมการดู แล้วปิดหลังเดโม</span></div><label class="switch"><input type="checkbox" id="sw-test" ${n.test_use_line ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ฉากทดสอบส่งเข้า LINE"><span></span></label></div>
-        <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE เฉพาะระดับผู้บุกรุกและระบบขัดข้อง ไม่เกิน 5 ข้อความต่อชั่วโมง</p></div>
+        <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE ทุกระดับ (รวมฉากทดสอบ) จนโควตาเดือนนี้เต็ม แล้วสลับไป Telegram อัตโนมัติ · กันส่งรัวไม่เกิน 5 ข้อความต่อชั่วโมง</p>${n.line_quota.used >= n.line_quota.limit ? `<p class="small" style="color:var(--amber);margin-top:4px">${ic("info", "sm")} โควตาเต็มแล้ว ตอนนี้ส่งทาง Telegram</p>` : ""}</div>
       </div></section>
     <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
-      <div class="card-b stack"><p class="small muted">ใช้เมื่อ LINE ส่งไม่สำเร็จ (โควตาหมด, LINE ไม่ตอบ) ระดับน่าสงสัย และฉากทดสอบ</p>
+      <div class="card-b stack"><p class="small muted">ใช้เมื่อโควตา LINE เดือนนี้เต็ม, ส่งเกิน 5 ข้อความต่อชั่วโมง, LINE ไม่ตอบ หรือปิดสวิตช์ส่งเข้า LINE</p>
         <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
   </div>`;
 }

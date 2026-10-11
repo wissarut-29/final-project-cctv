@@ -535,7 +535,6 @@ function bind(root) {
     const go = (pin) => api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin } }).then((r) => { NOTIFY = r; render(); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "แจ้งเตือนจะส่งทาง Telegram แทน" }); });
     on ? go(null).catch(showErr) : pinModal("ปิดส่ง LINE", "การปิดช่องทางแจ้งเตือนถือเป็นการลดการป้องกัน ต้องใส่ PIN", go);
   };
-  const st = root.querySelector("#sw-test"); if (st) st.onchange = (e) => api("/settings/notify", { method: "PUT", body: { test_use_line: e.target.checked } }).then((r) => { NOTIFY = r; }).catch(showErr);
   const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
   bindDemo();
   bindConfig(root);
