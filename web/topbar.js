@@ -19,14 +19,9 @@ function pill(cls, text, href, label) {
 }
 function tbPills() {
   if (!S) return "";
-  const sysOk = S.camera_online && S.esp32_online;
-  const sys = sysOk ? pill("ok", "ระบบทำงานปกติ", "#/health") : pill("warn", S.esp32_online ? "กล้องขาดการเชื่อมต่อ" : S.camera_online ? "ตู้ควบคุมขาดการติดต่อ" : "ระบบขัดข้อง", "#/health");
   const conn = isUnknown() ? (WS_OK ? pill("bad", "ข้อมูลไม่อัปเดต") : pill("warn", "กำลังเชื่อมต่อใหม่")) : pill("ok", "เชื่อมต่อแล้ว");
-  const q = S.line_quota, full = q.used >= q.limit;
-  const quota = `<a class="tb-quota hide-l" href="#/settings/notify" aria-label="โควตา LINE ${q.used} จาก ${q.limit} รีเซ็ตอีก ${daysToQuotaReset()} วัน">
-    <span class="small muted">โควตา LINE</span><b class="num ${full ? "warn-txt" : ""}">${q.used}/${q.limit}</b>
-    <span class="small muted">รีเซ็ตอีก</span><b class="num" style="color:var(--amber)">${daysToQuotaReset()} วัน</b></a>`;
-  return `${sys}${conn}${quota}`;
+  // Monitoring health already has a persistent status band. Quota lives with notification settings.
+  return conn;
 }
 function tbClock() {
   const iso = new Date(nowMs()).toISOString();

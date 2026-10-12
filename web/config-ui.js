@@ -68,7 +68,7 @@ function feed(c, o = {}) {
     ${c.key === "front" ? '<div class="photo" data-photo></div>' : ""}${scene(c.key)}${media}
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === true ? zoneShapes(c.zones) : o.zones === false ? "" : privacyShapes(c.zones)}${det ? detBox(det) : ""}</svg>
     ${!online && c.enabled ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
-    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · ${esc(c.name)}</span>
+    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : c.source_type === "sample" ? "เล่นวิดีโอตัวอย่าง" : c.source_type === "go2rtc" ? "รอเชื่อมต่อ" : "สาธิต"} · ${esc(c.name)}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
     <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
   </div>`;
