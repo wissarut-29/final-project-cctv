@@ -23,7 +23,8 @@ from .routes_internal import router as internal_router
 from .runtime import rt
 from .services import build_status, siren_off
 from .timeutil import now
-from .ws import hub
+from .security import token_id
+from .ws import hub, viewer_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -51,6 +52,8 @@ async def ticker():
                 changed = True
                 await hub.broadcast("incident", {"auto_closed": True})
             db.commit()
+            if n % 5 == 0:
+                await hub.revalidate(db)
             if changed or n % 5 == 0:
                 await push_status(db)
 
@@ -127,8 +130,9 @@ async def ws_endpoint(ws: WebSocket):
             await ws.close(code=4401)
             return
         await ws.accept()
-        await hub.add(ws)
-        await ws.send_json({"type": "status", "seq": hub.seq, "data": build_status(db)})
+        await hub.add(ws, user.role, token_id(ws.cookies.get(COOKIE)))
+        st = build_status(db)
+        await ws.send_json({"type": "status", "seq": hub.seq, "data": viewer_status(st) if user.role == "viewer" else st})
     try:
         while True:
             await ws.receive_text()  # ping จากหน้าเว็บ

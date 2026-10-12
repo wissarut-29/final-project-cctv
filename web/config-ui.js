@@ -310,7 +310,7 @@ function bindCamSettings(root) {
     if (c.enabled && !en) pinModal("ปิดกล้อง", `ปิด "${c.name}" ถือเป็นการลดการป้องกัน ต้องใส่ PIN`, go); else go(null).catch(showErr);
   }));
   root.querySelectorAll("[data-cdel]").forEach((b) => (b.onclick = () => { const c = camById(b.dataset.cdel);
-    pinModal("ลบกล้อง", `ลบ "${c.name}" และพื้นที่ทั้งหมดของกล้องนี้ ย้อนกลับไม่ได้`, async (pin) => { await api(`/cameras/${c.id}`, { method: "DELETE", headers: { "X-Pin": pin } }); await loadConfig(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: c.name }); }); }));
+    pinModal("ลบกล้อง", `ลบ "${c.name}" และพื้นที่ทั้งหมดของกล้องนี้ ย้อนกลับไม่ได้`, async (pin) => { await api(`/cameras/${c.id}`, { method: "DELETE", body: { pin } }); await loadConfig(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: c.name }); }); }));
   const add = root.querySelector("[data-cadd]"); if (add) add.onclick = async () => {
     const body = readCam(root, "new"); if (!body.name) return toast({ app: "sys", title: "ใส่ชื่อกล้องก่อน", body: "" });
     try { await api("/cameras", { method: "POST", body: { ...body, enabled: true } }); await loadConfig(); render(); toast({ app: "sys", title: "เพิ่มกล้องแล้ว", body: body.name }); } catch (e) { showErr(e); }

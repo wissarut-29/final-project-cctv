@@ -253,7 +253,10 @@ def test_camera_add_and_disable_needs_pin(c):
     body = {"name": "Back Yard", "source_type": "demo", "enabled": False}
     assert c.put(f"/api/v1/cameras/{r['id']}", json=body).status_code == 403
     assert c.put(f"/api/v1/cameras/{r['id']}", json={**body, "pin": "246810"}).json()["enabled"] is False
-    assert c.delete(f"/api/v1/cameras/{r['id']}", headers={"X-Pin": "246810"}).status_code == 200
+    url = f"/api/v1/cameras/{r['id']}"
+    assert c.request("DELETE", url, params={"pin": "246810"}).status_code == 422  # PIN ใน query ไม่รับแล้ว
+    assert c.request("DELETE", url, headers={"X-Pin": "246810"}).status_code == 422
+    assert c.request("DELETE", url, json={"pin": "246810"}).status_code == 200
 
 
 def test_detection_settings(c):
@@ -302,3 +305,61 @@ def test_change_password(c):
     c.post("/api/v1/auth/logout")
     assert c.post("/api/v1/auth/login", json={"username": "owner", "password": "new-pass-12345"}).status_code == 200
     c.post("/api/v1/auth/password", json={"current": "new-pass-12345", "new": "pw-test-1234"})  # คืนค่าให้เทสต์อื่น
+
+
+class _FakeWS:
+    def __init__(self):
+        self.sent, self.closed = [], None
+
+    async def send_text(self, m):
+        import json
+        self.sent.append(json.loads(m))
+
+    async def close(self, code=1000):
+        self.closed = code
+
+
+def test_ws_viewer_sees_only_test_incidents():
+    import asyncio
+    from app.ws import Hub
+    h, owner, viewer = Hub(), _FakeWS(), _FakeWS()
+
+    async def run():
+        await h.add(owner, "owner", "s1")
+        await h.add(viewer, "viewer", "s2")
+        await h.broadcast("incident", {"id": 1}, is_test=False)
+        await h.broadcast("notify", {"incident_id": 1, "text": "x"}, is_test=False)
+        await h.broadcast("incident", {"id": 2}, is_test=True)
+        await h.broadcast("incident", {"auto_closed": True})
+        await h.broadcast("status", {"siren": {"incident_id": 1, "ends_at": "t"}, "entry": None,
+                                     "last_detection": {"incident_id": 1}})
+    asyncio.run(run())
+    assert [m["type"] for m in owner.sent] == ["incident", "notify", "incident", "incident", "status"]
+    assert [m["data"].get("id") for m in viewer.sent[:2]] == [2, None]
+    st = viewer.sent[-1]["data"]
+    assert st["siren"]["incident_id"] is None and st["last_detection"] is None
+    assert owner.sent[-1]["data"]["siren"]["incident_id"] == 1
+
+
+def test_ws_closes_revoked_session(c):
+    import asyncio
+    from app.db import SessionLocal
+    from app.models import AuthSession
+    from app.timeutil import now
+    from app.ws import Hub
+    with SessionLocal() as db:
+        s = db.query(AuthSession).filter(AuthSession.revoked_at.is_(None)).first()
+        h, ws = Hub(), _FakeWS()
+        asyncio.run(h.add(ws, "owner", s.id))
+        asyncio.run(h.revalidate(db))
+        assert ws in h.clients and ws.closed is None
+        s.revoked_at = now()
+        db.commit()
+        asyncio.run(h.revalidate(db))
+        assert ws not in h.clients and ws.closed == 4401
+
+
+def test_viewer_status_hides_incident_links(c):
+    test_viewer_cannot_change_mode(c)  # ล็อกอินเป็น viewer1
+    st = c.get("/api/v1/status").json()
+    assert st["last_detection"] is None

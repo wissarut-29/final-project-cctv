@@ -12,7 +12,7 @@ from .auth import check_pin, client_ip, current_user, err, require_role
 from .db import get_db
 from .models import Camera, ModeSchedule, User, Zone
 from .pipeline_in import push_status
-from .schemas import CameraIn, DetectionIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
+from .schemas import CameraIn, PinIn, DetectionIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
 from .security import hash_secret, weak_pin
 from .services import audit, get_setting, set_setting
 from .ws import hub
@@ -105,12 +105,12 @@ async def update_camera(cam_id: int, body: CameraIn, request: Request, user: Use
 
 
 @router.delete("/cameras/{cam_id}")
-async def delete_camera(cam_id: int, request: Request, pin: str | None = None, user: User = Depends(OWNER),
+async def delete_camera(cam_id: int, body: PinIn, request: Request, user: User = Depends(OWNER),
                         db: Session = Depends(get_db)):
     c = db.get(Camera, cam_id)
     if c is None:
         raise err(404, "NOT_FOUND", "ไม่พบกล้องนี้")
-    check_pin(db, user, request.headers.get("X-Pin") or pin, request, "camera.delete")
+    check_pin(db, user, body.pin, request, "camera.delete")
     for z in db.scalars(select(Zone).where(Zone.camera_id == cam_id)):
         db.delete(z)
     db.delete(c)
