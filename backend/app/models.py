@@ -130,7 +130,7 @@ class Camera(Base):
     name: Mapped[str] = mapped_column(String(64))
     location: Mapped[str | None] = mapped_column(String(128))
     source_type: Mapped[str] = mapped_column(String(16), default="demo")  # demo / sample / url / go2rtc
-    source_ref: Mapped[str | None] = mapped_column(String(128))  # ชื่อไฟล์ใน web/samples หรือชื่อสตรีม go2rtc
+    source_ref: Mapped[str | None] = mapped_column(String(512))  # URL, ชื่อไฟล์ใน web/samples หรือชื่อสตรีม go2rtc (URL ยาวได้ถึง 512 ตาม CameraIn)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     sort: Mapped[int] = mapped_column(Integer, default=0)
