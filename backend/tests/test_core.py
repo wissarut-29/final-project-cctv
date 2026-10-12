@@ -369,8 +369,12 @@ def test_camera_url_sources_validation(c):
     base = {"name": "URL Cam", "enabled": True}
     ok = c.post("/api/v1/cameras", json={**base, "source_type": "image_url", "source_ref": "http://192.168.1.20/snap.jpg"})
     assert ok.status_code == 200 and ok.json()["opts"]["stale_sec"] == 30
+    assert ok.json()["source_type"] == "url"  # ชนิดเดิม image_url ถูกรวมเป็น url
     for bad in ["rtsp://192.168.1.20/stream1", "http://admin:pw@192.168.1.20/snap.jpg", "javascript:alert(1)", ""]:
-        assert c.post("/api/v1/cameras", json={**base, "source_type": "video_url", "source_ref": bad}).status_code == 422
+        assert c.post("/api/v1/cameras", json={**base, "source_type": "url", "source_ref": bad}).status_code == 422
+    hls = c.post("/api/v1/cameras", json={**base, "source_type": "url", "source_ref": "https://example.com/live/index.m3u8"})
+    assert hls.status_code == 200
+    c.request("DELETE", f"/api/v1/cameras/{hls.json()['id']}", json={"pin": "246810"})
     assert c.post("/api/v1/cameras", json={**base, "source_type": "go2rtc", "source_ref": "http://x/y"}).status_code == 422
     c.request("DELETE", f"/api/v1/cameras/{ok.json()['id']}", json={"pin": "246810"})
 

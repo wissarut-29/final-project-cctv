@@ -133,8 +133,8 @@ class ZonesSaveIn(BaseModel):
     pin: str | None = None
 
 
-SourceType = Literal["demo", "sample", "image_url", "video_url", "go2rtc"]
-URL_SOURCES = {"image_url", "video_url"}
+SourceType = Literal["demo", "sample", "url", "go2rtc"]
+LEGACY_SOURCE = {"image_url": "url", "video_url": "url"}  # ชนิดเดิมแยกภาพ/วิดีโอ รวมเป็น url แล้ว ระบบดูชนิดเอง
 
 
 class CameraOpts(BaseModel):
@@ -142,7 +142,7 @@ class CameraOpts(BaseModel):
     infer_fps: int = Field(default=5, ge=1, le=30)            # เฟรมต่อวินาทีที่ส่งเข้าโมเดล
     infer_size: Literal[640, 960, 1280] = 640                 # ด้านยาวของภาพเข้าโมเดล
     stale_sec: int = Field(default=30, ge=10, le=300)         # ไม่มีเฟรมใหม่เกินนี้ = ทางภาพใช้ไม่ได้ (สเปก: 30 วินาที)
-    refresh_sec: int = Field(default=2, ge=1, le=60)          # ภาพนิ่งจาก URL ดึงใหม่ทุกกี่วินาที
+    refresh_sec: int = Field(default=2, ge=1, le=60)          # URL ที่เป็นภาพนิ่ง ดึงใหม่ทุกกี่วินาที
 
 
 class CameraIn(BaseModel):
@@ -154,11 +154,16 @@ class CameraIn(BaseModel):
     opts: CameraOpts | None = None
     pin: str | None = None
 
+    @field_validator("source_type", mode="before")
+    @classmethod
+    def _legacy_type(cls, v):
+        return LEGACY_SOURCE.get(v, v)
+
     @model_validator(mode="after")
     def _check_ref(self):
         ref = (self.source_ref or "").strip() or None
         self.source_ref = ref
-        if self.source_type in URL_SOURCES:
+        if self.source_type == "url":
             if not ref:
                 raise ValueError("ใส่ URL ของภาพหรือวิดีโอ")
             u = urlsplit(ref)

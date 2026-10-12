@@ -14,7 +14,7 @@ from . import watchdog as wd
 from .models import AuditLog, Camera, ModeSchedule, User, WatchdogLog, Zone
 from .pipeline_in import push_status
 from .config import settings
-from .schemas import CameraIn, CameraOpts, CamerasSaveIn, PinIn, DetectionIn, RestartIn, WatchdogIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
+from .schemas import LEGACY_SOURCE, CameraIn, CameraOpts, CamerasSaveIn, PinIn, DetectionIn, RestartIn, WatchdogIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
 from .security import hash_secret, weak_pin
 from .services import audit, get_setting, set_setting
 from .timeutil import iso
@@ -42,7 +42,7 @@ def cam_opts(db: Session, key: str) -> dict:
 
 
 def camera_dict(c: Camera, zones: list[Zone] | None = None, opts: dict | None = None) -> dict:
-    d = {"id": c.id, "key": c.key, "name": c.name, "location": c.location, "source_type": c.source_type,
+    d = {"id": c.id, "key": c.key, "name": c.name, "location": c.location, "source_type": LEGACY_SOURCE.get(c.source_type, c.source_type),
          "source_ref": c.source_ref, "enabled": c.enabled, "is_demo": c.is_demo, "sort": c.sort,
          "opts": opts or CameraOpts().model_dump()}
     if zones is not None:

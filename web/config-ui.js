@@ -13,8 +13,10 @@ const ZK = {
   privacy_mask: { th: "บังความเป็นส่วนตัว", icon: "eye", min: 3 },
 };
 const DAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
-const SRC_TYPE = { image_url: "ภาพจาก URL (ภาพนิ่ง/MJPEG)", video_url: "วิดีโอจาก URL (.mp4/.webm)", sample: "ไฟล์ในเครื่อง (web/samples)", go2rtc: "สตรีมจาก go2rtc", demo: "ภาพจำลอง (ไม่มีกล้องจริง)" };
-const IMG_RE = /\.(jpe?g|png|webp|gif)(\?|$)/i;
+const SRC_TYPE = { url: "URL (ภาพหรือวิดีโอ)", sample: "ไฟล์ในเครื่อง (web/samples)", go2rtc: "สตรีมจาก go2rtc", demo: "ภาพจำลอง (ไม่มีกล้องจริง)" };
+const IMG_RE = /\.(jpe?g|png|webp|gif)(\?|#|$)/i, VID_RE = /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i, HLS_RE = /\.m3u8(\?|#|$)/i;
+/* ชนิดของ URL ดูจากนามสกุล (เบราว์เซอร์อ่าน Content-Type ข้ามเว็บไม่ได้) · ไม่รู้ชนิด = ลองเป็นภาพก่อน ไม่ขึ้นค่อยลองเป็นวิดีโอ */
+const urlKind = (u) => (HLS_RE.test(u) ? "hls" : VID_RE.test(u) ? "video" : IMG_RE.test(u) ? "image" : "unknown");
 const camByKey = (k) => CONFIG?.cameras.find((c) => c.key === k);
 const camById = (id) => CONFIG?.cameras.find((c) => c.id === +id);
 const loadConfig = async () => { CONFIG = await api("/config"); };
@@ -63,12 +65,13 @@ function feed(c, o = {}) {
   const det = o.det !== false && S?.last_detection?.source === `cam:${c.key}` ? S.last_detection : null;
   let media = "", srcBadge = "";
   const ref = (c.source_ref || "").trim();
-  const vid = (src) => `<video class="feed-media" src="${esc(src)}" autoplay muted loop playsinline data-media></video>`;
-  const img = (src, every) => `<img class="feed-media" src="${esc(src)}" alt="" data-media ${every ? `data-refresh="${every}"` : ""}>`;
-  if (c.source_type === "sample" && ref) { const u = `samples/${encodeURIComponent(ref)}`; media = IMG_RE.test(ref) ? img(u) : vid(u); srcBadge = "ไฟล์ในเครื่อง"; }
-  else if (c.source_type === "image_url" && ref) { media = img(ref, c.opts?.refresh_sec || 2); srcBadge = "ภาพจาก URL"; }
-  else if (c.source_type === "video_url" && ref) { media = vid(ref); srcBadge = "วิดีโอจาก URL"; }
-  else if (URL_KIND(c.source_type) || c.source_type === "sample") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
+  if (c.source_type === "sample" && ref) { const u = `samples/${encodeURIComponent(ref)}`; media = IMG_RE.test(ref) ? mediaImg(u) : mediaVid(u); srcBadge = "ไฟล์ในเครื่อง"; }
+  else if (c.source_type === "url" && ref) {
+    const k = urlKind(ref);
+    media = k === "hls" ? mediaVid(ref, true) : k === "video" ? mediaVid(ref) : mediaImg(ref, c.opts?.refresh_sec || 2, k === "unknown");
+    srcBadge = k === "hls" ? "สตรีม HLS" : k === "video" ? "วิดีโอจาก URL" : "ภาพจาก URL";
+  }
+  else if (c.source_type === "url" || c.source_type === "sample") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
   else if (c.source_type === "go2rtc") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ต่อ go2rtc</b><br><span class="small" style="opacity:.85">สตรีม "${esc(c.source_ref || c.key)}" จะแสดงเมื่อติดตั้งกล้องจริง</span></div></div>`; srcBadge = "go2rtc"; }
   else { media = `<canvas class="feed-media" data-sim="${c.key}"></canvas>`; srcBadge = "ภาพจำลอง"; }
   return `<div class="cam" data-feed="${c.key}">
@@ -76,19 +79,45 @@ function feed(c, o = {}) {
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === true ? zoneShapes(c.zones) : o.zones === false ? "" : privacyShapes(c.zones)}${det ? detBox(det) : ""}</svg>
     <div class="offline media-err">${ic("wifi-off", "lg")}<div><b>เปิดแหล่งภาพไม่ได้</b><br><span class="small" style="opacity:.85">ตรวจ URL หรือเครือข่าย แล้วกดทดสอบภาพ</span></div></div>
     ${!online && c.enabled && c.id != null ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
-    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : { sample: "ไฟล์ในเครื่อง", image_url: "ภาพจาก URL", video_url: "วิดีโอจาก URL", go2rtc: "รอเชื่อมต่อ" }[c.source_type] || "สาธิต"} · ${esc(c.name || "กล้องใหม่")}</span>
+    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : { sample: "ไฟล์ในเครื่อง", url: "จาก URL", go2rtc: "รอเชื่อมต่อ" }[c.source_type] || "สาธิต"} · ${esc(c.name || "กล้องใหม่")}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
     <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
   </div>`;
 }
 
-const URL_KIND = (t) => t === "image_url" || t === "video_url";
-/* แหล่งภาพโหลดไม่ได้ → แสดงข้อความในกรอบภาพแทนภาพแตก · ภาพจาก URL ดึงใหม่ตามรอบ */
-addEventListener("error", (e) => { const m = e.target; if (m?.matches?.("[data-media]")) m.closest(".cam")?.setAttribute("data-err", ""); }, true);
+const mediaVid = (src, hls) => `<video class="feed-media" ${hls ? `data-hls="${esc(src)}"` : `src="${esc(src)}"`} autoplay muted loop playsinline data-media></video>`;
+const mediaImg = (src, every, tryVideo) => `<img class="feed-media" src="${esc(src)}" alt="" data-media ${every ? `data-refresh="${every}"` : ""} ${tryVideo ? "data-try-video" : ""}>`;
+
+/* HLS (.m3u8): Safari เล่นเอง · Chrome/Edge ใช้ hls.js (เก็บในเว็บ โหลดเมื่อมีสตรีม HLS เท่านั้น) */
+let hlsLib = null;
+const HLS_ON = new Map(); // video -> hls instance
+const loadHlsLib = () => hlsLib || (hlsLib = new Promise((res, rej) => {
+  const sc = document.createElement("script"); sc.src = "vendor/hls.light.min.js?v=1.7.3";
+  sc.onload = () => res(window.Hls); sc.onerror = () => { hlsLib = null; rej(new Error("โหลด hls.js ไม่ได้")); }; document.head.append(sc);
+}));
+async function attachHls(v, src = v.dataset.hls) {
+  v.dataset.hlsOn = "1";
+  if (v.canPlayType("application/vnd.apple.mpegurl")) { v.src = src; return; }
+  const Hls = await loadHlsLib().catch(() => null);
+  if (!Hls?.isSupported()) { v.closest(".cam")?.setAttribute("data-err", ""); return; }
+  // ปิด worker: CSP ไม่อนุญาต worker จาก blob และสตรีมกล้องบ้านเดียวไม่หนักพอให้ต้องใช้
+  const h = new Hls({ enableWorker: false, lowLatencyMode: true, backBufferLength: 10, manifestLoadingMaxRetry: 2 });
+  h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) v.closest(".cam")?.setAttribute("data-err", ""); });
+  h.loadSource(src); h.attachMedia(v); HLS_ON.set(v, h);
+}
+
+/* แหล่งภาพโหลดไม่ได้ → ถ้าไม่รู้ชนิด ลองเปิดเป็นวิดีโอก่อน · ยังไม่ได้ค่อยแสดงข้อความในกรอบภาพแทนภาพแตก */
+addEventListener("error", (e) => {
+  const m = e.target; if (!m?.matches?.("[data-media]")) return;
+  if (m.matches("img[data-try-video]")) { const src = m.dataset.base || m.getAttribute("src"); m.outerHTML = mediaVid(src); return; }
+  m.closest(".cam")?.setAttribute("data-err", "");
+}, true);
 addEventListener("load", (e) => { const m = e.target; if (m?.matches?.("img[data-media]")) m.closest(".cam")?.removeAttribute("data-err"); }, true);
 addEventListener("loadeddata", (e) => { const m = e.target; if (m?.matches?.("video[data-media]")) m.closest(".cam")?.removeAttribute("data-err"); }, true);
 setInterval(() => {
   const t = Date.now();
+  document.querySelectorAll("video[data-hls]:not([data-hls-on])").forEach((v) => attachHls(v));
+  HLS_ON.forEach((h, v) => { if (!v.isConnected) { h.destroy(); HLS_ON.delete(v); } }); // หน้าวาดใหม่ → ปิดสตรีมเก่า ไม่ให้โหลดค้าง
   document.querySelectorAll("img[data-refresh]").forEach((m) => {
     const failing = m.closest(".cam")?.hasAttribute("data-err"); // โหลดไม่ได้ → ลองใหม่ห่างขึ้น ไม่ยิงถี่
     const every = Math.max(+m.dataset.refresh * 1000, failing ? 15000 : 0), last = +(m.dataset.at || 0);
@@ -359,8 +388,7 @@ const cdFind = (k) => CDRAFT.find((d) => String(d.id ?? d.key) === String(k));
 const SRC_HELP = {
   demo: "ภาพจำลองในเบราว์เซอร์ ไม่ต้องตั้งค่าเพิ่ม",
   sample: "เลือกไฟล์วิดีโอหรือภาพที่วางไว้ในโฟลเดอร์ web/samples",
-  image_url: "ลิงก์ภาพนิ่งหรือ MJPEG จากกล้องหรือเครื่องในบ้าน ระบบดึงภาพใหม่ตามรอบที่ตั้ง",
-  video_url: "ลิงก์ไฟล์วิดีโอ .mp4 หรือ .webm ที่เบราว์เซอร์เล่นได้",
+  url: "ลิงก์ภาพนิ่ง, MJPEG, วิดีโอ .mp4/.webm หรือสตรีม HLS .m3u8 · ระบบดูชนิดเอง",
   go2rtc: "ชื่อสตรีมที่ตั้งไว้ใน go2rtc (RTSP ของกล้องตั้งที่ go2rtc ไม่ใช่ที่นี่)",
 };
 function srcField(d, id, dis) {
@@ -374,12 +402,13 @@ function srcField(d, id, dis) {
       <option value="" ${d.source_ref ? "" : "selected"}>— เลือกไฟล์ —</option>${!has && d.source_ref ? `<option value="${esc(d.source_ref)}" selected>${esc(d.source_ref)} (ไม่พบไฟล์)</option>` : ""}
       ${items.map((f) => `<option value="${esc(f)}" ${f === d.source_ref ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></div>`;
   }
-  const url = t === "image_url" || t === "video_url";
+  const url = t === "url";
   return `<div class="field cf-wide"><label for="cr-${id}">${url ? "URL" : "ชื่อสตรีม"}</label>
     <input id="cr-${id}" class="input" data-f="source_ref" value="${esc(d.source_ref)}" ${url ? 'type="url" inputmode="url" spellcheck="false" autocomplete="off"' : ""}
-      placeholder="${t === "image_url" ? "http://192.168.1.20/snapshot.jpg" : t === "video_url" ? "https://…/front.mp4" : "front"}" maxlength="${url ? 512 : 128}" ${dis}>
-    ${url ? `<span class="small muted">ห้ามใส่รหัสผ่านใน URL · ถ้าเปิดแดชบอร์ดผ่าน https เบราว์เซอร์จะบล็อกลิงก์ http</span>` : ""}</div>`;
+      placeholder="${url ? "http://192.168.1.20/snapshot.jpg หรือ …/live.m3u8" : "front"}" maxlength="${url ? 512 : 128}" ${dis}>
+    ${url ? `<span class="small muted" data-urlhint="${id}">${urlHint(d.source_ref)}</span>` : ""}</div>`;
 }
+const urlHint = (u) => `${u ? `ตรวจพบ: <b>${{ hls: "สตรีม HLS", video: "วิดีโอ", image: "ภาพ", unknown: "ไม่ทราบชนิด (ลองเป็นภาพก่อน แล้วลองเป็นวิดีโอ)" }[urlKind(u)]}</b> · ` : ""}ห้ามใส่รหัสผ่านใน URL · ถ้าเปิดแดชบอร์ดผ่าน https เบราว์เซอร์จะบล็อกลิงก์ http`;
 function camCard(d) {
   const id = d.id ?? d.key, own = owner(), dis = own ? "" : "disabled", o = d.opts;
   const st = d.id == null ? ["lv-NORMAL", "ยังไม่ได้บันทึก"] : !d.enabled ? ["lv-NORMAL", "ปิดใช้งาน"] : S?.cameras_online?.[d.key] ? ["lv-OK", "ออนไลน์"] : ["lv-INTRUDER", "ขาดการติดต่อ"];
@@ -403,7 +432,7 @@ function camCard(d) {
           <div class="field"><label for="cf-${id}">เฟรมเข้าโมเดล <span class="unit">ต่อวินาที</span></label><input id="cf-${id}" class="input num" type="number" min="1" max="30" data-o="infer_fps" value="${o.infer_fps}" ${dis}></div>
           <div class="field"><label for="cz-${id}">ขนาดภาพเข้าโมเดล</label><select id="cz-${id}" class="input" data-o="infer_size" ${dis}>${[640, 960, 1280].map((s) => `<option value="${s}" ${o.infer_size === s ? "selected" : ""}>${s} px${s === 640 ? " (เร็ว)" : s === 1280 ? " (เห็นไกล)" : ""}</option>`).join("")}</select></div>
           <div class="field"><label for="cs-${id}">ถือว่าภาพขาดเมื่อเงียบ <span class="unit">วินาที</span></label><input id="cs-${id}" class="input num" type="number" min="10" max="300" data-o="stale_sec" value="${o.stale_sec}" ${dis}></div>
-          ${d.source_type === "image_url" ? `<div class="field"><label for="cq-${id}">ดึงภาพใหม่ทุก <span class="unit">วินาที</span></label><input id="cq-${id}" class="input num" type="number" min="1" max="60" data-o="refresh_sec" value="${o.refresh_sec}" ${dis}></div>` : ""}
+          ${d.source_type === "url" ? `<div class="field"><label for="cq-${id}">ภาพนิ่งดึงใหม่ทุก <span class="unit">วินาที</span></label><input id="cq-${id}" class="input num" type="number" min="1" max="60" data-o="refresh_sec" value="${o.refresh_sec}" ${dis}></div>` : ""}
         </fieldset>
         <div class="sw-row cf-wide"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ตอนบันทึกต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-f="enabled" ${d.enabled ? "checked" : ""} ${dis} aria-label="เปิดใช้กล้อง ${esc(d.name)}"><span></span></label></div>
       </div>
@@ -432,14 +461,24 @@ function testSource(d) {
   return new Promise((res) => {
     if (!d.source_ref) return res({ ok: false, msg: "ยังไม่ได้ใส่แหล่งภาพ" });
     if (d.source_type === "go2rtc") return res({ ok: false, msg: "ยังไม่ได้ต่อ go2rtc ทดสอบจากหน้านี้ไม่ได้" });
-    const isImg = d.source_type === "image_url" || IMG_RE.test(d.source_ref);
-    const el = isImg ? new Image() : document.createElement("video");
-    const done = (r) => { clearTimeout(to); el.onload = el.onerror = el.onloadedmetadata = null; el.removeAttribute("src"); res(r); };
-    const to = setTimeout(() => done({ ok: false, msg: "หมดเวลา 8 วินาที ยังไม่ได้ภาพ" }), 8000);
-    const okMsg = (w, h) => ({ ok: true, msg: `ได้ภาพ ${w}×${h} ใน ${Math.round(performance.now() - t0)} มิลลิวินาที` });
-    if (isImg) { el.onload = () => done(okMsg(el.naturalWidth, el.naturalHeight)); el.onerror = () => done({ ok: false, msg: "เปิดภาพไม่ได้ ตรวจ URL หรือเครือข่าย" }); }
-    else { el.muted = true; el.preload = "metadata"; el.onloadedmetadata = () => done(okMsg(el.videoWidth, el.videoHeight)); el.onerror = () => done({ ok: false, msg: "เล่นวิดีโอไม่ได้ ตรวจ URL หรือชนิดไฟล์ (.mp4/.webm)" }); }
-    el.src = url;
+    const k = d.source_type === "sample" ? (IMG_RE.test(d.source_ref) ? "image" : "video") : urlKind(d.source_ref);
+    const ms = () => Math.round(performance.now() - t0);
+    const tryImg = () => new Promise((ok) => { const el = new Image(); el.onload = () => ok({ ok: true, msg: `ได้ภาพนิ่ง ${el.naturalWidth}×${el.naturalHeight} ใน ${ms()} มิลลิวินาที` }); el.onerror = () => ok(null); el.src = url; });
+    const tryVid = (hls) => new Promise((ok) => {
+      const v = document.createElement("video"); v.muted = true; v.preload = "metadata";
+      const fin = (r) => { HLS_ON.get(v)?.destroy(); HLS_ON.delete(v); v.removeAttribute("src"); ok(r); };
+      v.onloadedmetadata = () => fin({ ok: true, msg: `ได้${hls ? "สตรีม HLS" : "วิดีโอ"} ${v.videoWidth}×${v.videoHeight} ใน ${ms()} มิลลิวินาที` });
+      v.onerror = () => fin(null);
+      if (hls) attachHls(v, url).then(() => { const h = HLS_ON.get(v); if (h) h.on(window.Hls.Events.ERROR, (_, e) => { if (e.fatal) fin(null); }); else if (!v.src) fin(null); });
+      else v.src = url;
+    });
+    const timeout = new Promise((ok) => setTimeout(() => ok({ ok: false, msg: "หมดเวลา 8 วินาที ยังไม่ได้ภาพ" }), 8000));
+    const run = async () => {
+      if (k === "hls") return (await tryVid(true)) || { ok: false, msg: "เปิดสตรีม HLS ไม่ได้ ตรวจ URL และเซิร์ฟเวอร์ต้องอนุญาต CORS" };
+      if (k === "video") return (await tryVid(false)) || { ok: false, msg: "เล่นวิดีโอไม่ได้ ตรวจ URL หรือชนิดไฟล์ (.mp4/.webm)" };
+      return (await tryImg()) || (k === "unknown" && (await tryVid(false))) || { ok: false, msg: "เปิดไม่ได้ทั้งแบบภาพและวิดีโอ ตรวจ URL หรือเครือข่าย" };
+    };
+    Promise.race([run(), timeout]).then(res);
   });
 }
 function bindCamBar(root) {
@@ -461,6 +500,7 @@ function bindCamSettings(root) {
       el.oninput = () => { d[f] = val(); if (f === "name") card.querySelector(".card-h h2").textContent = d.name || "กล้องใหม่"; camDirtyTick(); };
       el.onchange = () => { d[f] = val(); delete CTEST[k];
         if (f === "source_type") { d.source_ref = ""; camDirtyTick(); render(); return; }
+        if (f === "source_ref" && d.source_type === "url") { const h = card.querySelector(`[data-urlhint="${k}"]`); if (h) h.innerHTML = urlHint(d.source_ref); }
         if (f === "source_ref" || f === "enabled") camPreview(k);
         const r = card.querySelector(`[data-ctres="${k}"]`); if (r) { r.className = "small muted"; r.textContent = ""; }
         camDirtyTick(); };
@@ -482,7 +522,7 @@ function bindCamSettings(root) {
       CDRAFT = CDRAFT.filter((x) => x.id !== d.id); camDirtyTick(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: d.name }); }); }));
   const add = root.querySelector("[data-cadd]"); if (add) add.onclick = () => {
     const n = CDRAFT.filter((d) => d.id == null).length + 1;
-    CDRAFT.push({ id: null, key: `new${Date.now()}`, name: `กล้องใหม่ ${n}`, location: "", source_type: "image_url", source_ref: "", enabled: true, is_demo: false, zones: [],
+    CDRAFT.push({ id: null, key: `new${Date.now()}`, name: `กล้องใหม่ ${n}`, location: "", source_type: "url", source_ref: "", enabled: true, is_demo: false, zones: [],
       opts: { infer_fps: 5, infer_size: 640, stale_sec: 30, refresh_sec: 2 } });
     camDirtyTick(); render();
     const cards = document.querySelectorAll("[data-cform]"), el = cards[cards.length - 1];
