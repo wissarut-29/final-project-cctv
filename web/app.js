@@ -104,7 +104,7 @@ const secsLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - nowMs()) / 1
 /* ---------- สถานะของหน้าเว็บ ---------- */
 let ME = null, S = null, LIST = [], OPEN = [], DETAIL = null, SUMMARY = null, QUALITY = null, HEALTH = null, NOTIFY = null;
 let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = false, DEMO_SEED = true;
-let PLAN_OPEN = false;
+let PLAN_OPEN = false, STATS_OPEN = false, LAST_INC = null;
 let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
 const F = { level: "", status: "", days: 7 };
 
@@ -141,7 +141,7 @@ function scene(key = "front") {
     <rect x="40" y="290" width="34" height="330" fill="#4A5852"/><rect x="950" y="290" width="34" height="330" fill="#4A5852"/>
   </svg>`;
 }
-function cam({ det = null, big = true, offline = false, still = false } = {}) {
+function cam({ det = null, big = true, offline = false, still = false, at = null } = {}) {
   let box = "";
   if (det && det.bbox) {
     const [x1, y1, x2, y2] = det.bbox, col = BOXC[det.level] || "#FF5A5A";
@@ -157,7 +157,7 @@ function cam({ det = null, big = true, offline = false, still = false } = {}) {
     ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>` : ""}
     <span class="badge tl">${still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · กล้องหน้าบ้าน</span>
     ${big && !offline ? `<span class="badge tr">${ic("video", "sm")}ภาพตัวอย่าง (ยังไม่ต่อกล้อง)</span>` : ""}
-    <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
+    ${at ? `<span class="badge bl at"><time datetime="${esc(at)}">ภาพ ณ ${fDay(at)} ${fT(at)}</time></span>` : still ? "" : `<span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>`}
   </div>`;
 }
 function thumb(i) {
@@ -240,6 +240,7 @@ function pageDashboard() {
   const pending = OPEN.filter((i) => i.status === "open").length;
   const modeNote = S.mode_source === "user" ? `ตั้งเองเวลา ${fHM(S.mode_set_at)}` : S.mode_source === "schedule" ? "ตามตารางเวลา" : `ตั้งโดยระบบเวลา ${fHM(S.mode_set_at)}`;
   return `
+  ${OPEN.length ? "" : nowCard()}
   ${OPEN.length ? `<section class="card open-queue" aria-labelledby="h-open">
     <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด <span class="small muted">${OPEN.length} เรื่อง</span></h2><a class="act" href="#/incidents">ดูทั้งหมด ${ic("chevron-right", "sm")}</a></div>
     ${pending ? `<p class="small muted" style="padding:12px 20px 0">ยังไม่ได้รับทราบ ${pending} เรื่อง เปิดรายละเอียดเพื่อตรวจสอบ</p>` : ""}
@@ -252,13 +253,16 @@ function pageDashboard() {
         ${feed(front)}
         <div class="camera-caption"><span>${front?.source_type === "sample" ? "วิดีโอตัวอย่างสำหรับทดสอบ" : front?.source_type === "go2rtc" ? "ยังไม่ได้เชื่อมต่อวิดีโอจริง" : "ภาพจำลองสำหรับสาธิตระบบ"}</span><a href="#/health">${ic("heart-pulse", "sm")}ตรวจการเชื่อมต่อ</a></div>
       </section>
-      <div class="card today" aria-label="สถิติวันนี้">
-        <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
-        <div><div class="v num"${t.intruders ? ' style="color:var(--red)"' : ""}>${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
-        <div><div class="v num">${t.false_alarms}</div><div class="l">แจ้งเตือนผิด</div></div>
-        <div><div class="v num">${t.avg_latency_s ?? "–"}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
-      </div>
-      ${!OPEN.length ? `<div class="empty"><span>${ic("circle-check", "lg")}</span><div><strong>ไม่มีเหตุการณ์ค้างใน 7 วันที่ผ่านมา</strong><p>ตรวจสถานะการเฝ้าปัจจุบันได้จากแถบด้านบน</p></div></div>` : ""}
+      <details class="card today-wrap" id="today-stats" ${STATS_OPEN ? "open" : ""}>
+        <summary><span>สถิติวันนี้</span><span class="small muted">${t.incidents} เหตุการณ์${t.intruders ? ` · ผู้บุกรุก ${t.intruders}` : ""}</span></summary>
+        <div class="today" aria-label="สถิติวันนี้">
+          <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
+          <div><div class="v num"${OPEN.some((i) => i.level === "INTRUDER" && i.status !== "closed") ? ' style="color:var(--red)"' : ""}>${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
+          <div><div class="v num">${t.false_alarms}</div><div class="l">แจ้งเตือนผิด</div></div>
+          <div><div class="v num">${t.avg_latency_s ?? "–"}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
+        </div>
+        <a class="today-more" href="#/summary">ดูสรุปผลทั้งหมด ${ic("chevron-right", "sm")}</a>
+      </details>
     </div>
     <div class="stack dashboard-controls">
       <section class="card mode-panel" aria-labelledby="h-mode">
@@ -287,6 +291,28 @@ function pageDashboard() {
     </div>
   </div>`;
 }
+/* ตอบคำถามแรกของเจ้าของบ้าน: ตอนนี้บ้านเป็นยังไง (แสดงเมื่อไม่มีเหตุค้าง ถ้ามีเหตุค้าง รายการเหตุจะอยู่บนสุดแทน) */
+function nowCard() {
+  const vision = S.cameras_online ? Object.values(S.cameras_online).some(Boolean) : S.camera_online;
+  const sens = S.esp32_online ? Object.entries(S.sensors) : [];
+  const doorsOpen = sens.filter(([k, v]) => k.startsWith("door") && v.value === "open").map(([k]) => SENS[k]?.name || k);
+  const motion = sens.filter(([k, v]) => v.value === "motion").map(([k]) => SENS[k]?.name || k);
+  const off = S.mode === "home", unknown = isUnknown();
+  const [tone, icn, head] = unknown ? ["warn", "shield-alert", "ไม่ทราบสถานะล่าสุด"]
+    : off ? ["idle", "house", "อยู่บ้าน · ไม่ได้เปิดไซเรน"]
+    : S.status === "armed" ? ["ok", "shield-check", "บ้านปลอดภัย · กำลังเฝ้าระวัง"]
+    : S.status === "partial" ? ["warn", "shield-alert", "เฝ้าได้บางส่วน"] : ["alert", "shield-x", "ไม่ได้เฝ้าระวัง"];
+  const facts = [
+    !S.esp32_online ? "ตู้ควบคุมขาดการติดต่อ" : doorsOpen.length ? `${doorsOpen.join(", ")} เปิดอยู่` : "ประตูปิดครบ",
+    S.esp32_online && motion.length ? `มีการเคลื่อนไหว: ${motion.join(", ")}` : null,
+    vision ? null : "กล้องขาดการเชื่อมต่อ",
+  ].filter(Boolean);
+  const last = LAST_INC ? `เหตุล่าสุด <a href="#/incidents/${LAST_INC.id}">${esc(title(LAST_INC))}</a> ${fDay(LAST_INC.started_at)} ${fHM(LAST_INC.started_at)} · ${ST[LAST_INC.status]}` : "ไม่มีเหตุการณ์ใน 30 วันที่ผ่านมา";
+  return `<section class="now-card now-${tone}" aria-live="polite" aria-label="สถานะตอนนี้">
+    <span class="now-icon">${ic(icn, "lg")}</span>
+    <div class="now-copy"><h2>${head}</h2><p>${facts.map(esc).join(" · ")}</p><p class="now-last">${last}</p></div>
+  </section>`;
+}
 const incRow = (i) => `<li><a class="inc" href="#/incidents/${i.id}">${thumb(i)}
   <div><div class="row" style="gap:8px;flex-wrap:wrap">${lvChip(i.level)}<span class="t">${esc(title(i))}</span></div>
   <div class="m"><span>${SRC[i.source] || i.source}</span><time>${fDay(i.started_at)} ${fT(i.started_at)}</time><span>${i.event_count} เหตุย่อย</span><span>${ST[i.status]}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></div>
@@ -302,14 +328,14 @@ function pageIncidents() {
     ${ME.role === "owner" ? `<a class="btn" href="${API}/reports/export.csv?days=${F.days}" style="margin-left:auto">${ic("download")}ส่งออก CSV</a>` : ""}
   </div>
   <section class="card">
-    ${LIST.length ? `<div class="tbl-wrap"><table class="tbl">
+    ${LIST.length ? `<ul class="inc-list only-sm">${LIST.map(incRow).join("")}</ul><div class="tbl-wrap hide-sm"><table class="tbl">
       <thead><tr><th>ภาพ</th><th>เรื่อง</th><th>ระดับ</th><th class="hide-m">แหล่ง</th><th>เริ่ม</th><th class="hide-m">เหตุย่อย</th><th>สถานะ</th><th class="hide-m">ผลตรวจของเจ้าของบ้าน</th></tr></thead>
       <tbody>${LIST.map((i) => `<tr>
         <td>${thumb(i)}</td>
         <td><a class="t" href="#/incidents/${i.id}" style="color:inherit;text-decoration:none">${esc(title(i))}</a><div class="small muted mono">#${i.id}${i.is_test ? ` <span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></td>
         <td>${lvChip(i.level)}</td><td class="hide-m">${SRC[i.source] || i.source}</td>
         <td class="num" style="white-space:nowrap">${fDay(i.started_at)}<br><span class="muted">${fT(i.started_at)}</span></td>
-        <td class="hide-m num">${i.event_count}</td><td>${stTxt(i.status)}</td>
+        <td class="hide-m num">${i.event_count}</td><td class="nowrap">${stTxt(i.status)}</td>
         <td class="hide-m">${i.verdict ? VERDICT[i.verdict] + (i.verdict_reason ? ` · ${REASON[i.verdict_reason]}` : "") : i.resolution === "known_person" ? "ผู้อยู่อาศัย" : `<span class="muted">รอติดป้าย</span>`}</td></tr>`).join("")}</tbody>
     </table></div>` : `<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ตามตัวกรองนี้</div>`}
     <div class="card-b small muted" style="border-top:1px solid var(--line)">แสดง ${LIST.length} เรื่อง · เหตุระดับปกติไม่สร้างเรื่องในรายการนี้ (นับไว้ในหน้าสรุปผล)</div>
@@ -337,7 +363,8 @@ function pageDetail() {
   <div class="detail">
     <div class="stack">
       <div class="card" style="overflow:hidden">
-        ${i.camera_id && i.level !== "FAIL_SAFE" ? cam({ det: { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence }, big: false, still: true })
+        ${i.camera_id && i.level !== "FAIL_SAFE" ? cam({ det: { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence }, big: false, still: true,
+          at: [...evs].reverse().find((e) => e.bbox)?.ts || i.started_at })
           : `<div class="noimg-big">${ic("image-off", "lg")}<div><b>${i.level === "FAIL_SAFE" ? "เหตุจากระบบ ไม่มีภาพ" : "ไม่มีภาพยืนยัน"}</b><br><span class="small">${i.level === "FAIL_SAFE" ? "ดูรายละเอียดในหน้าสุขภาพระบบ" : "จุดนี้ไม่มีกล้อง ระบบตัดสินจากเซ็นเซอร์ประตูและ PIR"}</span></div></div>`}
         <div class="card-b small muted" style="border-top:1px solid var(--line);padding-block:10px">${i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</div>
       </div>
@@ -515,7 +542,7 @@ function render() {
       <main class="content" id="content" tabindex="-1">${body}</main>
     </div>
   </div>
-  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[5]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}<details class="mobile-more"><summary aria-label="เมนูเพิ่มเติม">${ic("settings")}เพิ่มเติม</summary><div class="mobile-more-menu">${[NAV[3], NAV[4], NAV[6]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}</a>`).join("")}</div></details></nav>
+  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[5]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}<details class="mobile-more"><summary aria-label="เมนูเพิ่มเติม">${ic("settings")}เพิ่มเติม</summary><div class="mobile-more-menu">${[NAV[3], NAV[4], NAV[6]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}</a>`).join("")}${S.demo && SCENES && ME.role !== "viewer" ? `<button type="button" data-show-demo>${ic("flask")}แผงนำเสนอ</button>` : ""}</div></details></nav>
   ${S.siren && ME.role !== "viewer" ? `<button class="siren-fab" type="button" data-silence>${ic("siren", "lg")}ปิดไซเรน <small>ดับเองใน <span class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</span></small></button>` : ""}
   ${demoPanel()}`;
   bind(root);
@@ -540,6 +567,8 @@ function onStatus() {
 function bind(root) {
   const skip = root.querySelector("[data-skip]"); if (skip) skip.onclick = (e) => { e.preventDefault(); document.getElementById("content").focus(); };
   const homePlan = root.querySelector("#home-plan"); if (homePlan) homePlan.ontoggle = () => { if (homePlan.isConnected) PLAN_OPEN = homePlan.open; };
+  const stats = root.querySelector("#today-stats"); if (stats) stats.ontoggle = () => { if (stats.isConnected) STATS_OPEN = stats.open; };
+  root.querySelectorAll("[data-show-demo]").forEach((b) => (b.onclick = () => { document.body.classList.add("demo-shown"); DEMO_OPEN = true; const d = document.querySelector(".demo"); if (d) d.open = true; b.closest("details")?.removeAttribute("open"); }));
   root.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => changeMode(b.dataset.mode)));
   root.querySelectorAll("[data-silence]").forEach((b) => (b.onclick = () => pinModal("ปิดไซเรน", "ไซเรนจะหยุดทันที ระบบยังเฝ้าต่อในโหมดเดิม", (pin) => api("/alarm/silence", { method: "POST", body: { pin } }).then((r) => { S = r; render(); toast({ app: "sys", title: "ปิดไซเรนแล้ว", body: "ระบบยังเฝ้าต่อ" }); }))));
   root.querySelectorAll("[data-disarm]").forEach((b) => (b.onclick = () => changeMode("home")));
@@ -631,7 +660,7 @@ async function load() {
   const [p, arg] = route(), seq = ++loadSeq;
   if (!ME) return render();
   try {
-    if (!p) OPEN = (await api("/incidents?days=7&status=open")).items;
+    if (!p) { const [o, l] = await Promise.all([api("/incidents?days=7&status=open"), api("/incidents?days=30&limit=1")]); OPEN = o.items; LAST_INC = l.items[0] || null; }
     else if (p === "incidents" && arg) DETAIL = await api(`/incidents/${arg}`);
     else if (p === "incidents") LIST = (await api(`/incidents?days=${F.days}${F.level ? `&level=${F.level}` : ""}${F.status ? `&status=${F.status}` : ""}`)).items;
     else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
@@ -739,7 +768,9 @@ async function boot() {
   await load();
 }
 const q = new URLSearchParams(location.search);
-THEME = q.get("theme") === "dark" ? "dark" : store.get("theme", "light") === "dark" ? "dark" : "light";
+const SYS_DARK = matchMedia("(prefers-color-scheme: dark)");
+THEME = q.get("theme") === "dark" ? "dark" : q.get("theme") === "light" ? "light" : store.get("theme", null) || (SYS_DARK.matches ? "dark" : "light");
+SYS_DARK.addEventListener?.("change", (e) => { if (!store.get("theme", null) && !q.get("theme")) { THEME = e.matches ? "dark" : "light"; render(); } });
 if (q.get("shot") === "1") document.body.classList.add("shot");
 addEventListener("hashchange", () => { scrollTo(0, 0); load(); });
 boot();

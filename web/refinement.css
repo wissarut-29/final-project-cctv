@@ -89,7 +89,7 @@ a,button,input,select,summary{touch-action:manipulation}
   .dash>.dashboard-view>.camera-panel{order:1}
   .dash>.dashboard-controls>.mode-panel{order:2}
   .dash>.dashboard-controls>.sensors-panel{order:3}
-  .dash>.dashboard-view>.today{order:4}
+  .dash>.dashboard-view>.today-wrap{order:4}
   .dash>.dashboard-controls>.notification-summary{order:5}
   .dash>.dashboard-view>.empty{order:6}
 }
@@ -148,3 +148,70 @@ a,button,input,select,summary{touch-action:manipulation}
 
 .demo .seed-opt{display:flex;align-items:center;gap:8px;padding:6px 2px 0;font-size:13px;color:var(--muted);cursor:pointer}
 .demo .seed-opt input{accent-color:var(--green);width:16px;height:16px}
+
+/* ===== รอบปรับ critique 12 ต.ค.: หลักฐาน, การ์ด "ตอนนี้", มือถือ, ขนาดตัวอักษร ===== */
+/* ภาพหลักฐาน: ป้ายเวลาเกิดเหตุ ต่างจากนาฬิกาภาพสด */
+.cam .badge.at{background:rgba(255,255,255,.94);color:#14211B;font-weight:600}
+.cam .badge.at time{font-variant-numeric:tabular-nums}
+
+/* การ์ด "ตอนนี้": ประโยคเดียวตอบว่าบ้านเป็นยังไง */
+.now-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:18px 22px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface)}
+.now-card .now-icon{width:48px;height:48px;border-radius:12px;display:grid;place-items:center;background:var(--surface-2);color:var(--muted)}
+.now-card h2{font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.01em}
+.now-card p{font-size:15px;color:var(--ink);margin-top:2px}
+.now-card .now-last{font-size:14px;color:var(--muted);margin-top:6px}
+.now-card .now-last a{font-weight:600}
+.now-ok{background:var(--green-tint);border-color:color-mix(in srgb,var(--green) 25%,var(--line))}.now-ok .now-icon{background:var(--green);color:var(--on-green)}.now-ok h2{color:var(--green)}
+.now-warn{background:var(--amber-tint);border-color:color-mix(in srgb,var(--amber) 30%,var(--line))}.now-warn .now-icon{background:var(--amber);color:#fff}.now-warn h2{color:var(--amber)}
+.now-alert{background:var(--red-tint);border-color:color-mix(in srgb,var(--red) 30%,var(--line))}.now-alert .now-icon{background:var(--red);color:#fff}.now-alert h2{color:var(--red)}
+
+/* สถิติวันนี้: พับเก็บ เปิดดูได้ */
+.today-wrap{padding:0}
+.today-wrap>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:6px 20px;cursor:pointer;list-style:none;font-weight:600}
+.today-wrap>summary::-webkit-details-marker{display:none}
+.today-wrap>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);margin-left:4px;flex:none}
+.today-wrap[open]>summary::after{transform:rotate(-135deg) translateY(-2px)}
+.today-wrap>summary .small{margin-left:auto;font-weight:400}
+.today-wrap .today{padding:4px 20px 6px;border-top:1px solid var(--line)}
+.today-wrap .today .l{font-size:13px}
+.today-more{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 20px 6px;font-size:14px;text-decoration:none;font-weight:500}
+
+/* ขนาดตัวอักษรขั้นต่ำและพื้นที่กด */
+.small{font-size:14px}
+.note{font-size:14px}
+.card-h .act{font-size:14px}
+.card-h a.act,.camera-caption a,.notification-summary a{min-height:44px;display:inline-flex;align-items:center;gap:4px}
+.camera-caption{font-size:13px;padding-block:4px}
+.inc .m{font-size:14px}.inc .t{font-size:15px;font-weight:600}
+.nowrap{white-space:nowrap}
+[data-theme="light"] .lv-NORMAL{color:#4F5E56}
+
+/* รายการเหตุการณ์: การ์ดบนมือถือ ตารางบนจอใหญ่ */
+.only-sm{display:none}
+@media(max-width:767px){
+  .only-sm{display:block}.hide-sm{display:none}
+  .inc-list.only-sm .inc{grid-template-columns:72px minmax(0,1fr);gap:12px;padding:14px 16px}
+  .inc-list.only-sm .thumb{width:72px}
+  .inc-list.only-sm .inc .go{display:none}
+  .filters[role="toolbar"]{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .filters[role="toolbar"]::-webkit-scrollbar{display:none}
+  .filters[role="toolbar"] .fbtn{flex:none}
+}
+@media(max-width:600px){
+  .page-description{font-size:13px}
+  .camera-caption{font-size:13px}
+  .chip{font-size:12px}
+  .filters .fbtn{font-size:14px;min-height:44px}
+  .btn.sm{min-height:44px}
+  .now-card{padding:16px;gap:12px;grid-template-columns:40px minmax(0,1fr)}
+  .now-card .now-icon{width:40px;height:40px}
+  .now-card h2{font-size:18px}
+  .today-wrap .today{padding:4px 16px 6px}
+}
+
+/* แผงนำเสนอบนมือถือ: เปิดจากเมนู "เพิ่มเติม" ไม่ลอยทับเนื้อหา */
+@media(max-width:900px){
+  .demo{display:none}
+  body.demo-shown .demo{display:block}
+  .mobile-more-menu button{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;min-height:44px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;cursor:pointer;text-align:left}
+}

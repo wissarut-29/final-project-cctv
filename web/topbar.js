@@ -1,6 +1,7 @@
 /* แถบด้านบน: สถานะระบบ, การเชื่อมต่อ, รอบโควตา LINE, นาฬิกา, ธีม, การแจ้งเตือน, เมนูผู้ใช้
    ทุกค่ามาจากข้อมูลจริง (S จาก /status และ WebSocket) · โหลดหลัง app.js (ใช้ P, S, ME, api จาก app.js) */
 "use strict";
+const initial = (n) => (String(n || "?").trim().replace(/^[เแโใไ]+/, "")[0] || "?").toUpperCase();
 
 P.sun = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>';
 P.key = '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>';
@@ -37,7 +38,7 @@ function tbMenu() {
   }
   if (MENU === "user") {
     return `<div class="tb-menu tb-user-menu" role="menu" aria-label="เมนูผู้ใช้">
-      <div class="tb-menu-h"><span class="avatar">${esc(ME.display_name.slice(0, 1))}</span><span><b>${esc(ME.display_name)}</b><br><span class="small muted">${esc(ME.username)} · ${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></span></div>
+      <div class="tb-menu-h"><span class="avatar" aria-hidden="true">${esc(initial(ME.display_name))}</span><span><b>${esc(ME.display_name)}</b><br><span class="small muted">${esc(ME.username)} · ${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></span></div>
       ${ME.role !== "viewer" ? `<button class="tb-item" role="menuitem" type="button" data-pw>${ic("key", "sm")}เปลี่ยนรหัสผ่าน</button>` : ""}
       ${ME.role === "owner" ? `<a class="tb-item" role="menuitem" href="#/settings/users">${ic("settings", "sm")}จัดการผู้ใช้</a>` : ""}
       <button class="tb-item" role="menuitem" type="button" data-theme-toggle>${ic(THEME === "dark" ? "sun" : "moon", "sm")}${THEME === "dark" ? "ใช้ธีมสว่าง" : "ใช้ธีมมืด"}</button>
@@ -51,7 +52,7 @@ function tbTools() {
     ${tbClock()}
     <button class="iconbtn" type="button" data-theme-toggle aria-label="${THEME === "dark" ? "ใช้ธีมสว่าง" : "ใช้ธีมมืด"}">${ic(THEME === "dark" ? "sun" : "moon")}</button>
     <div class="menu-wrap"><button class="iconbtn" type="button" data-menu="bell" aria-haspopup="menu" aria-expanded="${MENU === "bell"}" aria-label="การแจ้งเตือน ยังไม่ปิด ${S.open_count} เรื่อง">${ic("bell")}${S.open_count ? `<span class="badge-n num">${S.open_count > 99 ? "99+" : S.open_count}</span>` : ""}</button>${MENU === "bell" ? tbMenu() : ""}</div>
-    <div class="menu-wrap"><button class="tb-user" type="button" data-menu="user" aria-haspopup="menu" aria-expanded="${MENU === "user"}"><span class="avatar">${esc(ME.display_name.slice(0, 1))}</span><span class="hide-m"><b>${esc(ME.display_name)}</b><br><span class="small muted">${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></span>${ic("chevron-down", "sm")}</button>${MENU === "user" ? tbMenu() : ""}</div>
+    <div class="menu-wrap"><button class="tb-user" type="button" data-menu="user" aria-haspopup="menu" aria-expanded="${MENU === "user"}"><span class="avatar" aria-hidden="true">${esc(initial(ME.display_name))}</span><span class="hide-m"><b>${esc(ME.display_name)}</b><br><span class="small muted">${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></span>${ic("chevron-down", "sm")}</button>${MENU === "user" ? tbMenu() : ""}</div>
   </div>`;
 }
 function refreshTopbar() {
