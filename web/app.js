@@ -641,7 +641,8 @@ async function load() {
     else if (p === "settings" && arg === "users" && ME.role === "owner") USERS = (await api("/users")).items;
     else if (p === "cameras" || p === "settings") await loadConfig();
   } catch (e) { if (e.status === 404) DETAIL = null; else if (e.status !== 401) showErr(e); }
-  if (seq === loadSeq) render();
+  // หน้าตั้งค่าที่ยังแก้ค้างอยู่: อัปเดตข้อมูลเงียบ ๆ ไม่วาดหน้าใหม่ทับช่องที่กำลังพิมพ์
+  if (seq === loadSeq && !(p === "settings" && DIRTY)) render();
 }
 let reloadTimer = null;
 const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 250); };
@@ -663,7 +664,7 @@ function connect() {
         note: [data.fallback ? `LINE ส่งไม่สำเร็จ (${data.first_error}) ระบบส่งทาง Telegram แทน` : "", data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : ""].filter(Boolean).join(" · "),
         buttons: [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] });
       reloadSoon();
-    } else if (type === "config") { loadConfig().then(() => { if (!document.getElementById("modal").innerHTML) render(); }); }
+    } else if (type === "config") { loadConfig().then(() => { if (!document.getElementById("modal").innerHTML && !(route()[0] === "settings" && DIRTY)) render(); }); }
     else if (type === "demo") { RUNNING = data.running; const d = document.querySelector(".demo"); if (d) d.outerHTML = demoPanel(); bindDemo(); }
   };
   WS.onclose = (e) => {

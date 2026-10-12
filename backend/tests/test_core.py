@@ -363,3 +363,31 @@ def test_viewer_status_hides_incident_links(c):
     test_viewer_cannot_change_mode(c)  # ล็อกอินเป็น viewer1
     st = c.get("/api/v1/status").json()
     assert st["last_detection"] is None
+
+
+def test_camera_url_sources_validation(c):
+    base = {"name": "URL Cam", "enabled": True}
+    ok = c.post("/api/v1/cameras", json={**base, "source_type": "image_url", "source_ref": "http://192.168.1.20/snap.jpg"})
+    assert ok.status_code == 200 and ok.json()["opts"]["stale_sec"] == 30
+    for bad in ["rtsp://192.168.1.20/stream1", "http://admin:pw@192.168.1.20/snap.jpg", "javascript:alert(1)", ""]:
+        assert c.post("/api/v1/cameras", json={**base, "source_type": "video_url", "source_ref": bad}).status_code == 422
+    assert c.post("/api/v1/cameras", json={**base, "source_type": "go2rtc", "source_ref": "http://x/y"}).status_code == 422
+    c.request("DELETE", f"/api/v1/cameras/{ok.json()['id']}", json={"pin": "246810"})
+
+
+def test_cameras_bulk_save_one_pin(c):
+    cams = c.get("/api/v1/config").json()["cameras"]
+    items = [{"id": x["id"], "name": x["name"], "location": x["location"], "source_type": x["source_type"],
+              "source_ref": x["source_ref"], "enabled": x["enabled"], "opts": x["opts"]} for x in cams]
+    items[0]["opts"] = {**items[0]["opts"], "infer_fps": 8}
+    new = {"id": None, "name": "Porch", "source_type": "video_url", "source_ref": "https://example.com/a.mp4", "enabled": True}
+    r = c.put("/api/v1/cameras", json={"cameras": items + [new]})
+    assert r.status_code == 200
+    got = r.json()["cameras"]
+    assert got[0]["opts"]["infer_fps"] == 8 and any(x["name"] == "Porch" for x in got)
+    # ปิดกล้องในชุดต้องใส่ PIN
+    porch = next(x for x in got if x["name"] == "Porch")
+    off = [{**{k: porch[k] for k in ("id", "name", "source_type", "source_ref")}, "enabled": False}]
+    assert c.put("/api/v1/cameras", json={"cameras": off}).status_code == 403
+    assert c.put("/api/v1/cameras", json={"cameras": off, "pin": "246810"}).status_code == 200
+    c.request("DELETE", f"/api/v1/cameras/{porch['id']}", json={"pin": "246810"})
