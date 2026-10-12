@@ -180,15 +180,14 @@ const owner = () => ME.role === "owner";
 /* --- รั้วเสมือนและพื้นที่ --- */
 function zedInit(camId) {
   const c = camById(camId) || CONFIG.cameras[0];
-  ZED = { camId: c.id, zones: clone(c.zones || []), sel: (c.zones || []).length ? 0 : null, vsel: null, adding: null, draft: [], dirty: false, drag: null, move: null };
+  ZED = { camId: c.id, zones: clone(c.zones || []), sel: (c.zones || []).length ? 0 : null, vsel: null, dirty: false, drag: null, move: null };
 }
 function zedDirty() { ZED.dirty = true; DIRTY = "พื้นที่ที่แก้ยังไม่ได้บันทึก"; const s = document.getElementById("ze-state"); if (s) s.innerHTML = zedStateText(); }
 const zedStateText = () => ZED.dirty ? `<span style="color:var(--amber);font-weight:600">${ic("info", "sm")} ยังไม่ได้บันทึก</span>` : `<span class="muted">ตัวตรวจจับใช้พื้นที่ฉบับที่ ${CONFIG.version}</span>`;
 function tabZones() {
   if (!ZED || !camById(ZED.camId)) zedInit(store.get("zedCam", CONFIG.cameras[0]?.id));
   const c = camById(ZED.camId), z = ZED.sel != null ? ZED.zones[ZED.sel] : null, ed = owner();
-  const kindBtns = Object.entries(ZK).map(([k, v]) => `<button class="btn sm" type="button" data-add="${k}" ${ed ? "" : "disabled"}>${ic(v.icon, "sm")}${v.th}</button>`).join("");
-  const hint = ZED.adding ? `<div class="ze-hint">${ic(ZK[ZED.adding].icon, "sm")}<span>คลิกบนภาพเพื่อวางจุดของ<b>${ZK[ZED.adding].th}</b> · วางแล้ว ${ZED.draft.length} จุด (ต้องมีอย่างน้อย ${ZK[ZED.adding].min})</span><button class="btn sm primary" type="button" data-finish ${ZED.draft.length < ZK[ZED.adding].min ? "disabled" : ""}>เสร็จ</button><button class="btn sm" type="button" data-cancel-add>ยกเลิก</button></div>` : "";
+  const kindBtns = Object.entries(ZK).map(([k, v]) => `<button class="btn sm" type="button" data-add="${k}" ${ed ? "" : "disabled"}>${ic("plus", "sm")}${v.th}</button>`).join("");
   return `
   <div class="zone-ed">
     <section class="card" style="overflow:hidden">
@@ -196,11 +195,11 @@ function tabZones() {
         ${CONFIG.cameras.length > 1 ? `<select class="input sm-input" id="ze-cam" aria-label="เลือกกล้อง">${CONFIG.cameras.map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : `<h2>${esc(c.name)}</h2>`}
         <div class="act tool">${kindBtns}</div>
       </div>
-      ${hint}
       <div class="ze-stage">${feed(c, { zones: false, det: false, still: true, badge: false })}
-        <svg id="ze-svg" class="ze-svg ${ZED.adding ? "adding" : ""}" viewBox="0 0 1600 900" preserveAspectRatio="none" role="application" aria-label="พื้นที่บนภาพกล้อง ลากจุดเพื่อแก้รูปร่าง">${zedSvg()}</svg>
+        <svg id="ze-svg" class="ze-svg" viewBox="0 0 1600 900" preserveAspectRatio="none" role="application" aria-label="พื้นที่บนภาพกล้อง ลากเพื่อย้ายหรือปรับรูปร่าง">${zedSvg()}</svg>
+        <div id="ze-tools" class="ze-tools-wrap">${zedTools()}</div>
       </div>
-      <div class="card-b small muted" style="border-top:1px solid var(--line)"><b>ลากในพื้นที่</b>เพื่อย้ายทั้งพื้นที่ · ลากจุดสีขาวเพื่อปรับรูปร่าง · คลิกจุดเล็กกลางเส้นเพื่อเพิ่มจุด · ปุ่มลูกศรเลื่อนทีละนิด (กด Shift ค้างเลื่อนไกลขึ้น) · เลือกจุดแล้วกด Delete เพื่อลบจุด</div>
+      <div class="card-b small muted" style="border-top:1px solid var(--line)">กดปุ่มด้านบนเพื่อเพิ่ม แล้ว<b>ลากในพื้นที่</b>เพื่อย้าย · ลากจุดสีขาวเพื่อปรับรูปร่าง · คลิกจุดเล็กกลางเส้นเพื่อเพิ่มจุด · คลิกพื้นที่แล้วกดลบได้ที่ปุ่มบนภาพ หรือกด Delete · ปุ่มลูกศรเลื่อนทีละนิด (Shift เลื่อนไกลขึ้น)</div>
     </section>
     <div class="stack">
       <section class="card"><div class="card-h"><h2>พื้นที่ของกล้องนี้</h2><span class="act small muted">${ZED.zones.length} พื้นที่</span></div>
@@ -233,7 +232,7 @@ function zedProps(z, ed) {
 function zedSvg() {
   let s = zoneShapes(ZED.zones, ZED.sel ?? -1);
   const z = ZED.sel != null ? ZED.zones[ZED.sel] : null;
-  if (z && !ZED.adding && owner()) {
+  if (z && owner()) {
     const pts = z.points, closed = z.kind !== "fence_line";
     for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
       const a = pts[i], b = pts[(i + 1) % pts.length];
@@ -241,27 +240,42 @@ function zedSvg() {
     }
     pts.forEach((p, i) => { s += `<rect data-vi="${i}" x="${p[0] * 1600 - 15}" y="${p[1] * 900 - 15}" width="30" height="30" rx="6" fill="${i === ZED.vsel ? "#F4B740" : "#fff"}" stroke="#157A4F" stroke-width="5" class="ze-v"/>`; });
   }
-  if (ZED.adding && ZED.draft.length) {
-    const pts = ZED.draft.map(P2).join(" ");
-    s += `<polyline points="${pts}" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="10 8"/>` + ZED.draft.map((p) => `<circle cx="${p[0] * 1600}" cy="${p[1] * 900}" r="10" fill="#fff"/>`).join("");
-  }
   return s;
 }
-const drawZed = () => { const svg = document.getElementById("ze-svg"); if (svg) svg.innerHTML = zedSvg(); };
-function relPt(e, el) { const r = el.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map((v) => Math.round(v * 10000) / 10000); }
-function finishAdd() {
-  const k = ZED.adding; if (!k || ZED.draft.length < ZK[k].min) return;
-  const n = ZED.zones.filter((z) => z.kind === k).length + 1;
-  ZED.zones.push({ id: null, name: `${ZK[k].th} ${n}`, kind: k, points: ZED.draft, direction: k === "fence_line" ? "in" : null, dwell_sec: null,
-    active_modes: k === "fence_line" || k === "watch" ? ["away", "night"] : ["home", "away", "night"], enabled: true });
-  ZED.sel = ZED.zones.length - 1; ZED.vsel = null; ZED.adding = null; ZED.draft = []; zedDirty(); render();
+/* แถบเครื่องมือลอยเหนือพื้นที่ที่เลือก: ลบได้ทันทีไม่ต้องเลื่อนไปหาแผงด้านข้าง */
+function zedTools() {
+  const z = ZED.sel != null ? ZED.zones[ZED.sel] : null;
+  if (!z || !owner() || ZED.move || ZED.drag != null) return "";
+  const xs = z.points.map((q) => q[0]), ys = z.points.map((q) => q[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, top = Math.min(...ys), below = top < 0.16, y = below ? Math.max(...ys) : top;
+  const canDelV = ZED.vsel != null && z.points.length > ZK[z.kind].min;
+  return `<div class="ze-tools ${below ? "below" : ""}" style="left:${Math.min(88, Math.max(12, cx * 100)).toFixed(2)}%;top:${(y * 100).toFixed(2)}%" role="toolbar" aria-label="จัดการ ${esc(z.name)}">
+    <span class="zt-name"><span class="zk zk-${z.kind}"></span>${esc(z.name)}</span>
+    ${z.kind === "fence_line" ? `<button type="button" data-ztool="flip" title="สลับด้านที่ถือว่าบุกรุก">${ic("refresh", "sm")}สลับด้าน</button>` : ""}
+    ${canDelV ? `<button type="button" data-ztool="delv">${ic("x", "sm")}ลบจุด</button>` : ""}
+    <button type="button" class="zt-del" data-ztool="del" aria-label="ลบ ${esc(z.name)}">${ic("trash", "sm")}ลบ</button>
+  </div>`;
 }
+const drawZed = () => {
+  const svg = document.getElementById("ze-svg"); if (svg) svg.innerHTML = zedSvg();
+  const t = document.getElementById("ze-tools"); if (t) t.innerHTML = zedTools();
+};
+function zedDelZone() { if (ZED.sel == null) return; ZED.zones.splice(ZED.sel, 1); ZED.sel = null; ZED.vsel = null; zedDirty(); render(); }
+/* กดปุ่มแล้วได้พื้นที่ขนาดมาตรฐานกลางภาพทันที แล้วค่อยลากจัดที่ */
+function zedAdd(k) {
+  const n = ZED.zones.filter((z) => z.kind === k).length, o = (n % 5) * 0.04;
+  const points = (k === "fence_line" ? [[0.3, 0.5], [0.7, 0.5]] : [[0.35, 0.3], [0.65, 0.3], [0.65, 0.62], [0.35, 0.62]])
+    .map(([x, y]) => [Math.round((x + o) * 10000) / 10000, Math.round((y + o) * 10000) / 10000]);
+  ZED.zones.push({ id: null, name: `${ZK[k].th} ${n + 1}`, kind: k, points, direction: k === "fence_line" ? "in" : null, dwell_sec: null,
+    active_modes: k === "fence_line" || k === "watch" ? ["away", "night"] : ["home", "away", "night"], enabled: true });
+  ZED.sel = ZED.zones.length - 1; ZED.vsel = null; zedDirty(); render();
+}
+function relPt(e, el) { const r = el.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map((v) => Math.round(v * 10000) / 10000); }
 function bindZones(root) {
   const svg = root.querySelector("#ze-svg"); if (!svg || !ZED) return;
   const ed = owner(), z = () => (ZED.sel != null ? ZED.zones[ZED.sel] : null);
   svg.onpointerdown = (e) => {
     const p = relPt(e, svg), t = e.target.closest("[data-vi],[data-mi],[data-zi]");
-    if (ZED.adding) { ZED.draft.push(p); drawZed(); const h = root.querySelector(".ze-hint span"); if (h) h.innerHTML = `คลิกบนภาพเพื่อวางจุดของ<b>${ZK[ZED.adding].th}</b> · วางแล้ว ${ZED.draft.length} จุด (ต้องมีอย่างน้อย ${ZK[ZED.adding].min})`; const f = root.querySelector("[data-finish]"); if (f) f.disabled = ZED.draft.length < ZK[ZED.adding].min; return; }
     if (!ed) { if (t?.dataset.zi != null) { ZED.sel = +t.dataset.zi; render(); } return; }
     if (t?.dataset.vi != null) { ZED.vsel = +t.dataset.vi; ZED.drag = ZED.vsel; svg.setPointerCapture(e.pointerId); drawZed(); }
     else if (t?.dataset.mi != null) { const i = +t.dataset.mi; z().points.splice(i + 1, 0, p); ZED.vsel = ZED.drag = i + 1; svg.setPointerCapture(e.pointerId); zedDirty(); drawZed(); }
@@ -284,15 +298,19 @@ function bindZones(root) {
     if (ZED.drag == null) return; z().points[ZED.drag] = relPt(e, svg); zedDirty(); drawZed();
   };
   svg.onpointerup = svg.onpointercancel = () => {
-    if (ZED.move) { const m = ZED.move; ZED.move = null; svg.classList.remove("moving"); if (m.moved || m.changedSel) render(); return; }
+    if (ZED.move) { const m = ZED.move; ZED.move = null; svg.classList.remove("moving"); if (m.moved || m.changedSel) render(); else drawZed(); return; }
     if (ZED.drag != null) { ZED.drag = null; render(); }
   };
   const cam = root.querySelector("#ze-cam"); if (cam) cam.onchange = () => {
     if (ZED.dirty && !confirm("พื้นที่ของกล้องนี้ยังไม่ได้บันทึก ทิ้งการแก้แล้วเปลี่ยนกล้อง?")) { cam.value = ZED.camId; return; }
     store.set("zedCam", +cam.value); zedInit(+cam.value); DIRTY = null; render(); };
-  root.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => { ZED.adding = b.dataset.add; ZED.draft = []; ZED.sel = null; render(); }));
-  const fin = root.querySelector("[data-finish]"); if (fin) fin.onclick = finishAdd;
-  const ca = root.querySelector("[data-cancel-add]"); if (ca) ca.onclick = () => { ZED.adding = null; ZED.draft = []; render(); };
+  root.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => zedAdd(b.dataset.add)));
+  const tools = root.querySelector("#ze-tools"); if (tools) tools.onclick = (e) => {
+    const b = e.target.closest("[data-ztool]"); if (!b) return;
+    if (b.dataset.ztool === "del") zedDelZone();
+    else if (b.dataset.ztool === "delv") zedDelVertex();
+    else if (b.dataset.ztool === "flip") { z().points.reverse(); zedDirty(); render(); }
+  };
   root.querySelectorAll("[data-sel]").forEach((b) => (b.onclick = () => { ZED.sel = +b.dataset.sel; ZED.vsel = null; render(); }));
   const nm = root.querySelector("#z-name"); if (nm) { nm.oninput = () => { z().name = nm.value; zedDirty(); drawZed(); }; nm.onchange = () => render(); }
   root.querySelectorAll("[data-zdir]").forEach((b) => (b.onclick = () => { z().direction = b.dataset.zdir; zedDirty(); render(); }));
@@ -301,7 +319,7 @@ function bindZones(root) {
   root.querySelectorAll("[data-zmode]").forEach((b) => (b.onclick = () => { const m = b.dataset.zmode, a = z().active_modes; z().active_modes = a.includes(m) ? a.filter((x) => x !== m) : [...a, m]; zedDirty(); render(); }));
   const en = root.querySelector("#z-enabled"); if (en) en.onchange = () => { z().enabled = en.checked; zedDirty(); render(); };
   const dv = root.querySelector("[data-zdelv]"); if (dv) dv.onclick = () => zedDelVertex();
-  const dz = root.querySelector("[data-zdel]"); if (dz) dz.onclick = () => { ZED.zones.splice(ZED.sel, 1); ZED.sel = ZED.zones.length ? 0 : null; ZED.vsel = null; zedDirty(); render(); };
+  const dz = root.querySelector("[data-zdel]"); if (dz) dz.onclick = zedDelZone;
   const dc = root.querySelector("[data-discard]"); if (dc) dc.onclick = () => { zedInit(ZED.camId); DIRTY = null; render(); };
   const sv = root.querySelector("[data-save-zones]"); if (sv) sv.onclick = () => pinModal("บันทึกพื้นที่", "การแก้รั้วเสมือนและพื้นที่ต้องใส่ PIN · ตัวตรวจจับจะโหลดฉบับใหม่ทันที", async (pin) => {
     const r = await api(`/cameras/${ZED.camId}/zones`, { method: "PUT", body: { zones: ZED.zones, pin } });
@@ -312,10 +330,9 @@ function bindZones(root) {
 function zedDelVertex() { const z = ZED.zones[ZED.sel]; if (!z || ZED.vsel == null || z.points.length <= ZK[z.kind].min) return; z.points.splice(ZED.vsel, 1); ZED.vsel = null; zedDirty(); render(); }
 addEventListener("keydown", (e) => {
   if (!ZED || !location.hash.startsWith("#/settings/zones") || e.target.closest?.("input,select,textarea") || document.getElementById("modal")?.innerHTML) return;
-  if (ZED.adding && e.key === "Enter") { e.preventDefault(); finishAdd(); }
-  else if (ZED.adding && e.key === "Escape") { ZED.adding = null; ZED.draft = []; render(); }
-  else if ((e.key === "Delete" || e.key === "Backspace") && ZED.vsel != null && owner()) { e.preventDefault(); zedDelVertex(); }
-  else if (e.key.startsWith("Arrow") && ZED.sel != null && !ZED.adding && owner()) {
+  if ((e.key === "Delete" || e.key === "Backspace") && ZED.sel != null && owner()) { e.preventDefault(); if (ZED.vsel != null) zedDelVertex(); else zedDelZone(); }
+  else if (e.key === "Escape" && ZED.sel != null) { ZED.sel = null; ZED.vsel = null; render(); }
+  else if (e.key.startsWith("Arrow") && ZED.sel != null && owner()) {
     e.preventDefault();
     const st = e.shiftKey ? 0.02 : 0.004, dx = e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0, dy = e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0;
     const z = ZED.zones[ZED.sel], pts = ZED.vsel != null ? [z.points[ZED.vsel]] : z.points;
