@@ -103,7 +103,7 @@ const secsLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - nowMs()) / 1
 
 /* ---------- สถานะของหน้าเว็บ ---------- */
 let ME = null, S = null, LIST = [], OPEN = [], DETAIL = null, SUMMARY = null, QUALITY = null, HEALTH = null, NOTIFY = null;
-let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = false;
+let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = false, DEMO_SEED = true;
 let PLAN_OPEN = false;
 let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
 const F = { level: "", status: "", days: 7 };
@@ -254,7 +254,7 @@ function pageDashboard() {
       </section>
       <div class="card today" aria-label="สถิติวันนี้">
         <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
-        <div><div class="v num" style="color:var(--red)">${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
+        <div><div class="v num"${t.intruders ? ' style="color:var(--red)"' : ""}>${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
         <div><div class="v num">${t.false_alarms}</div><div class="l">แจ้งเตือนผิด</div></div>
         <div><div class="v num">${t.avg_latency_s ?? "–"}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
       </div>
@@ -695,7 +695,8 @@ function demoPanel() {
   return `<details class="demo" ${DEMO_OPEN ? "open" : ""}>
     <summary>แผงนำเสนอ</summary>
     <div class="scn">${SCENES.map((s) => `<button type="button" data-play="${s.id}" data-running="${RUNNING == s.id}"><kbd>${s.id}</kbd>${s.name}</button>`).join("")}
-      ${ME.role === "owner" ? `<button type="button" data-reset><kbd>0</kbd>ล้างข้อมูลและเริ่มใหม่</button>` : ""}</div>
+      ${ME.role === "owner" ? `<button type="button" data-reset><kbd>0</kbd>ล้างข้อมูลและเริ่มใหม่</button>
+        <label class="seed-opt"><input type="checkbox" data-seed ${DEMO_SEED ? "checked" : ""}>ใส่ข้อมูลตัวอย่างย้อนหลัง 7 วัน</label>` : ""}</div>
     <span class="muted">ฉากส่งข้อมูลเข้า backend ผ่านเส้นทางเดียวกับ pipeline จริง · ปุ่มลัด 1–5, 0 · P ซ่อนแผง</span>
   </details>`;
 }
@@ -703,10 +704,13 @@ function bindDemo() {
   const d = document.querySelector(".demo"); if (!d) return;
   d.ontoggle = () => { DEMO_OPEN = d.open; };
   d.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => play(+b.dataset.play)));
-  const r = d.querySelector("[data-reset]"); if (r) r.onclick = resetDemo;
+  const r = d.querySelector("[data-reset]"); if (r) r.onclick = () => resetDemo();
+  const sd = d.querySelector("[data-seed]"); if (sd) sd.onchange = () => resetDemo(sd.checked);
 }
 const play = (n) => api(`/demo/play/${n}`, { method: "POST" }).then(() => { if (route()[0]) location.hash = "#/"; }).catch(showErr);
-const resetDemo = () => api("/demo/reset", { method: "POST" }).then(() => { document.getElementById("toasts").innerHTML = ""; load(); }).catch(showErr);
+/* seed: true = ใส่ข้อมูลตัวอย่าง 7 วัน · false = เริ่มจาก 0 · ไม่ระบุ = ตามที่เลือกไว้ (ค่านี้อยู่ใน backend จึงคงไว้หลังรีสตาร์ท) */
+const resetDemo = (seed) => api(`/demo/reset${seed == null ? "" : `?seed=${seed}`}`, { method: "POST" })
+  .then((r) => { DEMO_SEED = r.seed; document.getElementById("toasts").innerHTML = ""; load(); toast({ app: "sys", title: r.seed ? "ล้างแล้ว ใส่ข้อมูลตัวอย่าง 7 วัน" : "ล้างแล้ว เริ่มจาก 0", body: "" }); }).catch(showErr);
 addEventListener("keydown", (e) => {
   if (!ME || !S?.demo || e.target.closest?.("input,select,textarea") || document.getElementById("modal").innerHTML) return;
   if (location.hash.startsWith("#/settings")) return; // ตัวแก้พื้นที่ใช้คีย์บอร์ด
@@ -730,7 +734,7 @@ async function boot() {
   if (!ME) { if (!location.hash.startsWith("#/login")) location.hash = "#/login"; return render(); }
   S = await api("/status"); SKEW = Date.parse(S.server_time) - Date.now(); LAST_STATUS_AT = Date.parse(S.server_time); LAST_MSG = Date.now();
   await loadConfig();
-  if (S.demo && ME.role !== "viewer") SCENES = (await api("/demo/scenes")).scenes;
+  if (S.demo && ME.role !== "viewer") { const d = await api("/demo/scenes"); SCENES = d.scenes; DEMO_SEED = d.seed !== false; }
   if (!WS || WS.readyState > 1) connect();
   await load();
 }

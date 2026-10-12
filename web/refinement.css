@@ -145,3 +145,6 @@ a,button,input,select,summary{touch-action:manipulation}
 .ze-svg.moving~.ze-tools-wrap{display:none}
 @keyframes zt-in{from{opacity:0;filter:blur(2px)}to{opacity:1;filter:none}}
 @media(max-width:600px){.ze-tools .zt-name{display:none}.ze-tools button{min-height:40px}}
+
+.demo .seed-opt{display:flex;align-items:center;gap:8px;padding:6px 2px 0;font-size:13px;color:var(--muted);cursor:pointer}
+.demo .seed-opt input{accent-color:var(--green);width:16px;height:16px}
