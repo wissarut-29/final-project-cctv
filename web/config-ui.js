@@ -396,15 +396,15 @@ function srcField(d, id, dis) {
   if (t === "demo") return "";
   if (t === "sample") {
     const items = SAMPLES?.items || [];
-    if (!items.length) return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><input id="cr-${id}" class="input" data-f="source_ref" value="${esc(d.source_ref)}" placeholder="เช่น front.mp4" maxlength="128" ${dis}><span class="small muted">${SAMPLES ? "ยังไม่มีไฟล์ในโฟลเดอร์ web/samples · วางไฟล์แล้วโหลดหน้าใหม่" : "กำลังโหลดรายชื่อไฟล์…"}</span></div>`;
+    if (!items.length) return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><input id="cr-${id}" class="input" data-cf="source_ref" value="${esc(d.source_ref)}" placeholder="เช่น front.mp4" maxlength="128" ${dis}><span class="small muted">${SAMPLES ? "ยังไม่มีไฟล์ในโฟลเดอร์ web/samples · วางไฟล์แล้วโหลดหน้าใหม่" : "กำลังโหลดรายชื่อไฟล์…"}</span></div>`;
     const has = items.includes(d.source_ref);
-    return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><select id="cr-${id}" class="input" data-f="source_ref" ${dis}>
+    return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><select id="cr-${id}" class="input" data-cf="source_ref" ${dis}>
       <option value="" ${d.source_ref ? "" : "selected"}>— เลือกไฟล์ —</option>${!has && d.source_ref ? `<option value="${esc(d.source_ref)}" selected>${esc(d.source_ref)} (ไม่พบไฟล์)</option>` : ""}
       ${items.map((f) => `<option value="${esc(f)}" ${f === d.source_ref ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></div>`;
   }
   const url = t === "url";
   return `<div class="field cf-wide"><label for="cr-${id}">${url ? "URL" : "ชื่อสตรีม"}</label>
-    <input id="cr-${id}" class="input" data-f="source_ref" value="${esc(d.source_ref)}" ${url ? 'type="url" inputmode="url" spellcheck="false" autocomplete="off"' : ""}
+    <input id="cr-${id}" class="input" data-cf="source_ref" value="${esc(d.source_ref)}" ${url ? 'type="url" inputmode="url" spellcheck="false" autocomplete="off"' : ""}
       placeholder="${url ? "http://192.168.1.20/snapshot.jpg หรือ …/live.m3u8" : "front"}" maxlength="${url ? 512 : 128}" ${dis}>
     ${url ? `<span class="small muted" data-urlhint="${id}">${urlHint(d.source_ref)}</span>` : ""}</div>`;
 }
@@ -423,9 +423,9 @@ function camCard(d) {
           <span class="small ${t?.ok ? "ok-txt" : t?.ok === false ? "err-txt" : "muted"}" data-ctres="${id}" role="status">${t ? esc(t.msg) : d.source_type === "demo" ? "ภาพจำลองไม่ต้องทดสอบ" : ""}</span></div>
         ${d.id != null ? `<span class="small muted">รหัสสตรีม cam:${esc(d.key)}</span>` : ""}</div>
       <div class="cam-fields">
-        <div class="field"><label for="cn-${id}">ชื่อกล้อง</label><input id="cn-${id}" class="input" data-f="name" value="${esc(d.name)}" maxlength="64" required ${dis}></div>
-        <div class="field"><label for="cl-${id}">ตำแหน่ง</label><input id="cl-${id}" class="input" data-f="location" value="${esc(d.location)}" maxlength="128" ${dis}></div>
-        <div class="field cf-wide"><label for="ct-${id}">แหล่งภาพ</label><select id="ct-${id}" class="input" data-f="source_type" ${dis}>${Object.entries(SRC_TYPE).map(([k, v]) => `<option value="${k}" ${d.source_type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <div class="field"><label for="cn-${id}">ชื่อกล้อง</label><input id="cn-${id}" class="input" data-cf="name" value="${esc(d.name)}" maxlength="64" required ${dis}></div>
+        <div class="field"><label for="cl-${id}">ตำแหน่ง</label><input id="cl-${id}" class="input" data-cf="location" value="${esc(d.location)}" maxlength="128" ${dis}></div>
+        <div class="field cf-wide"><label for="ct-${id}">แหล่งภาพ</label><select id="ct-${id}" class="input" data-cf="source_type" ${dis}>${Object.entries(SRC_TYPE).map(([k, v]) => `<option value="${k}" ${d.source_type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
           <span class="small muted">${SRC_HELP[d.source_type]}</span></div>
         ${srcField(d, id, dis)}
         <fieldset class="cf-wide cam-ai"><legend>การวิเคราะห์ภาพ</legend>
@@ -434,7 +434,7 @@ function camCard(d) {
           <div class="field"><label for="cs-${id}">ถือว่าภาพขาดเมื่อเงียบ <span class="unit">วินาที</span></label><input id="cs-${id}" class="input num" type="number" min="10" max="300" data-o="stale_sec" value="${o.stale_sec}" ${dis}></div>
           ${d.source_type === "url" ? `<div class="field"><label for="cq-${id}">ภาพนิ่งดึงใหม่ทุก <span class="unit">วินาที</span></label><input id="cq-${id}" class="input num" type="number" min="1" max="60" data-o="refresh_sec" value="${o.refresh_sec}" ${dis}></div>` : ""}
         </fieldset>
-        <div class="sw-row cf-wide"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ตอนบันทึกต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-f="enabled" ${d.enabled ? "checked" : ""} ${dis} aria-label="เปิดใช้กล้อง ${esc(d.name)}"><span></span></label></div>
+        <div class="sw-row cf-wide"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ตอนบันทึกต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-cf="enabled" ${d.enabled ? "checked" : ""} ${dis} aria-label="เปิดใช้กล้อง ${esc(d.name)}"><span></span></label></div>
       </div>
     </div></section>`;
 }
@@ -495,8 +495,8 @@ function bindCamSettings(root) {
   if (!root.querySelector(".cam-list")) return;
   root.querySelectorAll("[data-cform]").forEach((card) => {
     const k = card.dataset.cform, d = cdFind(k); if (!d) return;
-    card.querySelectorAll("[data-f]").forEach((el) => {
-      const f = el.dataset.f, val = () => (el.type === "checkbox" ? el.checked : el.value);
+    card.querySelectorAll("[data-cf]").forEach((el) => {
+      const f = el.dataset.cf, val = () => (el.type === "checkbox" ? el.checked : el.value);
       el.oninput = () => { d[f] = val(); if (f === "name") card.querySelector(".card-h h2").textContent = d.name || "กล้องใหม่"; camDirtyTick(); };
       el.onchange = () => { d[f] = val(); delete CTEST[k];
         if (f === "source_type") { d.source_ref = ""; camDirtyTick(); render(); return; }
@@ -526,7 +526,7 @@ function bindCamSettings(root) {
       opts: { infer_fps: 5, infer_size: 640, stale_sec: 30, refresh_sec: 2 } });
     camDirtyTick(); render();
     const cards = document.querySelectorAll("[data-cform]"), el = cards[cards.length - 1];
-    el?.scrollIntoView({ block: "center" }); el?.querySelector('[data-f="name"]')?.select();
+    el?.scrollIntoView({ block: "center" }); el?.querySelector('[data-cf="name"]')?.select();
   };
   bindCamBar(root);
 }

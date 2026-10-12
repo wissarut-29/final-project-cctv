@@ -545,7 +545,7 @@ function bind(root) {
   root.querySelectorAll("[data-disarm]").forEach((b) => (b.onclick = () => changeMode("home")));
   root.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => (location.hash = b.dataset.go)));
   root.querySelectorAll("[data-logout]").forEach((b) => (b.onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
-  root.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
+  root.querySelectorAll("button[data-f][data-v]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
   const ack = root.querySelector("[data-ack]"); if (ack) ack.onclick = () => act(`/incidents/${DETAIL.id}/ack`);
   const res = root.querySelector("[data-resolve]"); if (res) res.onclick = () => act(`/incidents/${DETAIL.id}/resolve`);
   root.querySelectorAll("[data-verdict]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: b.dataset.verdict, reason: b.dataset.verdict === "false_positive" ? DETAIL.verdict_reason || null : null })));
