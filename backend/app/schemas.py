@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .enums import ACTIONS, BEHAVIORS
 
@@ -131,12 +133,50 @@ class ZonesSaveIn(BaseModel):
     pin: str | None = None
 
 
+SourceType = Literal["demo", "sample", "image_url", "video_url", "go2rtc"]
+URL_SOURCES = {"image_url", "video_url"}
+
+
+class CameraOpts(BaseModel):
+    """ค่าที่ pipeline ใช้ต่อกล้อง (เก็บใน settings ไม่ต้องเพิ่มคอลัมน์)"""
+    infer_fps: int = Field(default=5, ge=1, le=30)            # เฟรมต่อวินาทีที่ส่งเข้าโมเดล
+    infer_size: Literal[640, 960, 1280] = 640                 # ด้านยาวของภาพเข้าโมเดล
+    stale_sec: int = Field(default=30, ge=10, le=300)         # ไม่มีเฟรมใหม่เกินนี้ = ทางภาพใช้ไม่ได้ (สเปก: 30 วินาที)
+    refresh_sec: int = Field(default=2, ge=1, le=60)          # ภาพนิ่งจาก URL ดึงใหม่ทุกกี่วินาที
+
+
 class CameraIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     location: str | None = Field(default=None, max_length=128)
-    source_type: Literal["demo", "sample", "go2rtc"] = "demo"
-    source_ref: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.\-]*$")
+    source_type: SourceType = "demo"
+    source_ref: str | None = Field(default=None, max_length=512)
     enabled: bool = True
+    opts: CameraOpts | None = None
+    pin: str | None = None
+
+    @model_validator(mode="after")
+    def _check_ref(self):
+        ref = (self.source_ref or "").strip() or None
+        self.source_ref = ref
+        if self.source_type in URL_SOURCES:
+            if not ref:
+                raise ValueError("ใส่ URL ของภาพหรือวิดีโอ")
+            u = urlsplit(ref)
+            if u.scheme not in ("http", "https") or not u.hostname or any(ch.isspace() for ch in ref):
+                raise ValueError("URL ต้องขึ้นต้นด้วย http:// หรือ https:// (RTSP ให้ต่อผ่าน go2rtc)")
+            if u.username or u.password:
+                raise ValueError("ห้ามใส่ชื่อผู้ใช้/รหัสผ่านใน URL เพราะหน้าเว็บทุกเครื่องจะเห็น")
+        elif ref and (len(ref) > 128 or not all(ch.isalnum() and ch.isascii() or ch in "_.-" for ch in ref)):
+            raise ValueError("ชื่อไฟล์หรือชื่อสตรีมใช้ได้เฉพาะ a-z, 0-9, _ . -")
+        return self
+
+
+class CameraSaveItem(CameraIn):
+    id: int | None = None  # None = กล้องใหม่
+
+
+class CamerasSaveIn(BaseModel):
+    cameras: list[CameraSaveItem] = Field(max_length=16)
     pin: str | None = None
 
 

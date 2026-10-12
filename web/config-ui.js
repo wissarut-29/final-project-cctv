@@ -13,7 +13,8 @@ const ZK = {
   privacy_mask: { th: "บังความเป็นส่วนตัว", icon: "eye", min: 3 },
 };
 const DAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
-const SRC_TYPE = { demo: "ภาพจำลอง (ไม่มีกล้องจริง)", sample: "ไฟล์วิดีโอตัวอย่าง (web/samples)", go2rtc: "สตรีมจาก go2rtc" };
+const SRC_TYPE = { image_url: "ภาพจาก URL (ภาพนิ่ง/MJPEG)", video_url: "วิดีโอจาก URL (.mp4/.webm)", sample: "ไฟล์ในเครื่อง (web/samples)", go2rtc: "สตรีมจาก go2rtc", demo: "ภาพจำลอง (ไม่มีกล้องจริง)" };
+const IMG_RE = /\.(jpe?g|png|webp|gif)(\?|$)/i;
 const camByKey = (k) => CONFIG?.cameras.find((c) => c.key === k);
 const camById = (id) => CONFIG?.cameras.find((c) => c.id === +id);
 const loadConfig = async () => { CONFIG = await api("/config"); };
@@ -61,18 +62,41 @@ function feed(c, o = {}) {
   const online = S?.cameras_online?.[c.key] ?? true;
   const det = o.det !== false && S?.last_detection?.source === `cam:${c.key}` ? S.last_detection : null;
   let media = "", srcBadge = "";
-  if (c.source_type === "sample" && c.source_ref) { media = `<video class="feed-media" src="samples/${esc(c.source_ref)}" autoplay muted loop playsinline data-fallback="${c.key}"></video>`; srcBadge = "วิดีโอตัวอย่าง"; }
+  const ref = (c.source_ref || "").trim();
+  const vid = (src) => `<video class="feed-media" src="${esc(src)}" autoplay muted loop playsinline data-media></video>`;
+  const img = (src, every) => `<img class="feed-media" src="${esc(src)}" alt="" data-media ${every ? `data-refresh="${every}"` : ""}>`;
+  if (c.source_type === "sample" && ref) { media = IMG_RE.test(ref) ? img(`samples/${ref}`) : vid(`samples/${ref}`); srcBadge = "ไฟล์ในเครื่อง"; }
+  else if (c.source_type === "image_url" && ref) { media = img(ref, c.opts?.refresh_sec || 2); srcBadge = "ภาพจาก URL"; }
+  else if (c.source_type === "video_url" && ref) { media = vid(ref); srcBadge = "วิดีโอจาก URL"; }
+  else if (URL_KIND(c.source_type) || c.source_type === "sample") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
   else if (c.source_type === "go2rtc") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ต่อ go2rtc</b><br><span class="small" style="opacity:.85">สตรีม "${esc(c.source_ref || c.key)}" จะแสดงเมื่อติดตั้งกล้องจริง</span></div></div>`; srcBadge = "go2rtc"; }
   else { media = `<canvas class="feed-media" data-sim="${c.key}"></canvas>`; srcBadge = "ภาพจำลอง"; }
   return `<div class="cam" data-feed="${c.key}">
     ${c.key === "front" ? '<div class="photo" data-photo></div>' : ""}${scene(c.key)}${media}
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === true ? zoneShapes(c.zones) : o.zones === false ? "" : privacyShapes(c.zones)}${det ? detBox(det) : ""}</svg>
-    ${!online && c.enabled ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
-    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : c.source_type === "sample" ? "เล่นวิดีโอตัวอย่าง" : c.source_type === "go2rtc" ? "รอเชื่อมต่อ" : "สาธิต"} · ${esc(c.name)}</span>
+    <div class="offline media-err">${ic("wifi-off", "lg")}<div><b>เปิดแหล่งภาพไม่ได้</b><br><span class="small" style="opacity:.85">ตรวจ URL หรือเครือข่าย แล้วกดทดสอบภาพ</span></div></div>
+    ${!online && c.enabled && c.id != null ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
+    <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : { sample: "ไฟล์ในเครื่อง", image_url: "ภาพจาก URL", video_url: "วิดีโอจาก URL", go2rtc: "รอเชื่อมต่อ" }[c.source_type] || "สาธิต"} · ${esc(c.name || "กล้องใหม่")}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
     <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
   </div>`;
 }
+
+const URL_KIND = (t) => t === "image_url" || t === "video_url";
+/* แหล่งภาพโหลดไม่ได้ → แสดงข้อความในกรอบภาพแทนภาพแตก · ภาพจาก URL ดึงใหม่ตามรอบ */
+addEventListener("error", (e) => { const m = e.target; if (m?.matches?.("[data-media]")) m.closest(".cam")?.setAttribute("data-err", ""); }, true);
+addEventListener("load", (e) => { const m = e.target; if (m?.matches?.("img[data-media]")) m.closest(".cam")?.removeAttribute("data-err"); }, true);
+addEventListener("loadeddata", (e) => { const m = e.target; if (m?.matches?.("video[data-media]")) m.closest(".cam")?.removeAttribute("data-err"); }, true);
+setInterval(() => {
+  const t = Date.now();
+  document.querySelectorAll("img[data-refresh]").forEach((m) => {
+    const failing = m.closest(".cam")?.hasAttribute("data-err"); // โหลดไม่ได้ → ลองใหม่ห่างขึ้น ไม่ยิงถี่
+    const every = Math.max(+m.dataset.refresh * 1000, failing ? 15000 : 0), last = +(m.dataset.at || 0);
+    if (t - last < every || !m.complete) return;
+    const base = m.dataset.base || (m.dataset.base = m.getAttribute("src"));
+    m.dataset.at = t; m.src = `${base}${base.includes("?") ? "&" : "?"}_t=${t}`;
+  });
+}, 1000);
 
 /* ภาพจำลอง: กรอบตรวจจับเคลื่อนที่เอง (คนเดินผ่านนอกรั้ว = ปกติ) ให้เห็นว่าภาพยังสดอยู่ */
 const SIM_PATH = {
@@ -156,7 +180,7 @@ const owner = () => ME.role === "owner";
 /* --- รั้วเสมือนและพื้นที่ --- */
 function zedInit(camId) {
   const c = camById(camId) || CONFIG.cameras[0];
-  ZED = { camId: c.id, zones: clone(c.zones || []), sel: (c.zones || []).length ? 0 : null, vsel: null, adding: null, draft: [], dirty: false, drag: null };
+  ZED = { camId: c.id, zones: clone(c.zones || []), sel: (c.zones || []).length ? 0 : null, vsel: null, adding: null, draft: [], dirty: false, drag: null, move: null };
 }
 function zedDirty() { ZED.dirty = true; DIRTY = "พื้นที่ที่แก้ยังไม่ได้บันทึก"; const s = document.getElementById("ze-state"); if (s) s.innerHTML = zedStateText(); }
 const zedStateText = () => ZED.dirty ? `<span style="color:var(--amber);font-weight:600">${ic("info", "sm")} ยังไม่ได้บันทึก</span>` : `<span class="muted">ตัวตรวจจับใช้พื้นที่ฉบับที่ ${CONFIG.version}</span>`;
@@ -176,7 +200,7 @@ function tabZones() {
       <div class="ze-stage">${feed(c, { zones: false, det: false, still: true, badge: false })}
         <svg id="ze-svg" class="ze-svg ${ZED.adding ? "adding" : ""}" viewBox="0 0 1600 900" preserveAspectRatio="none" role="application" aria-label="พื้นที่บนภาพกล้อง ลากจุดเพื่อแก้รูปร่าง">${zedSvg()}</svg>
       </div>
-      <div class="card-b small muted" style="border-top:1px solid var(--line)">ลากจุดสีขาวเพื่อย้าย · คลิกจุดเล็กกลางเส้นเพื่อเพิ่มจุด · เลือกจุดแล้วกด Delete เพื่อลบ · พิกัดเก็บเป็นสัดส่วน 0–1 ของภาพ ใช้ได้ทุกความละเอียด</div>
+      <div class="card-b small muted" style="border-top:1px solid var(--line)"><b>ลากในพื้นที่</b>เพื่อย้ายทั้งพื้นที่ · ลากจุดสีขาวเพื่อปรับรูปร่าง · คลิกจุดเล็กกลางเส้นเพื่อเพิ่มจุด · ปุ่มลูกศรเลื่อนทีละนิด (กด Shift ค้างเลื่อนไกลขึ้น) · เลือกจุดแล้วกด Delete เพื่อลบจุด</div>
     </section>
     <div class="stack">
       <section class="card"><div class="card-h"><h2>พื้นที่ของกล้องนี้</h2><span class="act small muted">${ZED.zones.length} พื้นที่</span></div>
@@ -241,11 +265,28 @@ function bindZones(root) {
     if (!ed) { if (t?.dataset.zi != null) { ZED.sel = +t.dataset.zi; render(); } return; }
     if (t?.dataset.vi != null) { ZED.vsel = +t.dataset.vi; ZED.drag = ZED.vsel; svg.setPointerCapture(e.pointerId); drawZed(); }
     else if (t?.dataset.mi != null) { const i = +t.dataset.mi; z().points.splice(i + 1, 0, p); ZED.vsel = ZED.drag = i + 1; svg.setPointerCapture(e.pointerId); zedDirty(); drawZed(); }
-    else if (t?.dataset.zi != null) { ZED.sel = +t.dataset.zi; ZED.vsel = null; render(); }
+    else if (t?.dataset.zi != null) {
+      const i = +t.dataset.zi, changedSel = ZED.sel !== i;
+      ZED.sel = i; ZED.vsel = null; ZED.move = { start: p, orig: clone(ZED.zones[i].points), moved: false, changedSel };
+      svg.setPointerCapture(e.pointerId); svg.classList.add("moving"); drawZed();
+    }
     else if (ZED.sel != null) { ZED.sel = null; ZED.vsel = null; render(); }
   };
-  svg.onpointermove = (e) => { if (ZED.drag == null) return; z().points[ZED.drag] = relPt(e, svg); zedDirty(); drawZed(); };
-  svg.onpointerup = () => { if (ZED.drag != null) { ZED.drag = null; render(); } };
+  svg.onpointermove = (e) => {
+    if (ZED.move) {
+      const m = ZED.move, p = relPt(e, svg), xs = m.orig.map((q) => q[0]), ys = m.orig.map((q) => q[1]);
+      const dx = Math.min(1 - Math.max(...xs), Math.max(-Math.min(...xs), p[0] - m.start[0]));
+      const dy = Math.min(1 - Math.max(...ys), Math.max(-Math.min(...ys), p[1] - m.start[1]));
+      if (!m.moved && Math.hypot(dx, dy) < 0.004) return; // คลิกเลือกเฉย ๆ ไม่นับว่าย้าย
+      m.moved = true; z().points = m.orig.map(([x, y]) => [Math.round((x + dx) * 10000) / 10000, Math.round((y + dy) * 10000) / 10000]);
+      zedDirty(); drawZed(); return;
+    }
+    if (ZED.drag == null) return; z().points[ZED.drag] = relPt(e, svg); zedDirty(); drawZed();
+  };
+  svg.onpointerup = svg.onpointercancel = () => {
+    if (ZED.move) { const m = ZED.move; ZED.move = null; svg.classList.remove("moving"); if (m.moved || m.changedSel) render(); return; }
+    if (ZED.drag != null) { ZED.drag = null; render(); }
+  };
   const cam = root.querySelector("#ze-cam"); if (cam) cam.onchange = () => {
     if (ZED.dirty && !confirm("พื้นที่ของกล้องนี้ยังไม่ได้บันทึก ทิ้งการแก้แล้วเปลี่ยนกล้อง?")) { cam.value = ZED.camId; return; }
     store.set("zedCam", +cam.value); zedInit(+cam.value); DIRTY = null; render(); };
@@ -274,47 +315,163 @@ addEventListener("keydown", (e) => {
   if (ZED.adding && e.key === "Enter") { e.preventDefault(); finishAdd(); }
   else if (ZED.adding && e.key === "Escape") { ZED.adding = null; ZED.draft = []; render(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && ZED.vsel != null && owner()) { e.preventDefault(); zedDelVertex(); }
+  else if (e.key.startsWith("Arrow") && ZED.sel != null && !ZED.adding && owner()) {
+    e.preventDefault();
+    const st = e.shiftKey ? 0.02 : 0.004, dx = e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0, dy = e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0;
+    const z = ZED.zones[ZED.sel], pts = ZED.vsel != null ? [z.points[ZED.vsel]] : z.points;
+    const cx = Math.min(1 - Math.max(...pts.map((q) => q[0])), Math.max(-Math.min(...pts.map((q) => q[0])), dx));
+    const cy = Math.min(1 - Math.max(...pts.map((q) => q[1])), Math.max(-Math.min(...pts.map((q) => q[1])), dy));
+    pts.forEach((q) => { q[0] = Math.round((q[0] + cx) * 10000) / 10000; q[1] = Math.round((q[1] + cy) * 10000) / 10000; });
+    zedDirty(); drawZed();
+  }
 }, true);
 
-/* --- กล้อง --- */
-function camForm(c) {
-  const id = c ? c.id : "new", dis = owner() ? "" : "disabled";
-  return `<div class="cam-form" data-cform="${id}">
-    <div class="field"><label for="cn-${id}">ชื่อกล้อง</label><input id="cn-${id}" class="input" data-f="name" value="${esc(c?.name || "")}" maxlength="64" ${dis}></div>
-    <div class="field"><label for="cl-${id}">ตำแหน่ง</label><input id="cl-${id}" class="input" data-f="location" value="${esc(c?.location || "")}" maxlength="128" ${dis}></div>
-    <div class="field"><label for="ct-${id}">แหล่งภาพ</label><select id="ct-${id}" class="input" data-f="source_type" ${dis}>${Object.entries(SRC_TYPE).map(([k, v]) => `<option value="${k}" ${(c?.source_type || "demo") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-    <div class="field"><label for="cr-${id}">ชื่อไฟล์หรือชื่อสตรีม</label><input id="cr-${id}" class="input" data-f="source_ref" value="${esc(c?.source_ref || "")}" placeholder="เช่น front.mp4 หรือ front" maxlength="128" ${dis}></div>
-  </div>`;
+/* --- กล้อง: แก้ทุกตัวในร่างเดียว บันทึกด้วยปุ่มเดียว · ร่างอยู่ใน CDRAFT จึงไม่หายเมื่อหน้าวาดใหม่ --- */
+let CDRAFT = null, SAMPLES = null, CTEST = {};
+const camPick = (c) => ({ id: c.id, key: c.key, name: c.name, location: c.location || "", source_type: c.source_type, source_ref: c.source_ref || "",
+  enabled: c.enabled, is_demo: c.is_demo, zones: c.zones || [], opts: { ...c.opts } });
+const camPayload = (d) => ({ id: d.id, name: d.name.trim(), location: d.location.trim() || null, source_type: d.source_type,
+  source_ref: d.source_ref.trim() || null, enabled: d.enabled, opts: d.opts });
+const cdraftInit = () => { CDRAFT = CONFIG.cameras.map(camPick); CTEST = {}; };
+const cdraftChanged = () => {
+  if (!CDRAFT) return [];
+  const orig = Object.fromEntries(CONFIG.cameras.map((c) => [c.id, JSON.stringify(camPayload(camPick(c)))]));
+  return CDRAFT.filter((d) => d.id == null || orig[d.id] !== JSON.stringify(camPayload(d)));
+};
+const cdFind = (k) => CDRAFT.find((d) => String(d.id ?? d.key) === String(k));
+const SRC_HELP = {
+  demo: "ภาพจำลองในเบราว์เซอร์ ไม่ต้องตั้งค่าเพิ่ม",
+  sample: "เลือกไฟล์วิดีโอหรือภาพที่วางไว้ในโฟลเดอร์ web/samples",
+  image_url: "ลิงก์ภาพนิ่งหรือ MJPEG จากกล้องหรือเครื่องในบ้าน ระบบดึงภาพใหม่ตามรอบที่ตั้ง",
+  video_url: "ลิงก์ไฟล์วิดีโอ .mp4 หรือ .webm ที่เบราว์เซอร์เล่นได้",
+  go2rtc: "ชื่อสตรีมที่ตั้งไว้ใน go2rtc (RTSP ของกล้องตั้งที่ go2rtc ไม่ใช่ที่นี่)",
+};
+function srcField(d, id, dis) {
+  const t = d.source_type;
+  if (t === "demo") return "";
+  if (t === "sample") {
+    const items = SAMPLES?.items || [];
+    if (!items.length) return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><input id="cr-${id}" class="input" data-f="source_ref" value="${esc(d.source_ref)}" placeholder="เช่น front.mp4" maxlength="128" ${dis}><span class="small muted">${SAMPLES ? "ยังไม่มีไฟล์ในโฟลเดอร์ web/samples · วางไฟล์แล้วโหลดหน้าใหม่" : "กำลังโหลดรายชื่อไฟล์…"}</span></div>`;
+    const has = items.includes(d.source_ref);
+    return `<div class="field cf-wide"><label for="cr-${id}">ไฟล์ใน web/samples</label><select id="cr-${id}" class="input" data-f="source_ref" ${dis}>
+      <option value="" ${d.source_ref ? "" : "selected"}>— เลือกไฟล์ —</option>${!has && d.source_ref ? `<option value="${esc(d.source_ref)}" selected>${esc(d.source_ref)} (ไม่พบไฟล์)</option>` : ""}
+      ${items.map((f) => `<option value="${esc(f)}" ${f === d.source_ref ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></div>`;
+  }
+  const url = t === "image_url" || t === "video_url";
+  return `<div class="field cf-wide"><label for="cr-${id}">${url ? "URL" : "ชื่อสตรีม"}</label>
+    <input id="cr-${id}" class="input" data-f="source_ref" value="${esc(d.source_ref)}" ${url ? 'type="url" inputmode="url" spellcheck="false" autocomplete="off"' : ""}
+      placeholder="${t === "image_url" ? "http://192.168.1.20/snapshot.jpg" : t === "video_url" ? "https://…/front.mp4" : "front"}" maxlength="${url ? 512 : 128}" ${dis}>
+    ${url ? `<span class="small muted">ห้ามใส่รหัสผ่านใน URL · ถ้าเปิดแดชบอร์ดผ่าน https เบราว์เซอร์จะบล็อกลิงก์ http</span>` : ""}</div>`;
+}
+function camCard(d) {
+  const id = d.id ?? d.key, own = owner(), dis = own ? "" : "disabled", o = d.opts;
+  const st = d.id == null ? ["lv-NORMAL", "ยังไม่ได้บันทึก"] : !d.enabled ? ["lv-NORMAL", "ปิดใช้งาน"] : S?.cameras_online?.[d.key] ? ["lv-OK", "ออนไลน์"] : ["lv-INTRUDER", "ขาดการติดต่อ"];
+  const t = CTEST[id];
+  return `<section class="card cam-card" data-cform="${id}" aria-label="${esc(d.name || "กล้องใหม่")}">
+    <div class="card-h"><h2>${esc(d.name || "กล้องใหม่")}</h2>${d.is_demo ? `<span class="tag test">${ic("flask", "sm")}กล้องสาธิต</span>` : ""}
+      <span class="chip ${st[0]}">${st[1]}</span>
+      ${own ? `<button class="btn sm ghost-danger act" type="button" data-cdel="${id}">${ic("trash", "sm")}ลบกล้อง</button>` : ""}</div>
+    <div class="card-b cam-set">
+      <div class="cam-side"><div class="cam-prev" data-pv="${id}">${feed(d, { badge: false })}</div>
+        <div class="cam-test"><button class="btn sm" type="button" data-ctest="${id}" ${d.source_type === "demo" ? "disabled" : ""}>${ic("video", "sm")}ทดสอบภาพ</button>
+          <span class="small ${t?.ok ? "ok-txt" : t?.ok === false ? "err-txt" : "muted"}" data-ctres="${id}" role="status">${t ? esc(t.msg) : d.source_type === "demo" ? "ภาพจำลองไม่ต้องทดสอบ" : ""}</span></div>
+        ${d.id != null ? `<span class="small muted">รหัสสตรีม cam:${esc(d.key)}</span>` : ""}</div>
+      <div class="cam-fields">
+        <div class="field"><label for="cn-${id}">ชื่อกล้อง</label><input id="cn-${id}" class="input" data-f="name" value="${esc(d.name)}" maxlength="64" required ${dis}></div>
+        <div class="field"><label for="cl-${id}">ตำแหน่ง</label><input id="cl-${id}" class="input" data-f="location" value="${esc(d.location)}" maxlength="128" ${dis}></div>
+        <div class="field cf-wide"><label for="ct-${id}">แหล่งภาพ</label><select id="ct-${id}" class="input" data-f="source_type" ${dis}>${Object.entries(SRC_TYPE).map(([k, v]) => `<option value="${k}" ${d.source_type === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+          <span class="small muted">${SRC_HELP[d.source_type]}</span></div>
+        ${srcField(d, id, dis)}
+        <fieldset class="cf-wide cam-ai"><legend>การวิเคราะห์ภาพ</legend>
+          <div class="field"><label for="cf-${id}">เฟรมเข้าโมเดล <span class="unit">ต่อวินาที</span></label><input id="cf-${id}" class="input num" type="number" min="1" max="30" data-o="infer_fps" value="${o.infer_fps}" ${dis}></div>
+          <div class="field"><label for="cz-${id}">ขนาดภาพเข้าโมเดล</label><select id="cz-${id}" class="input" data-o="infer_size" ${dis}>${[640, 960, 1280].map((s) => `<option value="${s}" ${o.infer_size === s ? "selected" : ""}>${s} px${s === 640 ? " (เร็ว)" : s === 1280 ? " (เห็นไกล)" : ""}</option>`).join("")}</select></div>
+          <div class="field"><label for="cs-${id}">ถือว่าภาพขาดเมื่อเงียบ <span class="unit">วินาที</span></label><input id="cs-${id}" class="input num" type="number" min="10" max="300" data-o="stale_sec" value="${o.stale_sec}" ${dis}></div>
+          ${d.source_type === "image_url" ? `<div class="field"><label for="cq-${id}">ดึงภาพใหม่ทุก <span class="unit">วินาที</span></label><input id="cq-${id}" class="input num" type="number" min="1" max="60" data-o="refresh_sec" value="${o.refresh_sec}" ${dis}></div>` : ""}
+        </fieldset>
+        <div class="sw-row cf-wide"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ตอนบันทึกต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-f="enabled" ${d.enabled ? "checked" : ""} ${dis} aria-label="เปิดใช้กล้อง ${esc(d.name)}"><span></span></label></div>
+      </div>
+    </div></section>`;
+}
+function camSaveBar() {
+  const ch = cdraftChanged(), n = ch.length, off = ch.some((d) => d.id != null && camById(d.id)?.enabled && !d.enabled);
+  return `<div class="savebar" id="cam-savebar" data-on="${n > 0}">
+    <span class="small sb-txt" role="status">${n ? `<b>แก้ไขแล้ว ${n} กล้อง</b> ยังไม่ได้บันทึก${off ? " · มีการปิดกล้อง ต้องใส่ PIN" : ""}` : `<span class="muted">บันทึกครบแล้ว · ตัวตรวจจับใช้ฉบับที่ ${CONFIG.version}</span>`}</span>
+    <button class="btn" type="button" data-cdiscard ${n ? "" : "disabled"}>ยกเลิกการแก้</button>
+    <button class="btn primary" type="button" data-csaveall ${n ? "" : "disabled"}>${off ? ic("lock", "sm") : ""}บันทึก${off ? " (ใส่ PIN)" : ""}</button></div>`;
 }
 function tabCameras() {
-  return `<div class="stack">
-    ${CONFIG.cameras.map((c) => `<section class="card"><div class="card-h"><h2>${esc(c.name)}</h2>${c.is_demo ? `<span class="tag test">${ic("flask", "sm")}กล้องสาธิต</span>` : ""}
-      <span class="act chip ${!c.enabled ? "lv-NORMAL" : S?.cameras_online?.[c.key] ? "lv-OK" : "lv-INTRUDER"}">${!c.enabled ? "ปิดใช้งาน" : S?.cameras_online?.[c.key] ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
-      <div class="card-b cam-set"><div class="cam-prev">${feed(c, { badge: false })}</div>
-        <div class="stack">${camForm(c)}
-          <div class="sw-row" style="border:0;padding:0"><div class="txt"><b>เปิดใช้กล้องนี้</b><span>ปิดกล้องถือเป็นการลดการป้องกัน ต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" data-cen="${c.id}" ${c.enabled ? "checked" : ""} ${owner() ? "" : "disabled"} aria-label="เปิดใช้กล้อง ${esc(c.name)}"><span></span></label></div>
-          ${owner() ? `<div class="row"><button class="btn primary" type="button" data-csave="${c.id}">บันทึก</button><button class="btn" type="button" data-cdel="${c.id}" style="color:var(--red)">${ic("trash", "sm")}ลบกล้อง</button><span class="small muted">รหัสสตรีม cam:${esc(c.key)}</span></div>` : ""}
-        </div></div></section>`).join("")}
-    ${owner() ? `<section class="card"><div class="card-h"><h2>เพิ่มกล้อง</h2></div><div class="card-b stack">${camForm(null)}<div><button class="btn primary" type="button" data-cadd>${ic("plus", "sm")}เพิ่มกล้อง</button></div>
-      <p class="note">${ic("info", "sm")}ไม่เก็บรหัสผ่านกล้องหรือ RTSP URL ในระบบ · ตั้งค่าการเชื่อมกล้องที่ go2rtc แล้วใส่แค่ชื่อสตรีมที่นี่ · ไฟล์วิดีโอตัวอย่างวางที่โฟลเดอร์ web/samples</p></div></section>` : ""}
+  if (!CDRAFT) cdraftInit();
+  if (!SAMPLES && owner()) { SAMPLES = { items: [], loading: true }; api("/config/samples").then((r) => { SAMPLES = r; if (CDRAFT?.some((d) => d.source_type === "sample")) render(); }).catch(() => { SAMPLES = { items: [] }; }); }
+  return `<div class="stack cam-list">
+    ${CDRAFT.map(camCard).join("")}
+    ${owner() ? `<button class="btn add-cam" type="button" data-cadd>${ic("plus", "sm")}เพิ่มกล้อง</button>
+      <p class="note">${ic("info", "sm")}ระบบไม่เก็บรหัสผ่านกล้อง · กล้อง RTSP ให้ตั้งที่ go2rtc แล้วเลือกแหล่งภาพเป็น "สตรีมจาก go2rtc"</p>${camSaveBar()}` : ""}
   </div>`;
 }
-function readCam(root, id) {
-  const f = root.querySelector(`[data-cform="${id}"]`), v = (k) => f.querySelector(`[data-f="${k}"]`).value.trim();
-  return { name: v("name"), location: v("location") || null, source_type: v("source_type"), source_ref: v("source_ref") || null };
+const camDirtyTick = () => { DIRTY = cdraftChanged().length ? "การตั้งค่ากล้องยังไม่ได้บันทึก" : null; const b = document.getElementById("cam-savebar"); if (b) { b.outerHTML = camSaveBar(); bindCamBar(document.getElementById("root")); } };
+const camPreview = (k) => { const d = cdFind(k), pv = document.querySelector(`[data-pv="${k}"]`); if (d && pv) pv.innerHTML = feed(d, { badge: false }); };
+function testSource(d) {
+  const url = d.source_type === "sample" ? `samples/${d.source_ref}` : d.source_ref, t0 = performance.now();
+  return new Promise((res) => {
+    if (!d.source_ref) return res({ ok: false, msg: "ยังไม่ได้ใส่แหล่งภาพ" });
+    if (d.source_type === "go2rtc") return res({ ok: false, msg: "ยังไม่ได้ต่อ go2rtc ทดสอบจากหน้านี้ไม่ได้" });
+    const isImg = d.source_type === "image_url" || IMG_RE.test(d.source_ref);
+    const el = isImg ? new Image() : document.createElement("video");
+    const done = (r) => { clearTimeout(to); el.onload = el.onerror = el.onloadedmetadata = null; el.removeAttribute("src"); res(r); };
+    const to = setTimeout(() => done({ ok: false, msg: "หมดเวลา 8 วินาที ยังไม่ได้ภาพ" }), 8000);
+    const okMsg = (w, h) => ({ ok: true, msg: `ได้ภาพ ${w}×${h} ใน ${Math.round(performance.now() - t0)} มิลลิวินาที` });
+    if (isImg) { el.onload = () => done(okMsg(el.naturalWidth, el.naturalHeight)); el.onerror = () => done({ ok: false, msg: "เปิดภาพไม่ได้ ตรวจ URL หรือเครือข่าย" }); }
+    else { el.muted = true; el.preload = "metadata"; el.onloadedmetadata = () => done(okMsg(el.videoWidth, el.videoHeight)); el.onerror = () => done({ ok: false, msg: "เล่นวิดีโอไม่ได้ ตรวจ URL หรือชนิดไฟล์ (.mp4/.webm)" }); }
+    el.src = url;
+  });
+}
+function bindCamBar(root) {
+  const dc = root.querySelector("[data-cdiscard]"); if (dc) dc.onclick = () => { cdraftInit(); DIRTY = null; render(); };
+  const sv = root.querySelector("[data-csaveall]"); if (sv) sv.onclick = () => {
+    const ch = cdraftChanged(), bad = ch.find((d) => !d.name.trim());
+    if (bad) return toast({ app: "sys", title: "บันทึกไม่ได้", body: "ทุกกล้องต้องมีชื่อ" });
+    const off = ch.some((d) => d.id != null && camById(d.id)?.enabled && !d.enabled);
+    const go = async (pin) => { CONFIG = await api("/cameras", { method: "PUT", body: { cameras: ch.map(camPayload), pin } }); cdraftInit(); DIRTY = null; render(); toast({ app: "sys", title: "บันทึกกล้องแล้ว", body: `ตัวตรวจจับใช้ฉบับที่ ${CONFIG.version}` }); };
+    if (off) pinModal("บันทึกกล้อง", "มีการปิดกล้อง ถือเป็นการลดการป้องกัน ต้องใส่ PIN", go); else go(null).catch(showErr);
+  };
 }
 function bindCamSettings(root) {
-  root.querySelectorAll("[data-csave]").forEach((b) => (b.onclick = () => {
-    const id = +b.dataset.csave, c = camById(id), en = root.querySelector(`[data-cen="${id}"]`).checked, body = { ...readCam(root, id), enabled: en };
-    const go = async (pin) => { await api(`/cameras/${id}`, { method: "PUT", body: { ...body, pin } }); await loadConfig(); render(); toast({ app: "sys", title: "บันทึกกล้องแล้ว", body: body.name }); };
-    if (c.enabled && !en) pinModal("ปิดกล้อง", `ปิด "${c.name}" ถือเป็นการลดการป้องกัน ต้องใส่ PIN`, go); else go(null).catch(showErr);
+  if (!root.querySelector(".cam-list")) return;
+  root.querySelectorAll("[data-cform]").forEach((card) => {
+    const k = card.dataset.cform, d = cdFind(k); if (!d) return;
+    card.querySelectorAll("[data-f]").forEach((el) => {
+      const f = el.dataset.f, val = () => (el.type === "checkbox" ? el.checked : el.value);
+      el.oninput = () => { d[f] = val(); if (f === "name") card.querySelector(".card-h h2").textContent = d.name || "กล้องใหม่"; camDirtyTick(); };
+      el.onchange = () => { d[f] = val(); delete CTEST[k];
+        if (f === "source_type") { d.source_ref = ""; camDirtyTick(); render(); return; }
+        if (f === "source_ref" || f === "enabled") camPreview(k);
+        const r = card.querySelector(`[data-ctres="${k}"]`); if (r) { r.className = "small muted"; r.textContent = ""; }
+        camDirtyTick(); };
+    });
+    card.querySelectorAll("[data-o]").forEach((el) => (el.oninput = el.onchange = () => {
+      const f = el.dataset.o, lim = { infer_fps: [1, 30], stale_sec: [10, 300], refresh_sec: [1, 60] }[f];
+      let v = +el.value; if (lim && el.value !== "") v = Math.min(lim[1], Math.max(lim[0], Math.round(v)));
+      if (el.value !== "" && !Number.isNaN(v)) d.opts[f] = v; camDirtyTick();
+    }));
+  });
+  root.querySelectorAll("[data-ctest]").forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.ctest, out = root.querySelector(`[data-ctres="${k}"]`); b.disabled = true; out.className = "small muted"; out.textContent = "กำลังทดสอบ…";
+    const r = await testSource(cdFind(k)); CTEST[k] = r; b.disabled = false; out.className = `small ${r.ok ? "ok-txt" : "err-txt"}`; out.textContent = r.msg;
   }));
-  root.querySelectorAll("[data-cdel]").forEach((b) => (b.onclick = () => { const c = camById(b.dataset.cdel);
-    pinModal("ลบกล้อง", `ลบ "${c.name}" และพื้นที่ทั้งหมดของกล้องนี้ ย้อนกลับไม่ได้`, async (pin) => { await api(`/cameras/${c.id}`, { method: "DELETE", body: { pin } }); await loadConfig(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: c.name }); }); }));
-  const add = root.querySelector("[data-cadd]"); if (add) add.onclick = async () => {
-    const body = readCam(root, "new"); if (!body.name) return toast({ app: "sys", title: "ใส่ชื่อกล้องก่อน", body: "" });
-    try { await api("/cameras", { method: "POST", body: { ...body, enabled: true } }); await loadConfig(); render(); toast({ app: "sys", title: "เพิ่มกล้องแล้ว", body: body.name }); } catch (e) { showErr(e); }
+  root.querySelectorAll("[data-cdel]").forEach((b) => (b.onclick = () => { const k = b.dataset.cdel, d = cdFind(k);
+    if (d.id == null) { CDRAFT = CDRAFT.filter((x) => x !== d); camDirtyTick(); return render(); }
+    pinModal("ลบกล้อง", `ลบ "${d.name}" และพื้นที่ทั้งหมดของกล้องนี้ทันที ย้อนกลับไม่ได้`, async (pin) => {
+      await api(`/cameras/${d.id}`, { method: "DELETE", body: { pin } }); await loadConfig();
+      CDRAFT = CDRAFT.filter((x) => x.id !== d.id); camDirtyTick(); render(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: d.name }); }); }));
+  const add = root.querySelector("[data-cadd]"); if (add) add.onclick = () => {
+    const n = CDRAFT.filter((d) => d.id == null).length + 1;
+    CDRAFT.push({ id: null, key: `new${Date.now()}`, name: `กล้องใหม่ ${n}`, location: "", source_type: "image_url", source_ref: "", enabled: true, is_demo: false, zones: [],
+      opts: { infer_fps: 5, infer_size: 640, stale_sec: 30, refresh_sec: 2 } });
+    camDirtyTick(); render();
+    const cards = document.querySelectorAll("[data-cform]"), el = cards[cards.length - 1];
+    el?.scrollIntoView({ block: "center" }); el?.querySelector('[data-f="name"]')?.select();
   };
+  bindCamBar(root);
 }
 
 /* --- การตรวจจับ --- */
@@ -440,9 +597,10 @@ let LAST_HASH = location.hash, SKIP_HASH = false;
 addEventListener("hashchange", (e) => {
   if (SKIP_HASH) { SKIP_HASH = false; e.stopImmediatePropagation(); return; }
   if (DIRTY && !confirm(`${DIRTY} ออกจากหน้านี้และทิ้งการแก้?`)) { e.stopImmediatePropagation(); SKIP_HASH = true; location.hash = LAST_HASH; return; }
-  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; }
+  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; CDRAFT = null; }
   if (!location.hash.startsWith("#/settings/zones")) ZED = null;
   if (!location.hash.startsWith("#/settings/schedule")) SDRAFT = null;
+  if (!location.hash.startsWith("#/settings/cameras")) { CDRAFT = null; SAMPLES = null; }
   LAST_HASH = location.hash;
 });
 addEventListener("beforeunload", (e) => { if (DIRTY) { e.preventDefault(); e.returnValue = ""; } });

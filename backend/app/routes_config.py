@@ -12,7 +12,8 @@ from .auth import check_pin, client_ip, current_user, err, require_role
 from .db import get_db
 from .models import Camera, ModeSchedule, User, Zone
 from .pipeline_in import push_status
-from .schemas import CameraIn, PinIn, DetectionIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
+from .config import settings
+from .schemas import CameraIn, CameraOpts, CamerasSaveIn, PinIn, DetectionIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
 from .security import hash_secret, weak_pin
 from .services import audit, get_setting, set_setting
 from .ws import hub
@@ -34,9 +35,14 @@ def bump_version(db: Session) -> int:
     return v
 
 
-def camera_dict(c: Camera, zones: list[Zone] | None = None) -> dict:
+def cam_opts(db: Session, key: str) -> dict:
+    return CameraOpts(**(get_setting(db, f"cam_opts:{key}") or {})).model_dump()
+
+
+def camera_dict(c: Camera, zones: list[Zone] | None = None, opts: dict | None = None) -> dict:
     d = {"id": c.id, "key": c.key, "name": c.name, "location": c.location, "source_type": c.source_type,
-         "source_ref": c.source_ref, "enabled": c.enabled, "is_demo": c.is_demo, "sort": c.sort}
+         "source_ref": c.source_ref, "enabled": c.enabled, "is_demo": c.is_demo, "sort": c.sort,
+         "opts": opts or CameraOpts().model_dump()}
     if zones is not None:
         d["zones"] = [zone_dict(z) for z in zones]
     return d
@@ -51,7 +57,7 @@ def full_config(db: Session) -> dict:
     cams = db.scalars(select(Camera).order_by(Camera.sort, Camera.id)).all()
     zones = db.scalars(select(Zone).order_by(Zone.sort, Zone.id)).all()
     return {"version": int(get_setting(db, "config_version") or 0), "detection": detection(db),
-            "cameras": [camera_dict(c, [z for z in zones if z.camera_id == c.id]) for c in cams]}
+            "cameras": [camera_dict(c, [z for z in zones if z.camera_id == c.id], cam_opts(db, c.key)) for c in cams]}
 
 
 async def changed(db: Session, what: str):
@@ -71,7 +77,7 @@ def get_config(user: User = Depends(current_user), db: Session = Depends(get_db)
 def _key(name: str, db: Session) -> str:
     base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "cam"
     n = db.scalar(select(func.count(Camera.id))) or 0
-    key = base[:20] if base != "cam" else f"cam{n + 1}"
+    key = base[:20] if base[0].isalpha() and base != "cam" else f"cam{n + 1}"  # ชื่อไทยล้วน → cam<n>
     while db.scalars(select(Camera).where(Camera.key == key)).first():
         n += 1
         key = f"{base[:16]}{n}"
@@ -81,13 +87,26 @@ def _key(name: str, db: Session) -> str:
 @router.post("/cameras")
 async def add_camera(body: CameraIn, request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
     sort = (db.scalar(select(func.max(Camera.sort))) or 0) + 1
+    c = _create_camera(db, body, sort)
+    audit(db, user.id, "camera.add", c.key, ip=client_ip(request))
+    await changed(db, "cameras")
+    return camera_dict(c, [], cam_opts(db, c.key))
+
+
+def _create_camera(db: Session, body: CameraIn, sort: int) -> Camera:
     c = Camera(key=_key(body.name, db), name=body.name, location=body.location, source_type=body.source_type,
                source_ref=body.source_ref, enabled=body.enabled, sort=sort)
     db.add(c)
     db.flush()
-    audit(db, user.id, "camera.add", c.key, ip=client_ip(request))
-    await changed(db, "cameras")
-    return camera_dict(c, [])
+    if body.opts:
+        set_setting(db, f"cam_opts:{c.key}", body.opts.model_dump())
+    return c
+
+
+def _apply_camera(db: Session, c: Camera, body: CameraIn):
+    c.name, c.location, c.source_type, c.source_ref, c.enabled = body.name, body.location, body.source_type, body.source_ref, body.enabled
+    if body.opts:
+        set_setting(db, f"cam_opts:{c.key}", body.opts.model_dump())
 
 
 @router.put("/cameras/{cam_id}")
@@ -98,10 +117,45 @@ async def update_camera(cam_id: int, body: CameraIn, request: Request, user: Use
         raise err(404, "NOT_FOUND", "ไม่พบกล้องนี้")
     if c.enabled and not body.enabled:  # ปิดกล้อง = ลดการป้องกัน
         check_pin(db, user, body.pin, request, "camera.disable")
-    c.name, c.location, c.source_type, c.source_ref, c.enabled = body.name, body.location, body.source_type, body.source_ref, body.enabled
+    _apply_camera(db, c, body)
     audit(db, user.id, "camera.update", c.key, {"enabled": c.enabled}, ip=client_ip(request))
     await changed(db, "cameras")
-    return camera_dict(c)
+    return camera_dict(c, None, cam_opts(db, c.key))
+
+
+@router.put("/cameras")
+async def save_cameras(body: CamerasSaveIn, request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
+    """บันทึกทุกกล้องในครั้งเดียว (ปุ่มบันทึกปุ่มเดียว) · มีการปิดกล้องอย่างน้อย 1 ตัว = ลดการป้องกัน ต้องใส่ PIN"""
+    cams = {c.id: c for c in db.scalars(select(Camera))}
+    for it in body.cameras:
+        if it.id is not None and it.id not in cams:
+            raise err(404, "NOT_FOUND", f"ไม่พบกล้อง id {it.id}")
+    if any(it.id is not None and cams[it.id].enabled and not it.enabled for it in body.cameras):
+        check_pin(db, user, body.pin, request, "camera.disable")
+    sort = (db.scalar(select(func.max(Camera.sort))) or 0) + 1
+    for it in body.cameras:
+        if it.id is None:
+            c = _create_camera(db, it, sort)
+            sort += 1
+            audit(db, user.id, "camera.add", c.key, ip=client_ip(request))
+        else:
+            c = cams[it.id]
+            _apply_camera(db, c, it)
+            audit(db, user.id, "camera.update", c.key, {"enabled": c.enabled}, ip=client_ip(request))
+    v = await changed(db, "cameras")
+    return {**full_config(db), "version": v}
+
+
+VIDEO_EXT = {".mp4", ".webm", ".ogg", ".mov", ".m4v"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+
+
+@router.get("/config/samples")
+def list_samples(user: User = Depends(OWNER)):
+    """ไฟล์ใน web/samples ให้เลือกเป็นแหล่งภาพ (ไม่รับอัปโหลดผ่านเว็บ)"""
+    d = settings.web_dir / "samples"
+    files = sorted(f.name for f in d.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT | IMAGE_EXT) if d.is_dir() else []
+    return {"dir": "web/samples", "items": files}
 
 
 @router.delete("/cameras/{cam_id}")

@@ -93,3 +93,31 @@ a,button,input,select,summary{touch-action:manipulation}
   .dash>.dashboard-controls>.notification-summary{order:5}
   .dash>.dashboard-view>.empty{order:6}
 }
+
+/* ตัวแก้พื้นที่: ลากทั้งพื้นที่ได้ */
+.ze-svg [data-zi]{cursor:grab}.ze-svg.moving,.ze-svg.moving [data-zi]{cursor:grabbing}
+/* ตั้งค่ากล้อง: ร่างเดียว บันทึกปุ่มเดียว */
+.cam .feed-media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.cam .media-err{display:none}.cam[data-err] .media-err{display:grid}
+.cam-card .card-h{flex-wrap:wrap}.cam-card .card-h .chip{margin-left:auto}.cam-card .card-h .act{margin-left:0}
+.btn.ghost-danger{border-color:transparent;background:transparent;color:var(--red)}
+.btn.ghost-danger:hover{background:var(--red-tint)}
+.cam-set{grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px}
+.cam-side{display:flex;flex-direction:column;gap:10px}
+.cam-test{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ok-txt{color:var(--green);font-weight:600}.err-txt{color:var(--red);font-weight:600}
+.cam-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-content:start}
+.cam-fields .cf-wide{grid-column:1/-1}
+.cam-fields .sw-row{padding:12px 0 0;border-top:1px solid var(--line)}
+.cam-ai{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 14px;margin:2px 0 0;padding:14px 16px 16px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface-2);min-width:0}
+.cam-ai legend{padding:0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.cam-ai .unit{font-weight:400;color:var(--muted)}.cam-ai .input{width:100%;min-width:0}
+.cam-fields input[type="url"]{font-variant-numeric:tabular-nums;letter-spacing:0}
+.add-cam{align-self:flex-start}
+.savebar{position:relative;bottom:16px;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 14px 12px 18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-float)}
+.savebar .sb-txt{flex:1;min-width:0}
+.savebar[data-on="false"]{box-shadow:none;bottom:auto}
+.savebar[data-on="true"]{position:sticky}
+.savebar[data-on="true"]{border-color:color-mix(in srgb,var(--green) 45%,var(--line))}
+@media(max-width:900px){.cam-set{grid-template-columns:minmax(0,1fr)}.savebar{bottom:calc(84px + env(safe-area-inset-bottom))}body:has(.savebar[data-on="true"]) .demo{display:none}}
+@media(max-width:600px){.cam-fields{grid-template-columns:minmax(0,1fr)}.savebar{flex-wrap:wrap;padding:12px}.savebar .sb-txt{flex-basis:100%}.savebar .btn{flex:1}}
