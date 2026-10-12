@@ -17,7 +17,7 @@ const SNAV = [
 function settingsNav(t) {
   return `<nav class="set-nav" aria-label="หมวดการตั้งค่า">${SNAV.map(([g, items]) => {
     const vis = items.filter(([, , , o]) => !o || ME.role === "owner");
-    return vis.length ? `<div class="set-g"><span class="set-gh">${g}</span>${vis.map(([k, v, icn]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${ic(icn, "sm")}<span>${v}</span></a>`).join("")}</div>` : "";
+    return vis.length ? `<div class="set-g" role="group" aria-label="${g}">${vis.map(([k, v, icn]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${ic(icn, "sm")}<span>${v}</span></a>`).join("")}</div>` : "";
   }).join("")}</nav>`;
 }
 const SETTING_KEYS = SNAV.flatMap(([, items]) => items.map(([k]) => k));
