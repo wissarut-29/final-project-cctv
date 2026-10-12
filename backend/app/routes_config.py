@@ -24,7 +24,8 @@ router = APIRouter(prefix="/api/v1")
 OWNER = require_role("owner")
 
 DETECTION_DEFAULTS = {"dwell_sec_default": 60, "entry_delay_sec": 30, "min_confidence": 0.5,
-                      "confirm_frames": 3, "siren_max_sec": 180, "night_requires_sensor": True}
+                      "confirm_frames": 3, "siren_max_sec": 180, "night_requires_sensor": True,
+                      "model": "yolo11m", "iou": 0.45, "track_cooldown_sec": 30, "detect_vehicle": False}
 
 
 def detection(db: Session) -> dict:

@@ -195,14 +195,12 @@ function bindCameras(root) {
 }
 
 /* ---------- ตั้งค่า ---------- */
-const STABS = [["zones", "รั้วเสมือนและพื้นที่"], ["cameras", "กล้อง"], ["detection", "การตรวจจับ"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"], ["system", "ระบบ"]];
 function pageSettingsV2(t) {
-  t = STABS.some(([k]) => k === t) ? t : "zones";
-  const tabs = `<nav class="tabs" aria-label="หมวดการตั้งค่า">${STABS.filter(([k]) => (k !== "users" && k !== "system") || ME.role === "owner").map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+  t = SETTING_KEYS.includes(t) ? t : "zones";
   const ro = ME.role !== "owner" && t !== "notify" ? `<div class="proto-note">${ic("lock", "sm")}ดูได้อย่างเดียว · แก้ไขได้เฉพาะเจ้าของบ้าน</div>` : "";
-  if (!CONFIG) return tabs + `<div class="loading">กำลังโหลด…</div>`;
-  const body = { zones: tabZones, cameras: tabCameras, detection: tabDetection, schedule: tabSchedule, notify: tabNotify, users: tabUsers, system: tabSystem }[t]();
-  return tabs + ro + body;
+  const body = !CONFIG ? `<div class="loading">กำลังโหลด…</div>`
+    : { zones: tabZones, cameras: tabCameras, detection: tabDetection, schedule: tabSchedule, esp32: tabEsp32, notify: tabNotify, data: tabData, users: tabUsers, system: tabSystem }[t]();
+  return `<div class="set-wrap ${t === "zones" ? "wide" : ""}">${settingsNav(t)}<div class="set-body stack">${ro}${body}</div></div>`;
 }
 const owner = () => ME.role === "owner";
 
@@ -547,6 +545,13 @@ function tabDetection() {
         <div class="det-ctl"><input type="range" id="d-${k}-r" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}" ${dis} aria-label="${label}">
         <input id="d-${k}" class="input num" type="number" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}-r" ${dis}><span class="small muted">${unit}</span></div></div>`).join("")}
       <div class="sw-row" style="border-top:1px solid var(--line)"><div class="txt"><b>โหมดกลางคืน เปิดไซเรนเมื่อเซ็นเซอร์ยืนยันเท่านั้น</b><span>ลดไซเรนดังผิดตอนกลางคืน (ตามแผนข้อ 4.2)</span></div><label class="switch"><input type="checkbox" id="d-night" ${d.night_requires_sensor ? "checked" : ""} ${dis} aria-label="โหมดกลางคืนต้องมีเซ็นเซอร์ยืนยัน"><span></span></label></div>
+      <fieldset class="cam-ai det-model"><legend>ตัวตรวจจับ (ส่งให้ pipeline)</legend>
+        <div class="field"><label for="d-model">โมเดล</label><select id="d-model" class="input" ${dis}>${[["yolo11n", "YOLO11n (เร็วสุด)"], ["yolo11s", "YOLO11s"], ["yolo11m", "YOLO11m (แม่นสุด)"]].map(([k, v]) => `<option value="${k}" ${d.model === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        <div class="field"><label for="d-iou">ตัดกรอบซ้อน (IoU)</label><input id="d-iou" class="input num" type="number" min="0.2" max="0.9" step="0.05" value="${d.iou}" ${dis}></div>
+        <div class="field"><label for="d-cool">คนเดิมไม่สร้างเหตุซ้ำภายใน <span class="unit">วินาที</span></label><input id="d-cool" class="input num" type="number" min="0" max="600" step="5" value="${d.track_cooldown_sec}" ${dis}></div>
+        <div class="field"><label for="d-veh">ตรวจรถด้วย</label><label class="switch" style="margin-top:6px"><input type="checkbox" id="d-veh" ${d.detect_vehicle ? "checked" : ""} ${dis} aria-label="ตรวจรถด้วย"><span></span></label></div>
+      </fieldset>
+      <p class="note">${ic("info", "sm")}ค่าตัวตรวจจับส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก · ตรวจรถใช้แสดงกรอบเท่านั้น ไม่สร้างเหตุการณ์</p>
       ${owner() ? `<div><button class="btn primary" type="submit">${ic("lock", "sm")}บันทึก (ใส่ PIN)</button></div>` : ""}
     </form></section>`;
 }
@@ -554,6 +559,7 @@ function bindDetection(root) {
   root.querySelectorAll("[data-mirror]").forEach((el) => (el.oninput = () => { const o = root.querySelector("#" + el.dataset.mirror); if (o) o.value = el.value; DIRTY = "ค่าการตรวจจับยังไม่ได้บันทึก"; }));
   const f = root.querySelector("#det-form"); if (f) f.onsubmit = (e) => { e.preventDefault();
     const body = Object.fromEntries(DET_FIELDS.map(([k]) => [k, +root.querySelector(`#d-${k}`).value])); body.night_requires_sensor = root.querySelector("#d-night").checked;
+    Object.assign(body, { model: root.querySelector("#d-model").value, iou: +root.querySelector("#d-iou").value, track_cooldown_sec: +root.querySelector("#d-cool").value, detect_vehicle: root.querySelector("#d-veh").checked });
     pinModal("บันทึกค่าการตรวจจับ", "ค่าการตรวจจับมีผลกับการแจ้งเตือน ต้องใส่ PIN", async (pin) => { await api("/settings/detection", { method: "PUT", body: { ...body, pin } }); DIRTY = null; await loadConfig(); render(); toast({ app: "sys", title: "บันทึกค่าการตรวจจับแล้ว", body: `ฉบับที่ ${CONFIG.version}` }); }); };
 }
 
@@ -608,12 +614,15 @@ function tabNotify() {
     <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
       <div class="card-b">
         <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
+        ${own ? `<div class="sw-row"><div class="txt"><b>ทดสอบส่ง</b><span>ส่งจริง 1 ข้อความ (นับโควตา) · ไม่มี token = จำลอง</span></div><button class="btn sm" type="button" data-ntest="line">${ic("send", "sm")}ทดสอบ LINE</button></div>` : ""}
         <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE ทุกระดับ (รวมฉากทดสอบ) จนโควตาเดือนนี้เต็ม แล้วสลับไป Telegram อัตโนมัติ · กันส่งรัวไม่เกิน ${n.line_max_per_hour ?? 10} ข้อความต่อชั่วโมง</p>${n.line_quota.used >= n.line_quota.limit ? `<p class="small" style="color:var(--amber);margin-top:4px">${ic("info", "sm")} โควตาเต็มแล้ว ตอนนี้ส่งทาง Telegram</p>` : ""}</div>
       </div></section>
     <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
       <div class="card-b stack"><p class="small muted">ใช้เมื่อโควตา LINE เดือนนี้เต็ม, ส่งเกิน ${n.line_max_per_hour ?? 10} ข้อความต่อชั่วโมง, LINE ไม่ตอบ หรือปิดสวิตช์ส่งเข้า LINE</p>
+        ${own ? `<div><button class="btn sm" type="button" data-ntest="telegram">${ic("send", "sm")}ทดสอบ Telegram</button></div>` : ""}
         <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
-  </div>`;
+  </div>
+  ${notifyMoreCards()}`;
 }
 
 /* --- ผู้ใช้ --- */
@@ -697,7 +706,7 @@ function tabSystem() {
   const reducing = (WD.config.enabled && !d.enabled) || Object.entries(d.targets).some(([k, v]) => WD.config.targets[k] && !v);
   const execNote = WD.executor === "simulated" ? "โหมดสาธิต: ระบบบันทึกคำขอรีสตาร์ทไว้ แต่ไม่ได้สั่งอุปกรณ์จริง" : "ยังไม่ได้ต่อตัวรับคำสั่ง (MQTT ไปตู้ควบคุม, Docker สำหรับตัวตรวจจับ) ระบบจึงบันทึกคำขอไว้เท่านั้น";
   const stateChip = (c) => c.state === "ok" ? `<span class="chip lv-OK">ปกติ</span>` : c.state === "bad" ? `<span class="chip lv-INTRUDER">เงียบ ${fSec(c.bad_for_s)}</span>` : `<span class="chip lv-NORMAL">ยังไม่เคยติดต่อ</span>`;
-  return `<div class="stack sys">
+  return `<div class="stack sys">${sysPrefsCard()}
     <section class="card"><div class="card-h"><h2>Watchdog รีสตาร์ทอัตโนมัติ</h2><span class="chip act ${WD.config.enabled ? "lv-OK" : "lv-NORMAL"}">${WD.config.enabled ? "เปิดอยู่" : "ปิดอยู่"}</span></div>
       <div class="card-b stack">
         <p class="note">${ic("info", "sm")}${execNote}</p>
@@ -755,7 +764,7 @@ function bindSystem(root) {
 }
 
 function bindConfig(root) {
-  bindCameras(root); bindZones(root); bindCamSettings(root); bindDetection(root); bindSchedule(root); bindUsers(root); bindSystem(root);
+  bindCameras(root); bindZones(root); bindCamSettings(root); bindDetection(root); bindSchedule(root); bindUsers(root); bindSystem(root); bindSettingsMore(root);
 }
 
 /* ---------- เตือนก่อนออกจากหน้าเมื่อยังไม่บันทึก ---------- */
@@ -763,7 +772,7 @@ let LAST_HASH = location.hash, SKIP_HASH = false;
 addEventListener("hashchange", (e) => {
   if (SKIP_HASH) { SKIP_HASH = false; e.stopImmediatePropagation(); return; }
   if (DIRTY && !confirm(`${DIRTY} ออกจากหน้านี้และทิ้งการแก้?`)) { e.stopImmediatePropagation(); SKIP_HASH = true; location.hash = LAST_HASH; return; }
-  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; CDRAFT = null; WDRAFT = null; }
+  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; CDRAFT = null; WDRAFT = null; ESPDRAFT = null; RDRAFT = null; NDRAFT = null; SYSDRAFT = null; }
   if (!location.hash.startsWith("#/settings/zones")) ZED = null;
   if (!location.hash.startsWith("#/settings/schedule")) SDRAFT = null;
   if (!location.hash.startsWith("#/settings/cameras")) { CDRAFT = null; SAMPLES = null; }

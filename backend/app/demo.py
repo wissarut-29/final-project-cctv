@@ -55,13 +55,17 @@ class LocalBus:
         rt.force_line_fail = on
 
 
+_BOOT = now()  # ตู้จำลองเริ่มทำงานพร้อมเซิร์ฟเวอร์
+
+
 async def virtual_devices():
     """จำลอง heartbeat ของกล้อง, pipeline, VLM, ESP32 ทุก 5 วินาที (ระบบจริงอุปกรณ์ส่งมาเอง)."""
     while True:
         with SessionLocal() as db:
             beats = [("pipeline", {"fps": round(random.uniform(15.6, 16.8), 1), "model": "YOLO11m"}),
                      ("vlm", {"latency_ms": random.randint(1300, 1900), "model": "Qwen3-VL-4B"}),
-                     ("esp32", {"rssi": random.randint(-66, -58), "local_mode": False}),
+                     ("esp32", {"rssi": random.randint(-66, -58), "local_mode": False, "firmware": "demo-1.0", "ip": "192.168.1.50",
+                                "uptime_s": int((now() - _BOOT).total_seconds())}),
                      ("disk", {"used_pct": 41}), ("db", {"ok": True})]
             for key in db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all():
                 if key == "front" and rt.demo_camera_down:

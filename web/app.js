@@ -674,10 +674,12 @@ async function load() {
     else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
     else if (p === "reports") { [QUALITY, HEALTH] = await Promise.all([api("/stats/quality?days=7"), api("/health")]); }
     else if (p === "health") HEALTH = await api("/health");
-    else if (p === "settings" && arg === "notify") NOTIFY = await api("/settings/notify");
+    else if (p === "settings" && arg === "notify") { [NOTIFY] = await Promise.all([api("/settings/notify"), loadNotifyPrefs()]); }
+    else if (p === "settings" && arg === "esp32") await Promise.all([loadEsp(), loadConfig()]);
+    else if (p === "settings" && arg === "data" && ME.role === "owner") await loadData();
     else if (p === "settings" && arg === "schedule") { SCHED = await api("/schedules"); }
     else if (p === "settings" && arg === "users" && ME.role === "owner") USERS = (await api("/users")).items;
-    else if (p === "settings" && arg === "system" && ME.role === "owner") await Promise.all([loadWatchdog(), loadAudit(), loadConfig()]);
+    else if (p === "settings" && arg === "system" && ME.role === "owner") await Promise.all([loadWatchdog(), loadAudit(), loadConfig(), loadSysCfg()]);
     else if (p === "cameras" || p === "settings") await loadConfig();
   } catch (e) { if (e.status === 404) DETAIL = null; else if (e.status !== 401) showErr(e); }
   // หน้าตั้งค่าที่ยังแก้ค้างอยู่: อัปเดตข้อมูลเงียบ ๆ ไม่วาดหน้าใหม่ทับช่องที่กำลังพิมพ์
@@ -698,6 +700,7 @@ function connect() {
     else if (type === "incident") {
       reloadSoon(); // ข้อความเด้งมาจาก "notify" เท่านั้น ไม่ซ้ำกับแถบสถานะ
     } else if (type === "notify") {
+      playAlertSound(data.level);
       const app = data.channel === "line" ? "line" : "tg";
       toast({ app, title: `${LV[data.level].th}: ${BEH[data.behavior] || data.behavior}`, body: data.text.split("\n").slice(1).join("\n"),
         note: [data.fallback ? `LINE ส่งไม่สำเร็จ (${data.first_error}) ระบบส่งทาง Telegram แทน` : "", data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : ""].filter(Boolean).join(" · "),
@@ -770,7 +773,7 @@ async function boot() {
   try { ME = await api("/me"); } catch { ME = null; }
   if (!ME) { if (!location.hash.startsWith("#/login")) location.hash = "#/login"; return render(); }
   S = await api("/status"); SKEW = Date.parse(S.server_time) - Date.now(); LAST_STATUS_AT = Date.parse(S.server_time); LAST_MSG = Date.now();
-  await loadConfig();
+  await Promise.all([loadConfig(), loadSysCfg().catch(() => {})]);
   if (S.demo && ME.role !== "viewer") { const d = await api("/demo/scenes"); SCENES = d.scenes; DEMO_SEED = d.seed !== false; }
   if (!WS || WS.readyState > 1) connect();
   await load();

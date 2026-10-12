@@ -88,7 +88,11 @@ async def notify_incident(incident_id: int, event_id: int):
         text = compose(inc, ev)
         channel = choose_channel(db, inc)
         attempts = []
-        if channel == "line":
+        from .routes_settings import should_skip
+        skip = should_skip(db, inc)
+        if skip:
+            attempts.append((channel, "skipped", 0, skip))
+        elif channel == "line":
             st, n, err = await _send_line(db, text)
             attempts.append(("line", st, n, err))
             if st == "failed":
@@ -100,7 +104,7 @@ async def notify_incident(incident_id: int, event_id: int):
         latency = int((t - (ev.t_detect or ev.ts)).total_seconds() * 1000)
         for ch, st, n, err in attempts:
             db.add(NotificationLog(incident_id=inc.id, channel=ch, status=st, recipients=n, error=err,
-                                   latency_ms=latency if st != "failed" else None, sent_at=t))
+                                   latency_ms=latency if st in ("sent", "dry_run") else None, sent_at=t))
         ev.t_notified = t
         db.commit()
         final = attempts[-1]

@@ -474,3 +474,41 @@ def test_demo_accounts_public_only_with_default_secrets(c):
         assert anon.get("/api/v1/demo/accounts").json()["items"][0]["username"] == "owner"
     finally:
         settings.demo_password = old
+
+
+def test_esp32_commands_and_settings(c):
+    s = c.get("/api/v1/esp32").json()
+    assert s["config"]["siren_test_sec"] == 3
+    assert c.post("/api/v1/esp32/test", json={"target": "siren"}).status_code == 403  # ไม่มี PIN
+    r = c.post("/api/v1/esp32/test", json={"target": "siren", "pin": "246810"}).json()
+    assert r["siren"]["test"] is True and c.get("/api/v1/status").json()["siren"] is not None
+    assert c.post("/api/v1/esp32/test", json={"target": "all_off"}).json()["siren"] is None
+    r = c.put("/api/v1/settings/esp32", json={**s["config"], "spotlight_on_sec": 60}).json()
+    assert r["config"]["spotlight_on_sec"] == 60
+    assert c.put("/api/v1/settings/esp32", json={**s["config"], "mqtt_broker": "http://x"}).status_code == 422
+
+
+def test_notify_test_and_prefs(c):
+    r = c.post("/api/v1/settings/notify/test", json={"channel": "telegram"}).json()
+    assert r["status"] == "dry_run"
+    p = c.put("/api/v1/settings/notify_prefs", json={"cooldown_sec": 120, "quiet_test": False}).json()
+    assert p["cooldown_sec"] == 120
+
+
+def test_retention_and_purge(c):
+    st = c.get("/api/v1/data/stats").json()
+    r = st["retention"]
+    assert c.put("/api/v1/settings/retention", json={**r, "incidents_days": 30}).status_code == 403  # ลดระยะเก็บต้องใส่ PIN
+    assert c.put("/api/v1/settings/retention", json={**r, "incidents_days": 30, "pin": "246810"}).status_code == 200
+    c.put("/api/v1/settings/retention", json={**r, "pin": "246810"})
+    assert c.post("/api/v1/data/purge", json={"scope": "test"}).status_code == 403
+    out = c.post("/api/v1/data/purge", json={"scope": "test", "pin": "246810"}).json()
+    assert out["stats"]["counts"]["test_incidents"] == 0
+    c.post("/api/v1/demo/reset?seed=true")
+
+
+def test_detection_extended_fields(c):
+    d = c.get("/api/v1/settings/detection").json()
+    assert d["model"] == "yolo11m"
+    r = c.put("/api/v1/settings/detection", json={**d, "iou": 0.5, "detect_vehicle": True, "pin": "246810"}).json()
+    assert r["iou"] == 0.5 and r["detect_vehicle"] is True
