@@ -16,7 +16,7 @@ from .runtime import Runtime, rt
 from .scenarios import SCENES
 from .schemas import EventIn, HeartbeatIn, SensorIn, VlmIn
 from .security import hash_secret
-from .services import current_mode
+from .services import current_mode, get_setting, set_setting
 from .timeutil import bkk_day_start, now
 from .ws import hub
 
@@ -129,7 +129,8 @@ HISTORY = [  # (วันก่อนหน้า, ชั่วโมง, ระ
 
 
 def seed_history(db: Session):
-    if db.scalars(select(Incident).limit(1)).first():
+    """ข้อมูลตัวอย่าง 7 วัน (is_test) · ผู้ใช้เลือก "เริ่มจาก 0" แล้วจะไม่ใส่ซ้ำแม้รีสตาร์ท"""
+    if get_setting(db, "demo_seed") is False or db.scalars(select(Incident).limit(1)).first():
         return
     rnd = random.Random(7)
     today = bkk_day_start()
@@ -159,7 +160,9 @@ _running: dict = {"task": None, "scene": None}
 
 @router.get("/scenes")
 def scenes(user: User = Depends(require_role("owner", "member"))):
-    return {"enabled": settings.demo_mode, "running": _running["scene"],
+    with SessionLocal() as db:
+        seed = get_setting(db, "demo_seed") is not False
+    return {"enabled": settings.demo_mode, "running": _running["scene"], "seed": seed,
             "scenes": [{"id": k, "name": v[0]} for k, v in SCENES.items()]}
 
 
@@ -205,7 +208,8 @@ async def _stop():
 
 
 @router.post("/reset")
-async def reset(user: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
+async def reset(seed: bool | None = None, user: User = Depends(require_role("owner")), db: Session = Depends(get_db)):
+    """ล้างเหตุการณ์ทั้งหมด · seed=true ใส่ข้อมูลตัวอย่าง 7 วัน, false เริ่มจาก 0, ไม่ระบุ = ใช้ค่าที่เลือกไว้ล่าสุด"""
     if not settings.demo_mode:
         raise err(403, "DEMO_OFF", "ปิดโหมดสาธิตอยู่")
     await _stop()
@@ -216,8 +220,10 @@ async def reset(user: User = Depends(require_role("owner")), db: Session = Depen
     for model in (NotificationLog, AlarmLog, Event, Incident):
         db.execute(delete(model))
     db.add(ModeLog(mode="night", source="demo"))
+    if seed is not None:
+        set_setting(db, "demo_seed", seed)
     db.commit()
     seed_history(db)
     await hub.broadcast("incident", {"reset": True})
     await push_status(db)
-    return {"ok": True}
+    return {"ok": True, "seed": get_setting(db, "demo_seed") is not False}

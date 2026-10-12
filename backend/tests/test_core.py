@@ -449,3 +449,16 @@ def test_sample_filename_rules(c):
     for bad in ["../app/main.py", "a/b.mp4", ".env", "a\b.mp4"]:
         assert c.post("/api/v1/cameras", json={**base, "source_ref": bad}).status_code == 422
     c.request("DELETE", f"/api/v1/cameras/{ok.json()['id']}", json={"pin": "246810"})
+
+
+def test_demo_reset_to_zero_persists(c):
+    r = c.post("/api/v1/demo/reset?seed=false").json()
+    assert r["seed"] is False and c.get("/api/v1/status").json()["today"]["incidents"] == 0
+    from app.db import SessionLocal
+    from app.demo import seed_history
+    with SessionLocal() as db:
+        seed_history(db)  # จำลองรีสตาร์ท: ต้องไม่ใส่ข้อมูลตัวอย่างกลับมา
+    assert c.get("/api/v1/status").json()["today"]["incidents"] == 0
+    assert c.get("/api/v1/demo/scenes").json()["seed"] is False
+    assert c.post("/api/v1/demo/reset?seed=true").json()["seed"] is True
+    assert c.get("/api/v1/status").json()["today"]["incidents"] > 0
