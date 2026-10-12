@@ -102,7 +102,8 @@ const secsLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - nowMs()) / 1
 
 /* ---------- สถานะของหน้าเว็บ ---------- */
 let ME = null, S = null, LIST = [], OPEN = [], DETAIL = null, SUMMARY = null, QUALITY = null, HEALTH = null, NOTIFY = null;
-let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = innerWidth > 900;
+let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = false;
+let PLAN_OPEN = false;
 let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
 const F = { level: "", status: "", days: 7 };
 
@@ -234,42 +235,56 @@ const protoNote = (t) => `<div class="proto-note">${ic("info", "sm")}${t}</div>`
 /* ---------- หน้า ---------- */
 function pageDashboard() {
   const m = MODES[S.mode], t = S.today;
+  const front = camByKey("front") || CONFIG?.cameras[0];
+  const pending = OPEN.filter((i) => i.status === "open").length;
   const modeNote = S.mode_source === "user" ? `ตั้งเองเวลา ${fHM(S.mode_set_at)}` : S.mode_source === "schedule" ? "ตามตารางเวลา" : `ตั้งโดยระบบเวลา ${fHM(S.mode_set_at)}`;
   return `
+  ${OPEN.length ? `<section class="card open-queue" aria-labelledby="h-open">
+    <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด <span class="small muted">${OPEN.length} เรื่อง</span></h2><a class="act" href="#/incidents">ดูทั้งหมด ${ic("chevron-right", "sm")}</a></div>
+    ${pending ? `<p class="small muted" style="padding:12px 20px 0">ยังไม่ได้รับทราบ ${pending} เรื่อง เปิดรายละเอียดเพื่อตรวจสอบ</p>` : ""}
+    <ul class="inc-list">${OPEN.map(incRow).join("")}</ul>
+  </section>` : ""}
   <div class="dash">
-    <div class="stack">
-      ${feed(camByKey("front") || CONFIG?.cameras[0])}
+    <div class="stack dashboard-view">
+      <section class="card camera-panel" aria-labelledby="h-camera">
+        <div class="card-h"><h2 id="h-camera">${esc(front?.name || "กล้องหน้าบ้าน")}</h2><a class="act" href="#/cameras">ดูกล้องทั้งหมด ${ic("chevron-right", "sm")}</a></div>
+        ${feed(front)}
+        <div class="camera-caption"><span>${front?.source_type === "sample" ? "วิดีโอตัวอย่างสำหรับทดสอบ" : front?.source_type === "go2rtc" ? "ยังไม่ได้เชื่อมต่อวิดีโอจริง" : "ภาพจำลองสำหรับสาธิตระบบ"}</span><a href="#/health">${ic("heart-pulse", "sm")}ตรวจการเชื่อมต่อ</a></div>
+      </section>
       <div class="card today" aria-label="สถิติวันนี้">
         <div><div class="v num">${t.incidents}</div><div class="l">เหตุการณ์วันนี้</div></div>
         <div><div class="v num" style="color:var(--red)">${t.intruders}</div><div class="l">ผู้บุกรุก</div></div>
         <div><div class="v num">${t.false_alarms}</div><div class="l">แจ้งเตือนผิด</div></div>
         <div><div class="v num">${t.avg_latency_s ?? "–"}<small>วินาที</small></div><div class="l">เวลาแจ้งเตือนเฉลี่ย</div></div>
       </div>
+      ${!OPEN.length ? `<div class="empty"><span>${ic("circle-check", "lg")}</span><div><strong>ไม่มีเหตุการณ์ค้างใน 7 วันที่ผ่านมา</strong><p>ตรวจสถานะการเฝ้าปัจจุบันได้จากแถบด้านบน</p></div></div>` : ""}
     </div>
-    <div class="stack">
-      <section class="card" aria-labelledby="h-mode">
+    <div class="stack dashboard-controls">
+      <section class="card mode-panel" aria-labelledby="h-mode">
         <div class="card-h"><h2 id="h-mode">โหมดการทำงาน</h2>${S.spotlight ? `<span class="act chip lv-SUSPICIOUS">ไฟสปอตไลต์เปิด</span>` : ""}</div>
         <div class="card-b stack">
           <div class="seg" role="group" aria-label="เลือกโหมด">
             ${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}" ${ME.role === "viewer" ? "disabled" : ""}>${ic(v.icon)}${v.th}</button>`).join("")}
           </div>
-          <p class="small muted">${m.th} · ${modeNote}${S.mode === "home" ? " · เปลี่ยนเป็นโหมดเฝ้าระวังได้ทันที" : " · เปลี่ยนเป็นอยู่บ้านต้องใส่ PIN"}</p>
+          <p class="mode-help"><b>ขณะนี้: ${m.th}</b><br>${modeNote}${S.mode === "home" ? "<br>เลือกไม่อยู่บ้านหรือกลางคืนเพื่อเริ่มเฝ้าระวัง" : "<br>เปลี่ยนเป็นอยู่บ้านต้องยืนยันด้วย PIN"}</p>
         </div>
       </section>
-      <section class="card" aria-labelledby="h-plan">
+      <section class="card sensors-panel" aria-labelledby="h-plan">
         <div class="card-h"><h2 id="h-plan">เซ็นเซอร์รอบบ้าน</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
-        <div class="card-b">${plan()}
-          <ul class="sensors" style="margin-top:8px">
-            ${Object.entries(SENS).map(([k, d]) => `<li><span class="sd ${sCls(S.sensors[k].value)}"></span><span>${d.name} · ${SVAL[S.sensors[k].value]}</span><time class="small muted">${S.sensors[k].ts ? fHM(S.sensors[k].ts) : "–"}</time></li>`).join("")}
+        <div class="card-b">
+          <ul class="sensors">
+            ${Object.entries(SENS).map(([k, d]) => `<li><span class="sd ${S.esp32_online ? sCls(S.sensors[k].value) : "warn"}"></span><div class="sensor-copy"><b>${d.name}</b><span class="${S.esp32_online && hot(S.sensors[k].value) ? "sensor-state-alert" : ""}">${S.esp32_online ? SVAL[S.sensors[k].value] : "ไม่ทราบสถานะ"}</span></div><time class="small muted" title="อัปเดตล่าสุด">${S.sensors[k].ts ? fHM(S.sensors[k].ts) : "–"}</time></li>`).join("")}
           </ul>
+          <details class="plan-toggle" id="home-plan" ${PLAN_OPEN ? "open" : ""}><summary>ดูตำแหน่งอุปกรณ์ในบ้าน</summary>${plan()}<p>หลังบ้านใช้เซ็นเซอร์ประตูและการเคลื่อนไหว ไม่มีภาพกล้อง</p></details>
         </div>
+      </section>
+      <section class="notification-summary" aria-label="การแจ้งเตือน LINE">
+        <div class="row"><b>การแจ้งเตือน</b><a href="#/settings/notify">ตั้งค่า ${ic("chevron-right", "sm")}</a></div>
+        ${quotaBar(S.line_quota)}
+        <p class="small muted" style="margin-top:8px">เริ่มรอบใหม่ใน ${daysToQuotaReset()} วัน</p>
       </section>
     </div>
-  </div>
-  <section class="card" aria-labelledby="h-open">
-    <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด</h2><a class="act" href="#/incidents">ดูทั้งหมด</a></div>
-    ${OPEN.length ? `<ul class="inc-list">${OPEN.map(incRow).join("")}</ul>` : `<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ค้าง ระบบกำลังเฝ้าตามโหมดปัจจุบัน</div>`}
-  </section>`;
+  </div>`;
 }
 const incRow = (i) => `<li><a class="inc" href="#/incidents/${i.id}">${thumb(i)}
   <div><div class="row" style="gap:8px;flex-wrap:wrap">${lvChip(i.level)}<span class="t">${esc(title(i))}</span></div>
@@ -424,7 +439,7 @@ function pageLogin(errMsg = "") {
   return `<div class="login">
     <div class="login-brand">
       <div class="row">${ic("shield-check", "lg")}<b style="font-size:18px">${APP.name}</b></div>
-      <div class="stack"><h1>บ้านของคุณ เฝ้าให้ทั้งกลางวันและกลางคืน</h1><p>ตรวจจับผู้บุกรุกด้วยภาพจากกล้องและเซ็นเซอร์ประตู แจ้งเตือนทาง LINE ภายในไม่กี่วินาที</p></div>
+      <div class="stack"><h1>ดูแลบ้านได้<br>จากหน้าจอเดียว</h1><p>ตรวจสถานะการเฝ้า ดูภาพกล้อง และทบทวนเหตุการณ์จากกล้องกับเซ็นเซอร์รอบบ้าน</p></div>
       <div class="mascot-slot" aria-hidden="true"></div>
       <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์</p>
     </div>
@@ -478,25 +493,28 @@ function render() {
   else if (p === "cameras") body = pageCameras();
   else if (p === "settings") body = pageSettingsV2(arg);
   const isCur = (href) => (href === "#/" ? !p : !!p && href.startsWith("#/" + p));
+  const descriptions = { "": "ภาพรวมการเฝ้าระวังและอุปกรณ์รอบบ้าน", cameras: "เลือกกล้องและรูปแบบการแสดงภาพ", incidents: "ตรวจสอบหลักฐานและจัดการเหตุการณ์", summary: "ดูแนวโน้มและสถิติการตรวจจับ", reports: "ทบทวนผลการทำงานและส่งออกรายงาน", health: "ตรวจการเชื่อมต่อของแต่ละส่วน", settings: "จัดการอุปกรณ์และการเฝ้าระวัง" };
   root.innerHTML = `
+  <a class="skip-link" href="#content" data-skip>ข้ามไปเนื้อหา</a>
   <div class="app">
     <aside class="side" aria-label="เมนูหลัก">
       <div class="brand"><span class="brand-mark">${ic("shield-check")}</span><div><b>${APP.name}</b><span>${APP.sub}</span></div></div>
       ${S.demo ? `<span class="demo-tag">${ic("flask", "sm")}โหมดสาธิต</span>` : ""}
       <nav class="nav">${NAV.map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}${href === "#/incidents" && S.open_count ? `<span class="count">${S.open_count}</span>` : ""}</a>`).join("")}</nav>
       <div class="side-foot">
+        <a href="#/settings/notify">${ic("message")}ตั้งค่าการแจ้งเตือน</a>
         <div class="mascot-slot" aria-hidden="true"></div>
       </div>
     </aside>
     <div class="main">
       ${statusBand()}
-      <div class="topbar">${t ? `<h1>${t}</h1>` : `<div class="crumb">${crumb}</div>`}
+      <div class="topbar">${t ? `<div class="page-heading"><h1>${t}</h1><p class="page-description">${descriptions[p || ""] || ""}</p></div>` : `<div class="crumb">${crumb}</div>`}
         ${tbTools()}
       </div>
-      <main class="content" id="content">${body}</main>
+      <main class="content" id="content" tabindex="-1">${body}</main>
     </div>
   </div>
-  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[5], NAV[6]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}</nav>
+  <nav class="tabbar" aria-label="เมนูหลัก">${[NAV[0], NAV[1], NAV[2], NAV[5]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt === "สุขภาพระบบ" ? "สุขภาพ" : tt}</a>`).join("")}<details class="mobile-more"><summary aria-label="เมนูเพิ่มเติม">${ic("settings")}เพิ่มเติม</summary><div class="mobile-more-menu">${[NAV[3], NAV[4], NAV[6]].map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}</a>`).join("")}</div></details></nav>
   ${S.siren && ME.role !== "viewer" ? `<button class="siren-fab" type="button" data-silence>${ic("siren", "lg")}ปิดไซเรน <small>ดับเองใน <span class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</span></small></button>` : ""}
   ${demoPanel()}`;
   bind(root);
@@ -519,6 +537,8 @@ function onStatus() {
 }
 
 function bind(root) {
+  const skip = root.querySelector("[data-skip]"); if (skip) skip.onclick = (e) => { e.preventDefault(); document.getElementById("content").focus(); };
+  const homePlan = root.querySelector("#home-plan"); if (homePlan) homePlan.ontoggle = () => { if (homePlan.isConnected) PLAN_OPEN = homePlan.open; };
   root.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => changeMode(b.dataset.mode)));
   root.querySelectorAll("[data-silence]").forEach((b) => (b.onclick = () => pinModal("ปิดไซเรน", "ไซเรนจะหยุดทันที ระบบยังเฝ้าต่อในโหมดเดิม", (pin) => api("/alarm/silence", { method: "POST", body: { pin } }).then((r) => { S = r; render(); toast({ app: "sys", title: "ปิดไซเรนแล้ว", body: "ระบบยังเฝ้าต่อ" }); }))));
   root.querySelectorAll("[data-disarm]").forEach((b) => (b.onclick = () => changeMode("home")));
