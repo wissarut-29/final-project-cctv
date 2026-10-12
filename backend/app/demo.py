@@ -80,7 +80,6 @@ def ensure_users(db: Session):
              password_hash=hash_secret(settings.demo_password), pin_hash=hash_secret(settings.demo_pin)),
         User(username="member", display_name="สมาชิกในบ้าน", role="member",
              password_hash=hash_secret(settings.demo_password), pin_hash=hash_secret(settings.demo_pin)),
-        User(username="advisor", display_name="อาจารย์ที่ปรึกษา", role="viewer"),
     ])
     db.commit()
 
