@@ -462,3 +462,15 @@ def test_demo_reset_to_zero_persists(c):
     assert c.get("/api/v1/demo/scenes").json()["seed"] is False
     assert c.post("/api/v1/demo/reset?seed=true").json()["seed"] is True
     assert c.get("/api/v1/status").json()["today"]["incidents"] > 0
+
+
+def test_demo_accounts_public_only_with_default_secrets(c):
+    from app.config import settings
+    anon = TestClient(app)
+    assert anon.get("/api/v1/demo/accounts").json()["items"] == []  # เทสต์ตั้ง DEMO_PASSWORD เอง → ไม่เปิดเผย
+    old = settings.demo_password
+    settings.demo_password = "demo1234"
+    try:
+        assert anon.get("/api/v1/demo/accounts").json()["items"][0]["username"] == "owner"
+    finally:
+        settings.demo_password = old
