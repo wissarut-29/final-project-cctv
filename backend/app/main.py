@@ -102,7 +102,7 @@ async def security_headers(request: Request, call_next):
     resp.headers.setdefault("Content-Security-Policy",
                             "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                             "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; script-src 'self' 'unsafe-inline'; "
-                            "connect-src 'self' ws: wss:; frame-ancestors 'none'")
+                            "connect-src 'self' ws: wss: http: https:; frame-ancestors 'none'")
     if request.url.path.startswith("/api/"):
         resp.headers.setdefault("Cache-Control", "no-store")
     else:  # ไฟล์หน้าเว็บ: ให้เบราว์เซอร์ถามเซิร์ฟเวอร์ทุกครั้ง (ใช้ ETag) จะได้ไม่ค้างไฟล์ JS เก่าหลังแก้โค้ด
