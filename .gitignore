@@ -8,3 +8,7 @@ env/*.env
 .env
 mockup/assets/*.jpg
 node_modules/
+
+# ภาพ/วิดีโอตัวอย่างของผู้ใช้ (ไฟล์ใหญ่ อาจเป็นภาพส่วนตัว)
+web/samples/*
+!web/samples/.gitkeep
