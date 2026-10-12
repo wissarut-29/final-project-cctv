@@ -224,20 +224,15 @@ a,button,input,select,summary{touch-action:manipulation}
 .demo-accounts button b{grid-row:span 2}
 .demo-accounts .mono{font-size:13px;color:var(--muted);text-align:right}
 
-/* ===== ตั้งค่า: เมนูแถบข้างแบ่งกลุ่ม + แท็บใหม่ (ESP32, ข้อมูล) ===== */
-.set-wrap{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;align-items:start}
-.set-nav{position:sticky;top:88px;display:flex;flex-direction:column;gap:14px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card)}
-.set-g{display:flex;flex-direction:column;gap:2px}
-.set-gh{font-size:12px;font-weight:600;color:var(--muted);padding:2px 10px 4px;letter-spacing:.01em}
-.set-nav a{display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 10px;border-radius:var(--r-ctl);color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
+/* ===== ตั้งค่า: เมนูแบ่งกลุ่มอยู่ด้านบนเสมอ (ทุกหมวดตำแหน่งเดียวกัน) + แท็บใหม่ (ESP32, ข้อมูล) ===== */
+.set-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+.set-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card)}
+.set-g{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.set-gh{font-size:12px;font-weight:600;color:var(--muted);padding:0 6px 0 4px;letter-spacing:.01em}
+.set-nav a{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 12px;border-radius:var(--r-ctl);color:var(--ink);text-decoration:none;font-size:14px;font-weight:500;white-space:nowrap}
 .set-nav a:hover{background:var(--surface-2)}
 .set-nav a[aria-current="page"]{background:var(--green);color:var(--on-green)}
 .set-nav a svg{color:var(--muted)}.set-nav a[aria-current="page"] svg{color:var(--on-green)}
-/* ตัวแก้พื้นที่ต้องการความกว้าง: เมนูขึ้นไปอยู่ด้านบนเป็นแถวเดียว */
-.set-wrap.wide{grid-template-columns:minmax(0,1fr)}
-.set-wrap.wide .set-nav{position:static;flex-direction:row;flex-wrap:wrap;gap:4px 18px;padding:8px 10px}
-.set-wrap.wide .set-g{flex-direction:row;flex-wrap:wrap;align-items:center}
-.set-wrap.wide .set-gh{padding:0 6px 0 4px}
 .set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 18px}
 .set-grid .unit,.det-model .unit{font-weight:400;color:var(--muted)}
 .set-save{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-card)}
@@ -264,7 +259,6 @@ a,button,input,select,summary{touch-action:manipulation}
 .purge-row{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
 .purge-row:first-child{border-top:0;padding-top:0}
 .purge-row>div{flex:1;min-width:0}
-@media(max-width:1100px){.set-wrap{grid-template-columns:minmax(0,1fr)}.set-nav{position:static;flex-direction:row;flex-wrap:wrap;gap:4px 18px;padding:8px 10px}.set-g{flex-direction:row;flex-wrap:wrap;align-items:center}.set-gh{padding:0 6px 0 4px}}
 @media(max-width:600px){
   .set-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.set-nav::-webkit-scrollbar{display:none}
   .set-g{flex-wrap:nowrap}.set-gh{display:none}.set-nav a{white-space:nowrap;min-height:44px}
