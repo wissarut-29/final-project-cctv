@@ -12,3 +12,6 @@ node_modules/
 # ภาพ/วิดีโอตัวอย่างของผู้ใช้ (ไฟล์ใหญ่ อาจเป็นภาพส่วนตัว)
 web/samples/*
 !web/samples/.gitkeep
+
+# รายงาน critique ของ impeccable (เก็บในเครื่อง)
+.impeccable/

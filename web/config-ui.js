@@ -81,7 +81,7 @@ function feed(c, o = {}) {
     ${!online && c.enabled && c.id != null ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
     <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : { sample: "ไฟล์ในเครื่อง", url: "จาก URL", go2rtc: "รอเชื่อมต่อ" }[c.source_type] || "สาธิต"} · ${esc(c.name || "กล้องใหม่")}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
-    <span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>
+    ${o.still ? "" : `<span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>`}
   </div>`;
 }
 
