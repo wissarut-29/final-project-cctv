@@ -108,5 +108,5 @@ async def notify_incident(incident_id: int, event_id: int):
             "incident_id": inc.id, "level": inc.max_level, "behavior": inc.behavior, "source": inc.source,
             "channel": final[0], "status": final[1], "error": final[3], "fallback": len(attempts) > 1,
             "first_error": attempts[0][3] if len(attempts) > 1 else None, "text": text,
-        })
+        }, is_test=inc.is_test)
         log.info("notify incident=%s %s", inc.id, attempts)

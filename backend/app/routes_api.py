@@ -20,7 +20,7 @@ from .security import LOCK_AFTER, hash_secret, lock_time, token_id, verify_secre
 from .services import (audit, build_status, current_mode, get_setting, incident_dict, line_quota_used, paths_ok,
                        set_setting, siren_off)
 from .timeutil import BKK, bkk_day_start, iso, now
-from .ws import hub
+from .ws import hub, viewer_status
 
 router = APIRouter(prefix="/api/v1")
 OWNER_MEMBER = require_role("owner", "member")
@@ -85,7 +85,8 @@ def me(user: User = Depends(current_user)):
 # ---------- สถานะ ----------
 @router.get("/status")
 def status(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return build_status(db)
+    st = build_status(db)
+    return viewer_status(st) if user.role == "viewer" else st
 
 
 @router.get("/incidents")
@@ -123,7 +124,7 @@ async def ack(inc_id: int, user: User = Depends(OWNER_MEMBER), db: Session = Dep
         inc.status, inc.acked_by, inc.acked_at = "acked", user.id, now()
     audit(db, user.id, "incident.ack", str(inc_id))
     db.commit()
-    await hub.broadcast("incident", {"id": inc.id, "status": inc.status})
+    await hub.broadcast("incident", {"id": inc.id, "status": inc.status}, is_test=inc.is_test)
     await push_status(db)
     return incident_dict(db, inc)
 
@@ -134,7 +135,7 @@ async def resolve(inc_id: int, user: User = Depends(OWNER_MEMBER), db: Session =
     inc.status, inc.ended_at = "closed", now()
     audit(db, user.id, "incident.resolve", str(inc_id))
     db.commit()
-    await hub.broadcast("incident", {"id": inc.id, "status": inc.status})
+    await hub.broadcast("incident", {"id": inc.id, "status": inc.status}, is_test=inc.is_test)
     await push_status(db)
     return incident_dict(db, inc)
 
@@ -145,7 +146,7 @@ async def feedback(inc_id: int, body: FeedbackIn, user: User = Depends(OWNER_MEM
     inc.verdict, inc.verdict_reason = body.verdict, body.reason if body.verdict == "false_positive" else None
     audit(db, user.id, "incident.feedback", str(inc_id), {"verdict": body.verdict, "reason": body.reason})
     db.commit()
-    await hub.broadcast("incident", {"id": inc.id})
+    await hub.broadcast("incident", {"id": inc.id}, is_test=inc.is_test)
     return incident_dict(db, inc)
 
 
