@@ -196,6 +196,11 @@ class DetectionIn(BaseModel):
     confirm_frames: int = Field(ge=1, le=30)
     siren_max_sec: int = Field(ge=30, le=600)
     night_requires_sensor: bool = True
+    # ส่งให้ตัวตรวจจับ (pipeline) ผ่าน /internal/config
+    model: Literal["yolo11n", "yolo11s", "yolo11m"] = "yolo11m"
+    iou: float = Field(default=0.45, ge=0.2, le=0.9)
+    track_cooldown_sec: int = Field(default=30, ge=0, le=600)   # คนเดิม (track เดิม) ไม่สร้างเหตุซ้ำภายใน
+    detect_vehicle: bool = False                                  # นอกจากคน ให้ตรวจรถด้วย (ไม่สร้างเหตุ ใช้แสดงกรอบ)
     pin: str | None = None
 
 

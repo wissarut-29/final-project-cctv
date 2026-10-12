@@ -1,6 +1,7 @@
 """จุดเริ่มต้นของ Backend: API + WebSocket + ส่งหน้าเว็บจาก origin เดียวกัน (สเปก §1.1)."""
 import asyncio
 import contextlib
+from datetime import timezone
 import logging
 from urllib.parse import urlparse
 
@@ -25,6 +26,8 @@ from .services import build_status, siren_off
 from .timeutil import now
 from .security import token_id
 from . import watchdog
+from .routes_settings import purge as purge_data, cfg as settings_cfg, router as settings_router
+from .timeutil import BKK
 from .ws import hub, viewer_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -41,6 +44,9 @@ async def ticker():
             minute = now().strftime("%Y%m%d%H%M")
             if minute != last_minute:
                 last_minute = minute
+                local = now().replace(tzinfo=timezone.utc).astimezone(BKK)
+                if local.hour == 3 and local.minute == 0 and settings_cfg(db, "retention")["auto_purge"]:
+                    purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
                 if apply_due(db):  # ถึงเวลาตามตารางโหมด
                     changed = True
             if rt.siren and rt.siren.ends_at <= now():
@@ -114,6 +120,7 @@ app.include_router(api_router)
 app.include_router(config_router)
 app.include_router(internal_router)
 app.include_router(demo_router)
+app.include_router(settings_router)
 
 
 @app.get("/healthz")

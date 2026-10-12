@@ -57,7 +57,8 @@ def siren_off(db: Session, source="user", user_id=None):
 
 def spotlight_on(db: Session, incident_id: int):
     db.add(AlarmLog(incident_id=incident_id, action="light_on", source="policy"))
-    rt.spotlight_until = now() + timedelta(seconds=120)
+    sec = int((get_setting(db, "esp32") or {}).get("spotlight_on_sec", 120))
+    rt.spotlight_until = now() + timedelta(seconds=sec)
 
 
 # ---------- สถานะรวม ----------
