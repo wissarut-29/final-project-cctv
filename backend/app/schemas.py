@@ -166,8 +166,12 @@ class CameraIn(BaseModel):
                 raise ValueError("URL ต้องขึ้นต้นด้วย http:// หรือ https:// (RTSP ให้ต่อผ่าน go2rtc)")
             if u.username or u.password:
                 raise ValueError("ห้ามใส่ชื่อผู้ใช้/รหัสผ่านใน URL เพราะหน้าเว็บทุกเครื่องจะเห็น")
+        elif self.source_type == "sample" and ref:
+            # ชื่อไฟล์ภาษาไทยได้ แต่ห้ามออกนอกโฟลเดอร์ web/samples
+            if len(ref) > 128 or any(ch in ref for ch in '/\:*?"<>|') or ref.startswith(".") or not ref.isprintable():
+                raise ValueError("ชื่อไฟล์ไม่ถูกต้อง เลือกไฟล์ที่อยู่ในโฟลเดอร์ web/samples")
         elif ref and (len(ref) > 128 or not all(ch.isalnum() and ch.isascii() or ch in "_.-" for ch in ref)):
-            raise ValueError("ชื่อไฟล์หรือชื่อสตรีมใช้ได้เฉพาะ a-z, 0-9, _ . -")
+            raise ValueError("ชื่อสตรีมใช้ได้เฉพาะ a-z, 0-9, _ . -")
         return self
 
 

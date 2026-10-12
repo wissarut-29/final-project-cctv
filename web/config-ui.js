@@ -65,7 +65,7 @@ function feed(c, o = {}) {
   const ref = (c.source_ref || "").trim();
   const vid = (src) => `<video class="feed-media" src="${esc(src)}" autoplay muted loop playsinline data-media></video>`;
   const img = (src, every) => `<img class="feed-media" src="${esc(src)}" alt="" data-media ${every ? `data-refresh="${every}"` : ""}>`;
-  if (c.source_type === "sample" && ref) { media = IMG_RE.test(ref) ? img(`samples/${ref}`) : vid(`samples/${ref}`); srcBadge = "ไฟล์ในเครื่อง"; }
+  if (c.source_type === "sample" && ref) { const u = `samples/${encodeURIComponent(ref)}`; media = IMG_RE.test(ref) ? img(u) : vid(u); srcBadge = "ไฟล์ในเครื่อง"; }
   else if (c.source_type === "image_url" && ref) { media = img(ref, c.opts?.refresh_sec || 2); srcBadge = "ภาพจาก URL"; }
   else if (c.source_type === "video_url" && ref) { media = vid(ref); srcBadge = "วิดีโอจาก URL"; }
   else if (URL_KIND(c.source_type) || c.source_type === "sample") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
@@ -411,7 +411,7 @@ function tabCameras() {
 const camDirtyTick = () => { DIRTY = cdraftChanged().length ? "การตั้งค่ากล้องยังไม่ได้บันทึก" : null; const b = document.getElementById("cam-savebar"); if (b) { b.outerHTML = camSaveBar(); bindCamBar(document.getElementById("root")); } };
 const camPreview = (k) => { const d = cdFind(k), pv = document.querySelector(`[data-pv="${k}"]`); if (d && pv) pv.innerHTML = feed(d, { badge: false }); };
 function testSource(d) {
-  const url = d.source_type === "sample" ? `samples/${d.source_ref}` : d.source_ref, t0 = performance.now();
+  const url = d.source_type === "sample" ? `samples/${encodeURIComponent(d.source_ref)}` : d.source_ref, t0 = performance.now();
   return new Promise((res) => {
     if (!d.source_ref) return res({ ok: false, msg: "ยังไม่ได้ใส่แหล่งภาพ" });
     if (d.source_type === "go2rtc") return res({ ok: false, msg: "ยังไม่ได้ต่อ go2rtc ทดสอบจากหน้านี้ไม่ได้" });

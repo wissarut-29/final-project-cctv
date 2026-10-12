@@ -436,3 +436,12 @@ def test_audit_owner_only_and_paging(c):
         assert all(i["id"] < first["items"][-1]["id"] for i in nxt["items"])
     test_viewer_cannot_change_mode(c)  # ล็อกอินเป็น viewer
     assert c.get("/api/v1/audit").status_code == 403 and c.get("/api/v1/watchdog").status_code == 403
+
+
+def test_sample_filename_rules(c):
+    base = {"name": "Sample Cam", "source_type": "sample", "enabled": True}
+    ok = c.post("/api/v1/cameras", json={**base, "source_ref": "5-จิต4.jpeg"})
+    assert ok.status_code == 200
+    for bad in ["../app/main.py", "a/b.mp4", ".env", "a\b.mp4"]:
+        assert c.post("/api/v1/cameras", json={**base, "source_ref": bad}).status_code == 422
+    c.request("DELETE", f"/api/v1/cameras/{ok.json()['id']}", json={"pin": "246810"})
