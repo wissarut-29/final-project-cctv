@@ -557,8 +557,9 @@ function render() {
 /* อัปเดตเฉพาะส่วนที่ขึ้นกับสถานะ เพื่อไม่ให้ฟอร์มที่กำลังกรอกหาย */
 let LAST_KEY = "";
 function onStatus() {
-  const key = JSON.stringify({ ...S, server_time: 0 });
-  if (key === LAST_KEY && document.getElementById("band") && !isUnknown()) return;
+  // รวมสถานะ "ไม่ทราบ" ไว้ใน key: ตอนต่อ WebSocket ช้า (เช่นผ่าน tunnel) ข้อมูลอาจไม่เปลี่ยน แต่หน้าต้องเปลี่ยนจากไม่ทราบสถานะเป็นปกติ
+  const key = JSON.stringify({ ...S, server_time: 0, _unknown: isUnknown() });
+  if (key === LAST_KEY && document.getElementById("band")) return;
   LAST_KEY = key;
   refreshTopbar();
   const [p] = route();
