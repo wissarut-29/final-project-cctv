@@ -158,6 +158,16 @@ router = APIRouter(prefix="/api/v1/demo")
 _running: dict = {"task": None, "scene": None}
 
 
+@router.get("/accounts")
+def accounts():
+    """บัญชีสาธิตให้หน้าเข้าสู่ระบบแสดง (ไม่ต้องล็อกอิน) · แสดงเฉพาะโหมดสาธิตที่ยังใช้รหัสตั้งต้นตาม README
+    ถ้าตั้ง DEMO_PASSWORD/DEMO_PIN เอง จะไม่เปิดเผยรหัสบนหน้าเว็บ"""
+    if not settings.demo_mode or settings.demo_password != "demo1234" or settings.demo_pin != "246810":
+        return {"items": []}
+    return {"items": [{"username": "owner", "role": "เจ้าของบ้าน", "password": "demo1234", "pin": "246810"},
+                      {"username": "member", "role": "สมาชิก", "password": "demo1234", "pin": "246810"}]}
+
+
 @router.get("/scenes")
 def scenes(user: User = Depends(require_role("owner", "member"))):
     with SessionLocal() as db:

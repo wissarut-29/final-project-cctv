@@ -480,6 +480,11 @@ function pageLogin(errMsg = "") {
         <button class="btn primary" type="submit">${ic("log-in")}เข้าสู่ระบบ</button>
         <p class="small muted">ลืมรหัสผ่าน ให้เจ้าของบ้านรีเซ็ตที่เครื่องแม่ข่าย</p>
       </form>
+      ${DEMO_ACCOUNTS?.length ? `<section class="demo-accounts" aria-label="บัญชีสาธิต">
+        <h2>บัญชีสาธิต <span>กดเพื่อกรอกให้</span></h2>
+        ${DEMO_ACCOUNTS.map((a) => `<button type="button" data-demo-user="${esc(a.username)}" data-demo-pass="${esc(a.password)}">
+          <b>${esc(a.role)}</b><span class="mono">${esc(a.username)} / ${esc(a.password)}</span><span class="mono">PIN ${esc(a.pin)}</span></button>`).join("")}
+      </section>` : ""}
     </div></div>`;
 }
 
@@ -600,8 +605,11 @@ function changeMode(k) {
 }
 const showErr = (e) => toast({ app: "sys", title: "ทำรายการไม่สำเร็จ", body: e.message });
 
+let DEMO_ACCOUNTS = null;
 function bindLogin() {
   const f = document.getElementById("login-form"); if (!f) return;
+  if (DEMO_ACCOUNTS === null) { DEMO_ACCOUNTS = []; fetch(`${API}/demo/accounts`).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => { DEMO_ACCOUNTS = d.items || []; if (DEMO_ACCOUNTS.length && document.getElementById("login-form")) { const u = f.querySelector("#u").value, pw = f.querySelector("#pw").value; render(); const nf = document.getElementById("login-form"); nf.querySelector("#u").value = u; nf.querySelector("#pw").value = pw; } }).catch(() => {}); }
+  document.querySelectorAll("[data-demo-user]").forEach((b) => (b.onclick = () => { f.querySelector("#u").value = b.dataset.demoUser; f.querySelector("#pw").value = b.dataset.demoPass; f.querySelector('button[type="submit"]').focus(); }));
   document.getElementById("u").focus();
   f.onsubmit = async (e) => {
     e.preventDefault();
