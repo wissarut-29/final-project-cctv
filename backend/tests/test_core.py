@@ -391,3 +391,48 @@ def test_cameras_bulk_save_one_pin(c):
     assert c.put("/api/v1/cameras", json={"cameras": off}).status_code == 403
     assert c.put("/api/v1/cameras", json={"cameras": off, "pin": "246810"}).status_code == 200
     c.request("DELETE", f"/api/v1/cameras/{porch['id']}", json={"pin": "246810"})
+
+
+def test_watchdog_auto_restart_and_limit(c):
+    from datetime import timedelta as td
+    from app import watchdog as wd
+    from app.db import SessionLocal
+    from app.models import WatchdogLog
+    from app.timeutil import now
+    with SessionLocal() as db:
+        db.query(WatchdogLog).delete(); db.commit()
+        wd._bad_since.clear()
+        rt.heartbeats["esp32"] = {"status": "ok", "metrics": {}, "ts": now() - td(seconds=500)}  # เงียบมา 500 วินาที
+        made = wd.tick(db); db.commit()
+        assert [m.component for m in made] == ["esp32"] and made[0].status == "simulated"
+        for _ in range(5):  # ยังเงียบต่อ → รีสตาร์ทซ้ำได้ไม่เกิน max_per_hour (3) แล้วบันทึกว่าหยุด 1 ครั้ง
+            wd._bad_since["esp32"] = now() - td(seconds=500)
+            wd.tick(db); db.commit()
+        rows = db.query(WatchdogLog).filter_by(component="esp32").all()
+        assert sum(r.status == "simulated" for r in rows) == 3 and sum(r.status == "skipped_limit" for r in rows) == 1
+        rt.heartbeats.pop("esp32", None)
+
+
+def test_watchdog_api_pin_rules(c):
+    cfg = c.get("/api/v1/watchdog").json()["config"]
+    body = {k: cfg[k] for k in ("enabled", "after_sec", "max_per_hour", "targets")}
+    assert c.put("/api/v1/watchdog", json={**body, "after_sec": 180}).status_code == 200  # ไม่ได้ลดการป้องกัน ไม่ต้องใส่ PIN
+    assert c.put("/api/v1/watchdog", json={**body, "enabled": False}).status_code == 403
+    assert c.put("/api/v1/watchdog", json={**body, "enabled": False, "pin": "246810"}).json()["config"]["enabled"] is False
+    c.put("/api/v1/watchdog", json={**body, "pin": "246810"})
+    assert c.post("/api/v1/watchdog/restart", json={"component": "pipeline"}).status_code == 403
+    assert c.post("/api/v1/watchdog/restart", json={"component": "nope", "pin": "246810"}).status_code == 404
+    r = c.post("/api/v1/watchdog/restart", json={"component": "pipeline", "pin": "246810"}).json()
+    assert r["kind"] == "manual" and r["status"] == "simulated"
+    a = c.get("/api/v1/audit?group=watchdog").json()["items"]
+    assert a[0]["action"] == "watchdog.restart" and a[0]["user"]
+
+
+def test_audit_owner_only_and_paging(c):
+    first = c.get("/api/v1/audit?limit=2").json()
+    assert len(first["items"]) <= 2
+    if first["has_more"]:
+        nxt = c.get(f"/api/v1/audit?limit=2&before={first['items'][-1]['id']}").json()
+        assert all(i["id"] < first["items"][-1]["id"] for i in nxt["items"])
+    test_viewer_cannot_change_mode(c)  # ล็อกอินเป็น viewer
+    assert c.get("/api/v1/audit").status_code == 403 and c.get("/api/v1/watchdog").status_code == 403

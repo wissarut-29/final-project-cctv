@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session
 
 from .auth import check_pin, client_ip, current_user, err, require_role
 from .db import get_db
-from .models import Camera, ModeSchedule, User, Zone
+from . import watchdog as wd
+from .models import AuditLog, Camera, ModeSchedule, User, WatchdogLog, Zone
 from .pipeline_in import push_status
 from .config import settings
-from .schemas import CameraIn, CameraOpts, CamerasSaveIn, PinIn, DetectionIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
+from .schemas import CameraIn, CameraOpts, CamerasSaveIn, PinIn, DetectionIn, RestartIn, WatchdogIn, SchedulesSaveIn, UserCreateIn, UserUpdateIn, ZonesSaveIn
 from .security import hash_secret, weak_pin
 from .services import audit, get_setting, set_setting
+from .timeutil import iso
 from .ws import hub
 
 router = APIRouter(prefix="/api/v1")
@@ -294,3 +296,74 @@ async def update_user(uid: int, body: UserUpdateIn, request: Request, user: User
     audit(db, user.id, "user.update", u.username, {"active": body.active}, ip=client_ip(request))
     db.commit()
     return user_dict(u)
+
+
+# ---------- watchdog: รีสตาร์ทอุปกรณ์/บริการที่ค้าง ----------
+WD_STATUS_KEEP = 20
+
+
+def _wd_log_dict(r: WatchdogLog, names: dict) -> dict:
+    return {"id": r.id, "component": r.component, "kind": r.kind, "status": r.status, "reason": r.reason,
+            "by": names.get(r.user_id), "ts": iso(r.ts)}
+
+
+@router.get("/watchdog")
+def get_watchdog(user: User = Depends(OWNER), db: Session = Depends(get_db)):
+    cfg = wd.config(db)
+    comps = []
+    for c in wd.components(db):
+        last = db.scalars(select(WatchdogLog).where(WatchdogLog.component == c["component"], WatchdogLog.status != "skipped_limit")
+                          .order_by(WatchdogLog.id.desc()).limit(1)).first()
+        comps.append({**c, **wd.health_of(c["component"], cfg["after_sec"]),
+                      "restarts_last_hour": wd.restarts_last_hour(db, c["component"]), "last_restart": iso(last.ts) if last else None})
+    rows = db.scalars(select(WatchdogLog).order_by(WatchdogLog.id.desc()).limit(WD_STATUS_KEEP)).all()
+    names = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({r.user_id for r in rows if r.user_id})))}
+    return {"config": cfg, "components": comps, "log": [_wd_log_dict(r, names) for r in rows],
+            "executor": "simulated" if settings.demo_mode else "none"}
+
+
+@router.put("/watchdog")
+def put_watchdog(body: WatchdogIn, request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
+    cur, new = wd.config(db), body.model_dump(exclude={"pin"})
+    reducing = (cur["enabled"] and not new["enabled"]) or any(cur["targets"].get(k) and not v for k, v in new["targets"].items())
+    if reducing:  # ปิด watchdog = อุปกรณ์ค้างแล้วไม่มีใครกู้ ถือเป็นการลดการป้องกัน
+        check_pin(db, user, body.pin, request, "watchdog.disable")
+    set_setting(db, "watchdog", new)
+    audit(db, user.id, "watchdog.update", meta=new, ip=client_ip(request))
+    db.commit()
+    return get_watchdog(user, db)
+
+
+@router.post("/watchdog/restart")
+async def restart_component(body: RestartIn, request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
+    comps = {c["component"]: c for c in wd.components(db)}
+    if body.component not in comps:
+        raise err(404, "NOT_FOUND", "ไม่พบอุปกรณ์นี้")
+    check_pin(db, user, body.pin, request, "watchdog.restart")  # ระหว่างรีสตาร์ทไม่มีการเฝ้า ต้องใส่ PIN
+    row = wd.request_restart(db, body.component, "manual", "สั่งจากหน้าเว็บ", user.id)
+    audit(db, user.id, "watchdog.restart", body.component, ip=client_ip(request))
+    db.commit()
+    await hub.broadcast("watchdog", {"component": body.component})
+    return _wd_log_dict(row, {user.id: user.display_name})
+
+
+# ---------- บันทึกการแก้ไข (audit log) ----------
+AUDIT_GROUPS = ("auth", "camera", "zone", "settings", "schedule", "mode", "siren", "incident", "user", "report", "watchdog")
+
+
+@router.get("/audit")
+def get_audit(limit: int = 50, before: int | None = None, group: str | None = None,
+              user: User = Depends(OWNER), db: Session = Depends(get_db)):
+    q = select(AuditLog).order_by(AuditLog.id.desc()).limit(min(max(limit, 1), 200) + 1)
+    if before:
+        q = q.where(AuditLog.id < before)
+    if group in AUDIT_GROUPS:
+        cond = AuditLog.action.like(f"{group}.%")
+        q = q.where(cond | (AuditLog.action == "login") if group == "auth" else cond)
+    rows = db.scalars(q).all()
+    more, rows = len(rows) > min(max(limit, 1), 200), rows[:min(max(limit, 1), 200)]
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_({r.user_id for r in rows if r.user_id})))}
+    return {"items": [{"id": r.id, "ts": iso(r.ts), "action": r.action, "target": r.target, "meta": r.meta, "ip": r.ip,
+                       "user": users[r.user_id].display_name if r.user_id in users else None,
+                       "username": users[r.user_id].username if r.user_id in users else None} for r in rows],
+            "has_more": more}

@@ -166,13 +166,13 @@ function bindCameras(root) {
 }
 
 /* ---------- ตั้งค่า ---------- */
-const STABS = [["zones", "รั้วเสมือนและพื้นที่"], ["cameras", "กล้อง"], ["detection", "การตรวจจับ"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"]];
+const STABS = [["zones", "รั้วเสมือนและพื้นที่"], ["cameras", "กล้อง"], ["detection", "การตรวจจับ"], ["schedule", "ตารางโหมด"], ["notify", "การแจ้งเตือน"], ["users", "ผู้ใช้"], ["system", "ระบบ"]];
 function pageSettingsV2(t) {
   t = STABS.some(([k]) => k === t) ? t : "zones";
-  const tabs = `<nav class="tabs" aria-label="หมวดการตั้งค่า">${STABS.filter(([k]) => k !== "users" || ME.role === "owner").map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
+  const tabs = `<nav class="tabs" aria-label="หมวดการตั้งค่า">${STABS.filter(([k]) => (k !== "users" && k !== "system") || ME.role === "owner").map(([k, v]) => `<a href="#/settings/${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</a>`).join("")}</nav>`;
   const ro = ME.role !== "owner" && t !== "notify" ? `<div class="proto-note">${ic("lock", "sm")}ดูได้อย่างเดียว · แก้ไขได้เฉพาะเจ้าของบ้าน</div>` : "";
   if (!CONFIG) return tabs + `<div class="loading">กำลังโหลด…</div>`;
-  const body = { zones: tabZones, cameras: tabCameras, detection: tabDetection, schedule: tabSchedule, notify: tabNotify, users: tabUsers }[t]();
+  const body = { zones: tabZones, cameras: tabCameras, detection: tabDetection, schedule: tabSchedule, notify: tabNotify, users: tabUsers, system: tabSystem }[t]();
   return tabs + ro + body;
 }
 const owner = () => ME.role === "owner";
@@ -588,8 +588,117 @@ function bindUsers(root) {
     pinModal("เพิ่มผู้ใช้", "ยืนยันด้วย PIN ของคุณ", async (pin) => { await api("/users", { method: "POST", body: { ...body, pin } }); USERS = (await api("/users")).items; render(); toast({ app: "sys", title: "เพิ่มผู้ใช้แล้ว", body: body.display_name }); }); };
 }
 
+/* --- ระบบ: watchdog + บันทึกการแก้ไข (เจ้าของบ้านเท่านั้น) --- */
+let WD = null, WDRAFT = null, AUDIT = null, AGROUP = "";
+const loadWatchdog = async () => { WD = await api("/watchdog"); };
+const loadAudit = async (more) => {
+  const before = more && AUDIT?.items.length ? `&before=${AUDIT.items[AUDIT.items.length - 1].id}` : "";
+  const r = await api(`/audit?limit=40${AGROUP ? `&group=${AGROUP}` : ""}${before}`);
+  AUDIT = more && AUDIT ? { items: [...AUDIT.items, ...r.items], has_more: r.has_more } : r;
+};
+const WD_GROUPS = [["camera", "กล้อง"], ["pipeline", "ตัวตรวจจับ (YOLO)"], ["vlm", "ตัวยืนยันภาพ (VLM)"], ["esp32", "ตู้ควบคุม ESP32"]];
+const WD_STATUS = { simulated: ["lv-NORMAL", "จำลอง"], no_executor: ["lv-SUSPICIOUS", "ยังไม่มีตัวรับคำสั่ง"], sent: ["lv-OK", "ส่งคำสั่งแล้ว"], skipped_limit: ["lv-INTRUDER", "หยุดรีสตาร์ทเอง"] };
+const wdLabel = (comp) => WD?.components.find((c) => c.component === comp)?.label || (comp.startsWith("cam:") ? camByKey(comp.slice(4))?.name || comp : comp);
+const fWhen = (iso) => `${fDay(iso)} ${fHM(iso)}`;
+const fSec = (s) => (s == null ? "–" : s < 90 ? `${s} วินาที` : s < 5400 ? `${Math.round(s / 60)} นาที` : `${Math.round(s / 3600)} ชั่วโมง`);
+const AUD_ACT = {
+  login: "เข้าสู่ระบบ", "auth.login_fail": "เข้าสู่ระบบไม่สำเร็จ", "auth.password_fail": "ใส่รหัสผ่านเดิมผิด", "auth.password_change": "เปลี่ยนรหัสผ่าน",
+  "auth.pin_fail": "ใส่ PIN ผิด", "auth.lockout": "ล็อก PIN ชั่วคราว", "camera.add": "เพิ่มกล้อง", "camera.update": "แก้ไขกล้อง", "camera.delete": "ลบกล้อง",
+  "zone.update": "แก้ไขพื้นที่", "settings.update": "แก้ไขการตั้งค่า", "schedule.update": "แก้ตารางโหมด", "mode.change": "เปลี่ยนโหมด", "siren.silence": "ปิดไซเรน",
+  "incident.ack": "รับทราบเหตุการณ์", "incident.resolve": "ปิดเหตุการณ์", "incident.feedback": "ระบุผลตรวจสอบ", "user.create": "เพิ่มผู้ใช้", "user.update": "แก้ไขผู้ใช้",
+  "report.export": "ส่งออกรายงาน", "watchdog.update": "ตั้งค่า watchdog", "watchdog.restart": "สั่งรีสตาร์ท",
+};
+const PIN_FOR = { "mode.home": "เปลี่ยนเป็นอยู่บ้าน", "siren.silence": "ปิดไซเรน", "camera.disable": "ปิดกล้อง", "camera.delete": "ลบกล้อง", "zone.update": "บันทึกพื้นที่",
+  "detection.update": "ค่าการตรวจจับ", "schedule.update": "ตารางโหมด", "user.create": "เพิ่มผู้ใช้", "user.update": "แก้ไขผู้ใช้", "watchdog.disable": "ปิด watchdog", "watchdog.restart": "สั่งรีสตาร์ท", pin: "PIN" };
+const AUD_GROUPS = [["", "ทั้งหมด"], ["auth", "การเข้าใช้"], ["mode", "โหมด"], ["siren", "ไซเรน"], ["incident", "เหตุการณ์"], ["camera", "กล้อง"], ["zone", "พื้นที่"], ["settings", "ค่าระบบ"], ["user", "ผู้ใช้"], ["watchdog", "watchdog"]];
+function audDetail(a) {
+  const m = a.meta || {}, t = a.target;
+  switch (a.action) {
+    case "mode.change": return `${MODES[m.from]?.th || m.from || "?"} → ${MODES[t]?.th || t}`;
+    case "camera.update": return `${camByKey(t)?.name || t}${m.enabled === false ? " · ปิดใช้งาน" : ""}`;
+    case "camera.add": case "camera.delete": return camByKey(t)?.name || t;
+    case "zone.update": return `${camByKey(t)?.name || t} · ${m.count} พื้นที่`;
+    case "incident.ack": case "incident.resolve": return `เหตุการณ์ #${t}`;
+    case "incident.feedback": return `เหตุการณ์ #${t} · ${m.verdict === "false_positive" ? "แจ้งผิด" : m.verdict === "true_positive" ? "ถูกต้อง" : m.verdict || ""}`;
+    case "auth.pin_fail": return `ตอน${PIN_FOR[t] || t || ""}`;
+    case "auth.lockout": return "ใส่ PIN ผิดหลายครั้ง";
+    case "user.create": return `${t} · ${{ member: "สมาชิก", viewer: "ผู้ชม", owner: "เจ้าของ" }[m.role] || m.role}`;
+    case "user.update": return `${t}${m.active === false ? " · ปิดบัญชี" : m.active === true ? " · เปิดบัญชี" : ""}`;
+    case "settings.update": return t === "detection" ? "ค่าการตรวจจับ" : t === "line_enabled" ? `ส่ง LINE: ${m.value ? "เปิด" : "ปิด"}` : t || "";
+    case "schedule.update": return `${m.rules} กฎ`;
+    case "report.export": return `ย้อนหลัง ${m.days} วัน`;
+    case "watchdog.restart": return wdLabel(t);
+    case "watchdog.update": return m.enabled === false ? "ปิด watchdog" : `รอ ${fSec(m.after_sec)} · สูงสุด ${m.max_per_hour} ครั้ง/ชม.`;
+    default: return m.deleted_user ? `บัญชีที่ลบแล้ว: ${m.deleted_user}` : t || "";
+  }
+}
+function tabSystem() {
+  if (!owner()) return "";
+  if (!WD || !AUDIT) return `<div class="loading">กำลังโหลด…</div>`;
+  if (!WDRAFT) WDRAFT = clone(WD.config);
+  const d = WDRAFT, changed = JSON.stringify(d) !== JSON.stringify(WD.config);
+  const reducing = (WD.config.enabled && !d.enabled) || Object.entries(d.targets).some(([k, v]) => WD.config.targets[k] && !v);
+  const execNote = WD.executor === "simulated" ? "โหมดสาธิต: ระบบบันทึกคำขอรีสตาร์ทไว้ แต่ไม่ได้สั่งอุปกรณ์จริง" : "ยังไม่ได้ต่อตัวรับคำสั่ง (MQTT ไปตู้ควบคุม, Docker สำหรับตัวตรวจจับ) ระบบจึงบันทึกคำขอไว้เท่านั้น";
+  const stateChip = (c) => c.state === "ok" ? `<span class="chip lv-OK">ปกติ</span>` : c.state === "bad" ? `<span class="chip lv-INTRUDER">เงียบ ${fSec(c.bad_for_s)}</span>` : `<span class="chip lv-NORMAL">ยังไม่เคยติดต่อ</span>`;
+  return `<div class="stack sys">
+    <section class="card"><div class="card-h"><h2>Watchdog รีสตาร์ทอัตโนมัติ</h2><span class="chip act ${WD.config.enabled ? "lv-OK" : "lv-NORMAL"}">${WD.config.enabled ? "เปิดอยู่" : "ปิดอยู่"}</span></div>
+      <div class="card-b stack">
+        <p class="note">${ic("info", "sm")}${execNote}</p>
+        <div class="sw-row" style="border:0;padding:0"><div class="txt"><b>รีสตาร์ทเองเมื่ออุปกรณ์ค้าง</b><span>ปิดแล้วอุปกรณ์ที่ค้างจะไม่มีใครกู้จนกว่าจะมีคนมาดู · ปิดต้องใส่ PIN</span></div>
+          <label class="switch"><input type="checkbox" data-wd="enabled" ${d.enabled ? "checked" : ""} aria-label="เปิด watchdog"><span></span></label></div>
+        <div class="wd-grid">
+          <div class="field"><label for="wd-after">รีสตาร์ทเมื่อเงียบนานเกิน</label><select id="wd-after" class="input" data-wd="after_sec">${[60, 120, 300, 600, 1800].map((s) => `<option value="${s}" ${d.after_sec === s ? "selected" : ""}>${fSec(s)}</option>`).join("")}</select></div>
+          <div class="field"><label for="wd-max">รีสตาร์ทเองได้ไม่เกิน <span class="unit">ครั้งต่อชั่วโมงต่ออุปกรณ์</span></label><input id="wd-max" class="input num" type="number" min="1" max="10" data-wd="max_per_hour" value="${d.max_per_hour}"></div>
+        </div>
+        <div class="field"><label>ใช้กับ</label><div class="filters">${WD_GROUPS.map(([k, v]) => `<button type="button" class="fbtn" data-wdt="${k}" aria-pressed="${!!d.targets[k]}">${v}</button>`).join("")}</div>
+          <span class="small muted">ครบจำนวนครั้งแล้วระบบหยุดรีสตาร์ทเอง และบันทึกให้คนตรวจแทน กันอุปกรณ์รีสตาร์ทวนไม่จบ</span></div>
+        <div class="row"><button class="btn" type="button" data-wdreset ${changed ? "" : "disabled"}>ยกเลิกการแก้</button>
+          <button class="btn primary" type="button" data-wdsave ${changed ? "" : "disabled"}>${reducing ? ic("lock", "sm") : ""}บันทึก${reducing ? " (ใส่ PIN)" : ""}</button></div>
+      </div></section>
+    <section class="card"><div class="card-h"><h2>อุปกรณ์และบริการ</h2><span class="act small muted">รีสตาร์ทด้วยตัวเองต้องใส่ PIN</span></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>อุปกรณ์</th><th>สถานะ</th><th>ติดต่อล่าสุด</th><th>รีสตาร์ทเองใน 1 ชม.</th><th>รีสตาร์ทล่าสุด</th><th><span class="sr">สั่งงาน</span></th></tr></thead><tbody>
+        ${WD.components.map((c) => `<tr><td class="t">${esc(c.label)}<br><span class="small muted mono">${esc(c.component)}</span></td><td>${stateChip(c)}</td>
+          <td class="num">${c.age_s == null ? "–" : `${fSec(c.age_s)}ที่แล้ว`}</td><td class="num">${c.restarts_last_hour} / ${WD.config.max_per_hour}</td>
+          <td>${c.last_restart ? fWhen(c.last_restart) : `<span class="muted">–</span>`}</td>
+          <td><button class="btn sm" type="button" data-wdrestart="${esc(c.component)}">${ic("refresh", "sm")}รีสตาร์ท</button></td></tr>`).join("")}
+      </tbody></table></div></section>
+    <section class="card"><div class="card-h"><h2>ประวัติรีสตาร์ท</h2><span class="act small muted">${WD.log.length ? `${WD.log.length} ครั้งล่าสุด` : ""}</span></div>
+      ${WD.log.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>เวลา</th><th>อุปกรณ์</th><th>สั่งโดย</th><th>ผล</th><th>สาเหตุ</th></tr></thead><tbody>
+        ${WD.log.map((r) => `<tr><td class="num nowrap">${fWhen(r.ts)}</td><td>${esc(wdLabel(r.component))}</td><td>${r.kind === "auto" ? "watchdog" : esc(r.by || "ผู้ใช้")}</td>
+          <td><span class="chip ${WD_STATUS[r.status]?.[0] || "lv-NORMAL"}">${WD_STATUS[r.status]?.[1] || esc(r.status)}</span></td><td class="small">${esc(r.reason || "")}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty">${ic("clock")}ยังไม่เคยรีสตาร์ท</div>`}</section>
+    <section class="card"><div class="card-h"><h2>บันทึกการแก้ไข</h2><span class="act small muted">ใครทำอะไร เมื่อไร</span></div>
+      <div class="filters" role="group" aria-label="กรองตามหมวด">${AUD_GROUPS.map(([k, v]) => `<button type="button" class="fbtn" data-agroup="${k}" aria-pressed="${AGROUP === k}">${v}</button>`).join("")}</div>
+      ${AUDIT.items.length ? `<div class="tbl-wrap"><table class="tbl audit"><thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>รายละเอียด</th><th>IP</th></tr></thead><tbody>
+        ${AUDIT.items.map((a) => `<tr${/fail|lockout/.test(a.action) ? ' class="warn-row"' : ""}><td class="num nowrap">${fWhen(a.ts)}</td><td>${a.user ? esc(a.user) : `<span class="muted">${a.meta?.deleted_user ? "บัญชีที่ลบแล้ว" : "ระบบ"}</span>`}</td>
+          <td class="t">${AUD_ACT[a.action] || esc(a.action)}</td><td>${esc(audDetail(a))}</td><td class="mono small muted">${esc(a.ip || "")}</td></tr>`).join("")}
+      </tbody></table></div>
+      ${AUDIT.has_more ? `<div class="card-b"><button class="btn" type="button" data-amore>โหลดเพิ่ม</button></div>` : ""}` : `<div class="empty">${ic("clock")}ยังไม่มีบันทึกในหมวดนี้</div>`}
+    </section>
+  </div>`;
+}
+function bindSystem(root) {
+  if (!root.querySelector(".sys")) return;
+  const dirty = () => { DIRTY = JSON.stringify(WDRAFT) !== JSON.stringify(WD.config) ? "ค่า watchdog ยังไม่ได้บันทึก" : null; };
+  root.querySelectorAll("[data-wd]").forEach((el) => (el.onchange = () => {
+    const k = el.dataset.wd; WDRAFT[k] = el.type === "checkbox" ? el.checked : Math.min(+el.max || 1e9, Math.max(+el.min || 0, Math.round(+el.value) || 1)); dirty(); render(); }));
+  root.querySelectorAll("[data-wdt]").forEach((b) => (b.onclick = () => { const k = b.dataset.wdt; WDRAFT.targets[k] = !WDRAFT.targets[k]; dirty(); render(); }));
+  const rs = root.querySelector("[data-wdreset]"); if (rs) rs.onclick = () => { WDRAFT = null; DIRTY = null; render(); };
+  const sv = root.querySelector("[data-wdsave]"); if (sv) sv.onclick = () => {
+    const reducing = (WD.config.enabled && !WDRAFT.enabled) || Object.entries(WDRAFT.targets).some(([k, v]) => WD.config.targets[k] && !v);
+    const go = async (pin) => { WD = await api("/watchdog", { method: "PUT", body: { ...WDRAFT, pin } }); WDRAFT = null; DIRTY = null; await loadAudit(); render(); toast({ app: "sys", title: "บันทึกค่า watchdog แล้ว", body: "" }); };
+    if (reducing) pinModal("บันทึกค่า watchdog", "ปิด watchdog หรือเลิกดูแลอุปกรณ์บางกลุ่ม ถือเป็นการลดการป้องกัน ต้องใส่ PIN", go); else go(null).catch(showErr);
+  };
+  root.querySelectorAll("[data-wdrestart]").forEach((b) => (b.onclick = () => { const comp = b.dataset.wdrestart;
+    pinModal(`รีสตาร์ท ${wdLabel(comp)}`, "ระหว่างรีสตาร์ทอุปกรณ์นี้จะไม่เฝ้าระวังชั่วคราว ยืนยันด้วย PIN", async (pin) => {
+      const r = await api("/watchdog/restart", { method: "POST", body: { component: comp, pin } }); await Promise.all([loadWatchdog(), loadAudit()]); render();
+      toast({ app: "sys", title: `ขอรีสตาร์ท ${wdLabel(comp)} แล้ว`, body: WD_STATUS[r.status]?.[1] === "จำลอง" ? "โหมดสาธิต: บันทึกคำขอแต่ไม่ได้สั่งอุปกรณ์จริง" : "ยังไม่มีตัวรับคำสั่ง ระบบบันทึกคำขอไว้" }); }); }));
+  root.querySelectorAll("[data-agroup]").forEach((b) => (b.onclick = async () => { AGROUP = b.dataset.agroup; await loadAudit().catch(showErr); render(); }));
+  const more = root.querySelector("[data-amore]"); if (more) more.onclick = async () => { more.disabled = true; await loadAudit(true).catch(showErr); render(); };
+}
+
 function bindConfig(root) {
-  bindCameras(root); bindZones(root); bindCamSettings(root); bindDetection(root); bindSchedule(root); bindUsers(root);
+  bindCameras(root); bindZones(root); bindCamSettings(root); bindDetection(root); bindSchedule(root); bindUsers(root); bindSystem(root);
 }
 
 /* ---------- เตือนก่อนออกจากหน้าเมื่อยังไม่บันทึก ---------- */
@@ -597,7 +706,7 @@ let LAST_HASH = location.hash, SKIP_HASH = false;
 addEventListener("hashchange", (e) => {
   if (SKIP_HASH) { SKIP_HASH = false; e.stopImmediatePropagation(); return; }
   if (DIRTY && !confirm(`${DIRTY} ออกจากหน้านี้และทิ้งการแก้?`)) { e.stopImmediatePropagation(); SKIP_HASH = true; location.hash = LAST_HASH; return; }
-  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; CDRAFT = null; }
+  if (DIRTY) { DIRTY = null; ZED = null; SDRAFT = null; CDRAFT = null; WDRAFT = null; }
   if (!location.hash.startsWith("#/settings/zones")) ZED = null;
   if (!location.hash.startsWith("#/settings/schedule")) SDRAFT = null;
   if (!location.hash.startsWith("#/settings/cameras")) { CDRAFT = null; SAMPLES = null; }

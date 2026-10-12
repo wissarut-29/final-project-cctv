@@ -24,6 +24,7 @@ from .runtime import rt
 from .services import build_status, siren_off
 from .timeutil import now
 from .security import token_id
+from . import watchdog
 from .ws import hub, viewer_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -48,6 +49,9 @@ async def ticker():
             if rt.entry and (now() - rt.entry.deadline).total_seconds() > 10:
                 rt.entry = None
                 changed = True
+            if n % 15 == 0 and watchdog.tick(db):
+                db.commit()
+                await hub.broadcast("watchdog", {"auto": True})
             if n % 15 == 0 and auto_close(db, now()):
                 changed = True
                 await hub.broadcast("incident", {"auto_closed": True})

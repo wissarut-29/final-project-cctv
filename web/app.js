@@ -72,6 +72,7 @@ const P = {
   send: '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
   spline: '<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>',
   "square-dashed": '<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -639,6 +640,7 @@ async function load() {
     else if (p === "settings" && arg === "notify") NOTIFY = await api("/settings/notify");
     else if (p === "settings" && arg === "schedule") { SCHED = await api("/schedules"); }
     else if (p === "settings" && arg === "users" && ME.role === "owner") USERS = (await api("/users")).items;
+    else if (p === "settings" && arg === "system" && ME.role === "owner") await Promise.all([loadWatchdog(), loadAudit(), loadConfig()]);
     else if (p === "cameras" || p === "settings") await loadConfig();
   } catch (e) { if (e.status === 404) DETAIL = null; else if (e.status !== 401) showErr(e); }
   // หน้าตั้งค่าที่ยังแก้ค้างอยู่: อัปเดตข้อมูลเงียบ ๆ ไม่วาดหน้าใหม่ทับช่องที่กำลังพิมพ์
@@ -665,6 +667,7 @@ function connect() {
         buttons: [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] });
       reloadSoon();
     } else if (type === "config") { loadConfig().then(() => { if (!document.getElementById("modal").innerHTML && !(route()[0] === "settings" && DIRTY)) render(); }); }
+    else if (type === "watchdog") { const [p, a] = route(); if (p === "settings" && a === "system") loadWatchdog().then(() => { if (!DIRTY && !document.getElementById("modal").innerHTML) render(); }); }
     else if (type === "demo") { RUNNING = data.running; const d = document.querySelector(".demo"); if (d) d.outerHTML = demoPanel(); bindDemo(); }
   };
   WS.onclose = (e) => {

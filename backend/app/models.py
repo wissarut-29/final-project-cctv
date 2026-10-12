@@ -172,3 +172,15 @@ class AuditLog(Base):
     meta: Mapped[dict | None] = mapped_column(JSON)
     ip: Mapped[str | None] = mapped_column(String(64))
     ts: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class WatchdogLog(Base):
+    """คำขอรีสตาร์ทจาก watchdog หรือจากผู้ใช้ · status: simulated / no_executor / sent / skipped_limit"""
+    __tablename__ = "watchdog_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    component: Mapped[str] = mapped_column(String(48))
+    kind: Mapped[str] = mapped_column(String(8))  # auto / manual
+    status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(160))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    ts: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
