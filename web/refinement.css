@@ -226,9 +226,9 @@ a,button,input,select,summary{touch-action:manipulation}
 
 /* ===== ตั้งค่า: เมนูแบ่งกลุ่มอยู่ด้านบนเสมอ (ทุกหมวดตำแหน่งเดียวกัน) + แท็บใหม่ (ESP32, ข้อมูล) ===== */
 .set-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
-.set-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card)}
-.set-g{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
-.set-g+.set-g{padding-left:14px;border-left:1px solid var(--line)} /* เส้นแบ่งกลุ่มแทนหัวข้อ */
+.set-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 2px;padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card)}
+.set-g{display:contents}
+.set-g+.set-g a:first-child{margin-left:9px;box-shadow:-10px 0 0 -9px var(--line-strong)} /* เส้นแบ่งกลุ่มแทนหัวข้อ */
 .set-nav a{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 12px;border-radius:var(--r-ctl);color:var(--ink);text-decoration:none;font-size:14px;font-weight:500;white-space:nowrap}
 .set-nav a:hover{background:var(--surface-2)}
 .set-nav a[aria-current="page"]{background:var(--green);color:var(--on-green)}
