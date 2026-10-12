@@ -267,3 +267,8 @@ a,button,input,select,summary{touch-action:manipulation}
   .purge-row{flex-direction:column;align-items:stretch}
   .set-save{flex-wrap:wrap}.set-save [role=status]{flex-basis:100%}.set-save .btn{flex:1}
 }
+
+/* กล่องรวมข้อความเด้ง: ตัวกล่องว่างต้องไม่บังการกด (มือถือเคยยืดเต็มจอเพราะ top+bottom ถูกตั้งพร้อมกัน) */
+.toasts{pointer-events:none}
+.toasts .toast{pointer-events:auto}
+@media(max-width:900px){.toasts{bottom:auto}}
