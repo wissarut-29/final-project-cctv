@@ -227,3 +227,23 @@ class NotifySettingsIn(BaseModel):
     line_enabled: bool | None = None
     test_use_line: bool | None = None
     pin: str | None = None
+
+
+class WatchdogTargets(BaseModel):
+    camera: bool = True
+    pipeline: bool = True
+    vlm: bool = True
+    esp32: bool = True
+
+
+class WatchdogIn(BaseModel):
+    enabled: bool
+    after_sec: int = Field(ge=60, le=3600)
+    max_per_hour: int = Field(ge=1, le=10)
+    targets: WatchdogTargets = WatchdogTargets()
+    pin: str | None = None
+
+
+class RestartIn(BaseModel):
+    component: str = Field(max_length=48)
+    pin: str | None = None
