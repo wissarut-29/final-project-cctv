@@ -27,11 +27,12 @@ const BEH = {
   fence_cross: "บุคคลเดินข้ามแนวรั้วเข้ามาในบ้าน", climbing: "บุคคลปีนรั้ว",
   camera_offline: "กล้องขาดการเชื่อมต่อ", camera_blocked: "มีสิ่งบดบังหน้ากล้อง", pipeline_down: "ตัวตรวจจับหยุดทำงาน",
   vlm_down: "แบบจำลองภาษาภาพไม่ตอบ", device_offline: "ตู้ควบคุมขาดการติดต่อ", disk_low: "พื้นที่ดิสก์ใกล้เต็ม", server_back: "เครื่องแม่ข่ายกลับมาทำงาน",
-  // ข้อมูลเก่าก่อนตัดเซ็นเซอร์ (แสดงย้อนหลังเท่านั้น)
-  night_entry: "บุคคลเข้าพื้นที่ช่วงกลางคืน (ข้อมูลเก่า)", front_door_short: "บุคคลหน้าประตูช่วงสั้น (ข้อมูลเก่า)",
-  door_open_motion: "ประตูเปิด + PIR ตรวจพบ (ข้อมูลเก่า)", entry_pending: "ประตูเปิดระหว่างนับถอยหลัง (ข้อมูลเก่า)",
+  // รายการจากข้อมูลรุ่นก่อน แสดงชื่อกลางเพื่อไม่ให้สับสนกับระบบปัจจุบัน
+  night_entry: "เหตุการณ์ก่อนปรับปรุงระบบ", front_door_short: "เหตุการณ์ก่อนปรับปรุงระบบ",
+  door_open_motion: "เหตุการณ์ก่อนปรับปรุงระบบ", entry_pending: "เหตุการณ์ก่อนปรับปรุงระบบ",
 };
 const SRC = { "cam:front": "กล้องหน้าบ้าน", system: "ระบบ" };
+const sourceLabel = (source) => SRC[source] || "ระบบ";
 const VLM_STATE = { waiting: "กำลังรอ VLM วิเคราะห์", confirmed: "VLM ยืนยันการบุกรุก", rejected: "VLM ว่าไม่ใช่การบุกรุก", timeout: "VLM ไม่ตอบ ถือเป็นผู้บุกรุก" };
 const REASON = { pet: "สัตว์เลี้ยง", delivery: "คนส่งของ", household: "คนในบ้าน", vehicle: "รถ", shadow_light: "เงาหรือแสง", weather: "ฝนหรือลม", other: "อื่น ๆ" };
 const VERDICT = { true_positive: "เหตุจริง", false_positive: "แจ้งเตือนผิด", uncertain: "ไม่แน่ใจ" };
@@ -63,6 +64,7 @@ const P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  lightbulb: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.1 14a7 7 0 1 0-6.2 0c.6.4 1.1 1.1 1.1 2h4c0-.9.5-1.6 1.1-2Z"/>',
   radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
   server: '<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
@@ -267,7 +269,10 @@ function pageDashboard() {
         <div class="card-h"><h2 id="h-plan">อุปกรณ์เตือนภัย</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
         <div class="card-b">
           <ul class="sensors">
-            ${alertDevices().map(([cls, name, txt]) => `<li><span class="sd ${cls}"></span><div class="sensor-copy"><b>${name}</b><span class="${cls === "alert" ? "sensor-state-alert" : ""}">${txt}</span></div><span></span></li>`).join("")}
+            ${alertDevices().map(([cls, name, txt]) => {
+              const icon = name.includes("LED") ? "lightbulb" : name.includes("ไซเรน") ? "siren" : name.includes("ตู้ควบคุม") ? "server" : "video";
+              return `<li><span class="device-icon ${cls}">${ic(icon)}<i class="sd ${cls}"></i></span><div class="sensor-copy"><b>${name}</b><span class="${cls === "alert" ? "sensor-state-alert" : ""}">${txt}</span></div></li>`;
+            }).join("")}
           </ul>
         </div>
       </section>
@@ -299,7 +304,7 @@ function nowCard() {
 }
 const incRow = (i) => `<li><a class="inc" href="#/incidents/${i.id}">${thumb(i)}
   <div><div class="row" style="gap:8px;flex-wrap:wrap">${lvChip(i.level)}<span class="t">${esc(title(i))}</span></div>
-  <div class="m"><span>${SRC[i.source] || i.source}</span><time>${fDay(i.started_at)} ${fT(i.started_at)}</time><span>${i.event_count} เหตุย่อย</span><span>${ST[i.status]}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></div>
+  <div class="m"><span>${sourceLabel(i.source)}</span><time>${fDay(i.started_at)} ${fT(i.started_at)}</time><span>${i.event_count} เหตุย่อย</span><span>${ST[i.status]}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></div>
   <span class="go btn">ดู ${ic("chevron-right", "sm")}</span></a></li>`;
 
 function pageIncidents() {
@@ -317,11 +322,11 @@ function pageIncidents() {
       <tbody>${LIST.map((i) => `<tr>
         <td>${thumb(i)}</td>
         <td><a class="t" href="#/incidents/${i.id}" style="color:inherit;text-decoration:none">${esc(title(i))}</a><div class="small muted mono">#${i.id}${i.is_test ? ` <span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></td>
-        <td>${lvChip(i.level)}</td><td class="hide-m">${SRC[i.source] || i.source}</td>
+        <td>${lvChip(i.level)}</td><td class="hide-m">${sourceLabel(i.source)}</td>
         <td class="num" style="white-space:nowrap">${fDay(i.started_at)}<br><span class="muted">${fT(i.started_at)}</span></td>
         <td class="hide-m num">${i.event_count}</td><td class="nowrap">${stTxt(i.status)}</td>
         <td class="hide-m">${i.verdict ? VERDICT[i.verdict] + (i.verdict_reason ? ` · ${REASON[i.verdict_reason]}` : "") : i.resolution === "known_person" ? "ผู้อยู่อาศัย" : `<span class="muted">รอติดป้าย</span>`}</td></tr>`).join("")}</tbody>
-    </table></div>` : `<div class="empty">${ic("circle-check")}ไม่มีเหตุการณ์ตามตัวกรองนี้</div>`}
+    </table></div>` : `<div class="empty empty-art-state"><img src="assets/empty-safe.webp" alt=""><span>ไม่มีเหตุการณ์ตามตัวกรองนี้</span></div>`}
     <div class="card-b small muted" style="border-top:1px solid var(--line)">แสดง ${LIST.length} เรื่อง · เหตุระดับปกติไม่สร้างเรื่องในรายการนี้ (นับไว้ในหน้าสรุปผล)</div>
   </section>`;
 }
@@ -349,15 +354,16 @@ function pageDetail() {
   <div class="detail">
     <div class="stack">
       <div class="card" style="overflow:hidden">
-        ${i.camera_id && i.level !== "FAIL_SAFE" ? cam({ det: { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence }, big: false, still: true,
+        ${i.behavior === "camera_blocked" || evs.some((e) => e.behavior === "camera_blocked") ? `<div class="blocked-art-state"><img src="assets/empty-camera-obstructed.webp" alt=""><div><b>มีสิ่งบดบังหน้ากล้อง</b><br><span class="small muted">ระบบตรวจพบภาพมืดหรือภาพเปลี่ยนแปลงน้อยผิดปกติ</span></div></div>`
+          : i.camera_id && i.level !== "FAIL_SAFE" ? cam({ det: { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence }, big: false, still: true,
           at: [...evs].reverse().find((e) => e.bbox)?.ts || i.started_at })
-          : `<div class="noimg-big">${ic("image-off", "lg")}<div><b>${i.level === "FAIL_SAFE" ? "เหตุจากระบบ ไม่มีภาพ" : "ไม่มีภาพยืนยัน"}</b><br><span class="small">${i.level === "FAIL_SAFE" ? "ดูรายละเอียดในหน้าสุขภาพระบบ" : "จุดนี้ไม่มีกล้อง ระบบตัดสินจากเซ็นเซอร์ประตูและ PIR"}</span></div></div>`}
-        <div class="card-b small muted" style="border-top:1px solid var(--line);padding-block:10px">${i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</div>
+          : `<div class="noimg-big">${ic("image-off", "lg")}<div><b>${i.level === "FAIL_SAFE" ? "เหตุจากระบบ ไม่มีภาพ" : "ไม่มีภาพยืนยัน"}</b><br><span class="small">${i.level === "FAIL_SAFE" ? "ดูรายละเอียดในหน้าสุขภาพระบบ" : "เหตุนี้ไม่มีภาพจากกล้องให้แสดง"}</span></div></div>`}
+        <div class="card-b small muted" style="border-top:1px solid var(--line);padding-block:10px">${i.behavior === "camera_blocked" || evs.some((e) => e.behavior === "camera_blocked") ? "ภาพประกอบสถานะกล้องขณะระบบตรวจพบสิ่งบดบัง" : i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</div>
       </div>
       <section class="card">
         <div class="card-h"><h2>ไทม์ไลน์</h2><span class="act small muted">${evs.length} เหตุย่อย</span></div>
         <div class="card-b"><ul class="timeline">
-          ${evs.map((e) => `<li><time class="tm">${fT(e.ts)}</time><span class="dot" style="background:${EVC[e.level]}"></span><div><b>${esc(BEH[e.behavior] || e.behavior)}</b><div class="small muted">${[e.confidence != null ? `ความมั่นใจ ${e.confidence.toFixed(2)}` : "", e.track_id != null ? `track ${e.track_id}` : "", e.actions ? e.actions.map((a) => ({ siren_on: "เปิดไซเรน", spotlight_on: "เปิดไฟสปอตไลต์" }[a])).join(", ") : "", e.vlm_latency_ms ? `VLM ${(e.vlm_latency_ms / 1000).toFixed(1)} วินาที` : ""].filter(Boolean).join(" · ")}</div></div></li>`).join("")}
+          ${evs.map((e) => `<li><time class="tm">${fT(e.ts)}</time><span class="dot" style="background:${EVC[e.level]}"></span><div><b>${esc(BEH[e.behavior] || e.behavior)}</b><div class="small muted">${[e.confidence != null ? `ความมั่นใจ ${e.confidence.toFixed(2)}` : "", e.track_id != null ? `track ${e.track_id}` : "", e.actions ? e.actions.filter((a) => a !== "spotlight_on").map((a) => ({ siren_on: "เปิดไซเรน", light_on: "เปิดไฟ LED กล้อง" }[a])).filter(Boolean).join(", ") : "", e.vlm_latency_ms ? `VLM ${(e.vlm_latency_ms / 1000).toFixed(1)} วินาที` : ""].filter(Boolean).join(" · ")}</div></div></li>`).join("")}
         </ul></div>
       </section>
     </div>
@@ -454,7 +460,7 @@ function pageLogin(errMsg = "") {
       <div class="row">${ic("shield-check", "lg")}<b style="font-size:18px">${APP.name}</b></div>
       <div class="stack"><h1>ดูแลบ้านได้<br>จากหน้าจอเดียว</h1><p>ตรวจสถานะการเฝ้า ดูภาพกล้องหน้าบ้าน และทบทวนเหตุการณ์ที่ระบบตรวจพบ</p></div>
       <div class="mascot-slot" aria-hidden="true"></div>
-      <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์<span class="photo-credit"> · ภาพ: Pixasquare / Unsplash</span></p>
+      <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์<span class="photo-credit"> · ภาพ: <a href="https://unsplash.com/photos/4ojhpgKpS68" target="_blank" rel="noreferrer">Pixasquare / Unsplash</a></span></p>
     </div>
     <div class="login-form">
       <form id="login-form">

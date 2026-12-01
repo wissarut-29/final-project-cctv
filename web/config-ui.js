@@ -71,14 +71,14 @@ function feed(c, o = {}) {
     media = k === "hls" ? mediaVid(ref, true) : k === "video" ? mediaVid(ref) : mediaImg(ref, c.opts?.refresh_sec || 2, k === "unknown");
     srcBadge = k === "hls" ? "สตรีม HLS" : k === "video" ? "วิดีโอจาก URL" : "ภาพจาก URL";
   }
-  else if (c.source_type === "url" || c.source_type === "sample") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
-  else if (c.source_type === "go2rtc") { media = `<div class="offline">${ic("video", "lg")}<div><b>ยังไม่ได้ต่อ go2rtc</b><br><span class="small" style="opacity:.85">สตรีม "${esc(c.source_ref || c.key)}" จะแสดงเมื่อติดตั้งกล้องจริง</span></div></div>`; srcBadge = "go2rtc"; }
+  else if (c.source_type === "url" || c.source_type === "sample") { media = `<div class="offline"><img class="feed-empty-art" src="assets/empty-camera-offline.webp" alt=""><div><b>ยังไม่ได้ใส่แหล่งภาพ</b><br><span class="small" style="opacity:.85">ตั้งค่าที่ ตั้งค่า → กล้อง</span></div></div>`; srcBadge = "ยังไม่ตั้งค่า"; }
+  else if (c.source_type === "go2rtc") { media = `<div class="offline"><img class="feed-empty-art" src="assets/empty-camera-offline.webp" alt=""><div><b>ยังไม่ได้ต่อ go2rtc</b><br><span class="small" style="opacity:.85">สตรีม "${esc(c.source_ref || c.key)}" จะแสดงเมื่อติดตั้งกล้องจริง</span></div></div>`; srcBadge = "go2rtc"; }
   else { media = `<canvas class="feed-media" data-sim="${c.key}"></canvas>`; srcBadge = "ภาพจำลอง"; }
   return `<div class="cam" data-feed="${c.key}">
     ${c.key === "front" ? '<div class="photo" data-photo></div>' : ""}${scene(c.key)}${media}
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${o.zones === true ? zoneShapes(c.zones) : o.zones === false ? "" : privacyShapes(c.zones)}${det ? detBox(det) : ""}</svg>
-    <div class="offline media-err">${ic("wifi-off", "lg")}<div><b>เปิดแหล่งภาพไม่ได้</b><br><span class="small" style="opacity:.85">ตรวจ URL หรือเครือข่าย แล้วกดทดสอบภาพ</span></div></div>
-    ${!online && c.enabled && c.id != null ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
+    <div class="offline media-err"><img class="feed-empty-art" src="assets/empty-camera-offline.webp" alt=""><div><b>เปิดแหล่งภาพไม่ได้</b><br><span class="small" style="opacity:.85">ตรวจ URL หรือเครือข่าย แล้วกดทดสอบภาพ</span></div></div>
+    ${!online && c.enabled && c.id != null ? `<div class="offline"><img class="feed-empty-art" src="assets/empty-camera-offline.webp" alt=""><div><b>${esc(c.name)} ขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่</span></div></div>` : ""}
     <span class="badge tl">${o.still ? ic("clock", "sm") + "ภาพนิ่ง" : { sample: "ไฟล์ในเครื่อง", url: "จาก URL", go2rtc: "รอเชื่อมต่อ" }[c.source_type] || "สาธิต"} · ${esc(c.name || "กล้องใหม่")}</span>
     ${o.badge !== false ? `<span class="badge tr">${ic("video", "sm")}${srcBadge}</span>` : ""}
     ${o.still ? "" : `<span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>`}
