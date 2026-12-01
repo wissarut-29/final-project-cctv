@@ -45,6 +45,25 @@ def set_mode(c, mode, pin="246810"):
     return c.put("/api/v1/mode", json={"mode": mode, "pin": pin})
 
 
+def wait(fn, sec=4.0):
+    end = time.time() + sec
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.1)
+    return fn()
+
+
+def notes(c, inc_id):
+    return c.get(f"/api/v1/incidents/{inc_id}").json()["notifications"]
+
+
+def force_deadline(kind):
+    from app.timeutil import now
+    setattr(rt.pending, kind, now() - timedelta(seconds=1))
+
+
 def test_internal_requires_key(c):
     assert c.post("/internal/events", json=ev("SUSPICIOUS", "loitering")).status_code == 401
     assert c.post("/internal/events", json=ev("SUSPICIOUS", "loitering"), headers={"X-Api-Key": "x"}).status_code == 401
@@ -64,8 +83,8 @@ def test_normal_does_not_create_incident(c):
 
 def test_armed_mode_merges_sources_and_escalates(c):
     set_mode(c, "away")
-    a = c.post("/internal/events", json=ev("SUSPICIOUS", "night_entry"), headers=K).json()
-    b = c.post("/internal/events", json=ev("INTRUDER", "door_open_motion", source="door_back"), headers=K).json()
+    a = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering"), headers=K).json()
+    b = c.post("/internal/events", json=ev("INTRUDER", "climbing", source="cam:side"), headers=K).json()
     assert a["incident_id"] == b["incident_id"] and b["escalated"] is True
     d = c.get(f"/api/v1/incidents/{a['incident_id']}").json()
     assert d["level"] == "INTRUDER" and d["event_count"] == 2
@@ -74,7 +93,7 @@ def test_armed_mode_merges_sources_and_escalates(c):
 def test_home_mode_keeps_sources_apart(c):
     set_mode(c, "home")
     a = c.post("/internal/events", json=ev("INTRUDER", "fence_cross"), headers=K).json()
-    b = c.post("/internal/events", json=ev("INTRUDER", "door_open_motion", source="door_back"), headers=K).json()
+    b = c.post("/internal/events", json=ev("INTRUDER", "climbing", source="cam:side"), headers=K).json()
     assert a["incident_id"] != b["incident_id"]
 
 
@@ -116,12 +135,20 @@ def test_mode_home_needs_pin_and_locks_after_5(c):
 
 def test_arm_without_pin(c):
     set_mode(c, "home")
-    assert c.put("/api/v1/mode", json={"mode": "night"}).status_code == 200
+    assert c.put("/api/v1/mode", json={"mode": "away"}).status_code == 200
+    assert c.put("/api/v1/mode", json={"mode": "night"}).status_code == 422  # ตัดโหมดกลางคืนตามเล่ม
 
 
-def test_siren_and_silence_needs_pin(c):
+def test_siren_waits_30s_then_silence_needs_pin(c):
+    set_mode(c, "away")
     r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross", actions=["siren_on"]), headers=K).json()
-    assert c.get("/api/v1/status").json()["siren"]["incident_id"] == r["incident_id"]
+    st = c.get("/api/v1/status").json()
+    assert st["siren"] is None and st["spotlight"] is True  # LED ทันที ไซเรนยังไม่ดัง
+    left = (datetime.fromisoformat(st["pending"]["siren_deadline"].rstrip("Z")) - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()
+    assert 25 < left <= 30
+    force_deadline("siren_deadline")
+    st = wait(lambda: c.get("/api/v1/status").json()["siren"])
+    assert st and st["incident_id"] == r["incident_id"]
     assert c.post("/api/v1/alarm/silence", json={}).status_code == 403
     assert c.post("/api/v1/alarm/silence", json={"pin": "246810"}).status_code == 200
     assert c.get("/api/v1/status").json()["siren"] is None
@@ -148,44 +175,104 @@ def test_viewer_cannot_change_mode(c):
     assert all(i["is_test"] for i in items)
 
 
-def test_notification_fallback_to_telegram(c):
+def test_line_failure_is_logged_no_telegram(c):
+    set_mode(c, "away")
     rt.force_line_fail = True
     try:
-        r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross"), headers=K).json()
-        for _ in range(30):
-            n = c.get(f"/api/v1/incidents/{r['incident_id']}").json()["notifications"]
-            if len(n) >= 2:
-                break
-            time.sleep(0.1)
-        assert [x["channel"] for x in n] == ["line", "telegram"] and n[0]["status"] == "failed"
+        r = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering"), headers=K).json()
+        n = wait(lambda: notes(c, r["incident_id"]))
+        assert [x["channel"] for x in n] == ["line"] and n[0]["status"] == "failed"
     finally:
         rt.force_line_fail = False
 
 
-def test_line_used_for_every_level_until_full(c):
-    r = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering", is_test=True), headers=K).json()
-    for _ in range(30):
-        n = c.get(f"/api/v1/incidents/{r['incident_id']}").json()["notifications"]
-        if n:
-            break
-        time.sleep(0.1)
-    assert n[0]["channel"] == "line"
+def test_suspicious_away_notifies_and_lights_led(c):
+    set_mode(c, "away")
+    r = c.post("/internal/events", json=ev("SUSPICIOUS", "face_covered_in_zone"), headers=K).json()
+    assert wait(lambda: notes(c, r["incident_id"]))[0]["channel"] == "line"
+    assert c.get("/api/v1/status").json()["spotlight"] is True
 
 
-def test_line_full_falls_back_to_telegram(c):
-    from app.config import settings
-    old = settings.line_monthly_quota
-    settings.line_monthly_quota = 0  # โควตาเต็ม
-    try:
-        r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross"), headers=K).json()
-        for _ in range(30):
-            n = c.get(f"/api/v1/incidents/{r['incident_id']}").json()["notifications"]
-            if len(n) >= 2:
-                break
-            time.sleep(0.1)
-        assert [x["channel"] for x in n] == ["line", "telegram"] and "โควตา" in n[0]["error"]
-    finally:
-        settings.line_monthly_quota = old
+def test_suspicious_home_records_only(c):
+    set_mode(c, "home")
+    r = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering"), headers=K).json()
+    time.sleep(0.5)
+    assert notes(c, r["incident_id"]) == [] and c.get("/api/v1/status").json()["spotlight"] is False
+
+
+def test_intruder_home_notifies_without_siren(c):
+    set_mode(c, "home")
+    r = c.post("/internal/events", json=ev("INTRUDER", "climbing"), headers=K).json()
+    st = c.get("/api/v1/status").json()
+    assert st["pending"]["siren_deadline"] is None and st["spotlight"] is True
+    force_deadline("vlm_deadline")  # VLM ไม่ตอบ
+    assert wait(lambda: notes(c, r["incident_id"]))
+    assert c.get("/api/v1/status").json()["siren"] is None
+
+
+def test_vlm_confirm_sends_line_before_siren(c):
+    set_mode(c, "away")
+    e = ev("INTRUDER", "climbing")
+    r = c.post("/internal/events", json=e, headers=K).json()
+    assert notes(c, r["incident_id"]) == []  # ยังรอ VLM
+    c.post(f"/internal/events/{e['event_uid']}/vlm", json={"vlm_text": "ปีนรั้ว", "vlm_label": "climbing"}, headers=K)
+    assert wait(lambda: notes(c, r["incident_id"]))
+    st = c.get("/api/v1/status").json()
+    assert st["pending"]["vlm_state"] == "confirmed" and st["pending"]["siren_deadline"] and st["siren"] is None
+
+
+def test_vlm_reject_cancels_siren_and_downgrades(c):
+    set_mode(c, "away")
+    e = ev("INTRUDER", "fence_cross")
+    r = c.post("/internal/events", json=e, headers=K).json()
+    c.post(f"/internal/events/{e['event_uid']}/vlm", json={"vlm_text": "ยืนพิงรั้ว", "vlm_label": "leaning_on_fence"}, headers=K)
+    d = c.get(f"/api/v1/incidents/{r['incident_id']}").json()
+    assert d["level"] == "SUSPICIOUS" and d["behavior"] == "vlm_not_intrusion"
+    assert wait(lambda: notes(c, r["incident_id"]))  # ไม่อยู่บ้าน → ส่ง LINE ระดับน่าสงสัย
+    assert c.get("/api/v1/status").json()["pending"] is None
+    assert any(a["action"] == "siren_cancel" for a in c.get(f"/api/v1/incidents/{r['incident_id']}").json()["alarms"])
+
+
+def test_cancel_pending_siren_needs_pin(c):
+    set_mode(c, "away")
+    c.post("/internal/events", json=ev("INTRUDER", "climbing"), headers=K)
+    assert c.post("/api/v1/alarm/cancel", json={}).status_code == 403
+    assert c.post("/api/v1/alarm/cancel", json={"pin": "246810"}).status_code == 200
+    assert (c.get("/api/v1/status").json()["pending"] or {}).get("siren_deadline") is None
+    assert c.post("/api/v1/alarm/cancel", json={"pin": "246810"}).status_code == 409
+
+
+def test_switch_to_home_cancels_pending_siren(c):
+    set_mode(c, "away")
+    c.post("/internal/events", json=ev("INTRUDER", "climbing"), headers=K)
+    set_mode(c, "home")
+    assert (c.get("/api/v1/status").json()["pending"] or {}).get("siren_deadline") is None
+
+
+def test_camera_blocked_is_fail_safe_and_closes(c):
+    b = c.post("/internal/events", json=ev("FAIL_SAFE", "camera_blocked"), headers=K).json()
+    assert wait(lambda: notes(c, b["incident_id"]))
+    c.post("/internal/events", json=ev("NORMAL", "camera_online"), headers=K)
+    assert c.get(f"/api/v1/incidents/{b['incident_id']}").json()["status"] == "closed"
+
+
+def test_sensor_route_removed(c):
+    assert c.post("/internal/sensor", json={"name": "pir_front", "value": "motion"}, headers=K).status_code in (404, 405)
+    assert c.post("/internal/events", json=ev("INTRUDER", "door_open_motion", source="door_back"), headers=K).status_code == 422
+
+
+def test_server_downtime_message():
+    from app.db import SessionLocal
+    from app.main import downtime_message
+    from app.services import set_setting
+    from app.timeutil import iso, now
+    with SessionLocal() as db:
+        set_setting(db, "last_alive", iso(now() - timedelta(minutes=7)))
+        db.commit()
+        assert "7 นาที" in downtime_message(db)
+        set_setting(db, "last_alive", iso(now()))
+        db.commit()
+        assert downtime_message(db) is None
 
 
 def test_auto_close():
@@ -194,7 +281,7 @@ def test_auto_close():
     from app.models import Incident
     from app.timeutil import now
     with SessionLocal() as db:
-        inc = Incident(source="cam:front", mode="night", max_level="INTRUDER", behavior="fence_cross",
+        inc = Incident(source="cam:front", mode="away", max_level="INTRUDER", behavior="fence_cross",
                        started_at=now() - timedelta(minutes=5), last_event_at=now() - timedelta(minutes=5))
         db.add(inc)
         db.commit()
@@ -207,18 +294,6 @@ def test_weak_pin():
     from app.security import weak_pin
     assert weak_pin("123456") and weak_pin("000000") and weak_pin("12345") and weak_pin("654321")
     assert weak_pin("246810") is None
-
-
-def test_resident_disarm_closes_entry_incident(c):
-    set_mode(c, "away")
-    a = c.post("/internal/events", json=ev("SUSPICIOUS", "loitering"), headers=K).json()  # เรื่องจากกล้อง
-    b = c.post("/internal/events", json=ev("SUSPICIOUS", "entry_pending", source="door_back"), headers=K).json()
-    assert a["incident_id"] == b["incident_id"]  # away รวมทุกแหล่ง
-    set_mode(c, "home")
-    r = c.post("/internal/events", json=ev("NORMAL", "resident_disarmed", source="door_back"), headers=K).json()
-    assert r["incident_id"] == b["incident_id"]
-    d = c.get(f"/api/v1/incidents/{b['incident_id']}").json()
-    assert d["status"] == "closed" and d["resolution"] == "known_person"
 
 
 # ---------- กล้อง / พื้นที่ / ค่าการตรวจจับ / ตารางโหมด / ผู้ใช้ ----------
@@ -260,15 +335,20 @@ def test_camera_add_and_disable_needs_pin(c):
 
 
 def test_detection_settings(c):
-    body = {"dwell_sec_default": 60, "entry_delay_sec": 45, "min_confidence": 0.6, "confirm_frames": 3,
-            "siren_max_sec": 120, "night_requires_sensor": True}
+    body = {"dwell_sec_default": 60, "siren_delay_sec": 45, "vlm_timeout_sec": 10, "min_confidence": 0.6, "confirm_frames": 3,
+            "siren_max_sec": 120}
     assert c.put("/api/v1/settings/detection", json=body).status_code == 403
-    assert c.put("/api/v1/settings/detection", json={**body, "pin": "246810"}).json()["entry_delay_sec"] == 45
-    r = c.post("/internal/events", json=ev("INTRUDER", "fence_cross", actions=["siren_on"]), headers=K).json()
-    st = c.get("/api/v1/status").json()["siren"]
+    bad = {**body, "vlm_timeout_sec": 20, "siren_delay_sec": 15, "pin": "246810"}  # VLM ต้องตอบก่อนไซเรน
+    assert c.put("/api/v1/settings/detection", json=bad).status_code == 422
+    assert c.put("/api/v1/settings/detection", json={**body, "pin": "246810"}).json()["siren_delay_sec"] == 45
+    set_mode(c, "away")
+    c.post("/internal/events", json=ev("INTRUDER", "fence_cross"), headers=K)
+    force_deadline("siren_deadline")
+    st = wait(lambda: c.get("/api/v1/status").json()["siren"])
     left = (datetime.fromisoformat(st["ends_at"].rstrip("Z")) - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()
     assert 100 < left <= 121
     c.post("/api/v1/alarm/silence", json={"pin": "246810"})
+    c.put("/api/v1/settings/detection", json={**body, "siren_delay_sec": 30, "siren_max_sec": 180, "pin": "246810"})
 
 
 def test_schedule_thermostat():
@@ -331,7 +411,7 @@ def test_ws_viewer_sees_only_test_incidents():
         await h.broadcast("notify", {"incident_id": 1, "text": "x"}, is_test=False)
         await h.broadcast("incident", {"id": 2}, is_test=True)
         await h.broadcast("incident", {"auto_closed": True})
-        await h.broadcast("status", {"siren": {"incident_id": 1, "ends_at": "t"}, "entry": None,
+        await h.broadcast("status", {"siren": {"incident_id": 1, "ends_at": "t"}, "pending": None,
                                      "last_detection": {"incident_id": 1}})
     asyncio.run(run())
     assert [m["type"] for m in owner.sent] == ["incident", "notify", "incident", "incident", "status"]
@@ -489,7 +569,7 @@ def test_esp32_commands_and_settings(c):
 
 
 def test_notify_test_and_prefs(c):
-    r = c.post("/api/v1/settings/notify/test", json={"channel": "telegram"}).json()
+    r = c.post("/api/v1/settings/notify/test", json={"channel": "line"}).json()
     assert r["status"] == "dry_run"
     p = c.put("/api/v1/settings/notify_prefs", json={"cooldown_sec": 120, "quiet_test": False}).json()
     assert p["cooldown_sec"] == 120
@@ -510,5 +590,9 @@ def test_retention_and_purge(c):
 def test_detection_extended_fields(c):
     d = c.get("/api/v1/settings/detection").json()
     assert d["model"] == "yolo11m"
-    r = c.put("/api/v1/settings/detection", json={**d, "iou": 0.5, "detect_vehicle": True, "pin": "246810"}).json()
-    assert r["iou"] == 0.5 and r["detect_vehicle"] is True
+    assert d["classes"] == ["person", "helmet", "face_covered", "delivery_item", "motorcycle"]  # 5 ประเภทตามเล่ม
+    r = c.put("/api/v1/settings/detection", json={**d, "iou": 0.5, "classes": ["person", "helmet"], "pin": "246810"}).json()
+    assert r["iou"] == 0.5 and r["classes"] == ["person", "helmet"]
+    assert c.put("/api/v1/settings/detection", json={**d, "classes": ["helmet"], "pin": "246810"}).status_code == 422
+    assert c.get("/internal/config", headers=K).json()["object_classes"]["motorcycle"] == "รถจักรยานยนต์"
+    c.put("/api/v1/settings/detection", json={**d, "pin": "246810"})

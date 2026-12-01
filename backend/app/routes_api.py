@@ -161,7 +161,8 @@ async def put_mode(body: ModeIn, request: Request, user: User = Depends(OWNER_ME
     db.add(ModeLog(mode=body.mode, source="user", user_id=user.id))
     audit(db, user.id, "mode.change", body.mode, {"from": cur}, ip=client_ip(request))
     if body.mode == "home":
-        rt.entry = None  # ปลดโหมดระหว่างนับถอยหลัง → ตัวจำลอง/pipeline จะส่ง resident_disarmed
+        from .pipeline_in import cancel_siren
+        cancel_siren(db, source="mode", user_id=user.id)  # เปลี่ยนเป็นอยู่บ้านระหว่างนับถอยหลัง = ไม่เปิดไซเรน
     db.commit()
     await push_status(db)
     return build_status(db)
@@ -173,6 +174,19 @@ async def silence(body: PinIn, request: Request, user: User = Depends(OWNER_MEMB
     if not siren_off(db, source="user", user_id=user.id):
         raise err(409, "SIREN_OFF", "ไซเรนไม่ได้ดังอยู่")
     audit(db, user.id, "siren.silence", ip=client_ip(request))
+    db.commit()
+    await push_status(db)
+    return build_status(db)
+
+
+@router.post("/alarm/cancel")
+async def cancel_pending_siren(body: PinIn, request: Request, user: User = Depends(OWNER_MEMBER), db: Session = Depends(get_db)):
+    """ยกเลิกไซเรนระหว่างนับถอยหลัง 30 วินาที (เล่ม 1.3.2 ข้อ 6) · ต้องใส่ PIN"""
+    check_pin(db, user, body.pin, request, "siren.cancel")
+    from .pipeline_in import cancel_siren
+    if not cancel_siren(db, source="user", user_id=user.id):
+        raise err(409, "NO_PENDING", "ไม่มีไซเรนที่กำลังนับถอยหลัง")
+    audit(db, user.id, "siren.cancel", ip=client_ip(request))
     db.commit()
     await push_status(db)
     return build_status(db)
@@ -241,17 +255,16 @@ def export_csv(days: int = 7, include_test: bool = False, user: User = Depends(r
 
 @router.get("/health")
 def health(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    vision, sensor = paths_ok()
+    vision, siren_box = paths_ok()
     comps = []
     for name in ("cam:front", "pipeline", "vlm", "esp32", "disk", "db"):
         hb = rt.heartbeats.get(name)
         comps.append({"component": name, "status": "unknown" if hb is None else hb["status"],
                       "metrics": hb["metrics"] if hb else {}, "seen": iso(hb["ts"]) if hb else None,
                       "age_s": round((now() - hb["ts"]).total_seconds()) if hb else None})
-    return {"vision_ok": vision, "sensor_ok": sensor, "components": comps,
+    return {"vision_ok": vision, "siren_box_ok": siren_box, "components": comps,
             "line_quota": {"used": line_quota_used(db), "limit": settings.line_monthly_quota},
-            "line_configured": bool(settings.line_token and settings.line_to),
-            "telegram_configured": bool(settings.telegram_token and settings.telegram_chat)}
+            "line_configured": bool(settings.line_token and settings.line_to)}
 
 
 # ---------- ตั้งค่าการแจ้งเตือน ----------
@@ -260,16 +273,13 @@ def get_notify(user: User = Depends(current_user), db: Session = Depends(get_db)
     return {"line_enabled": get_setting(db, "line_enabled"), "test_use_line": get_setting(db, "test_use_line"),
             "line_quota": {"used": line_quota_used(db), "limit": settings.line_monthly_quota},
             "line_max_per_hour": settings.line_max_per_hour,
-            "line_configured": bool(settings.line_token and settings.line_to),
-            "telegram_configured": bool(settings.telegram_token and settings.telegram_chat)}
+            "line_configured": bool(settings.line_token and settings.line_to)}
 
 
 @router.put("/settings/notify")
 def put_notify(body: NotifySettingsIn, request: Request, user: User = Depends(require_role("owner")),
                db: Session = Depends(get_db)):
     if body.line_enabled is False and get_setting(db, "line_enabled"):
-        if not (settings.telegram_token and settings.telegram_chat) and not settings.demo_mode:
-            raise err(409, "NO_FALLBACK", "ผูก Telegram ก่อน จึงจะปิด LINE ได้ (กันแจ้งเตือนหายเงียบ)")
         check_pin(db, user, body.pin, request, "notify.line_off")
     for k in ("line_enabled", "test_use_line"):
         v = getattr(body, k)

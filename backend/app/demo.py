@@ -11,10 +11,10 @@ from .auth import err, require_role
 from .config import settings
 from .db import SessionLocal, get_db
 from .models import AlarmLog, Camera, Event, Incident, ModeLog, ModeSchedule, NotificationLog, User, Zone
-from .pipeline_in import handle_event, handle_heartbeat, handle_sensor, handle_vlm, push_status
+from .pipeline_in import handle_event, handle_heartbeat, handle_vlm, push_status
 from .runtime import Runtime, rt
 from .scenarios import SCENES
-from .schemas import EventIn, HeartbeatIn, SensorIn, VlmIn
+from .schemas import EventIn, HeartbeatIn, VlmIn
 from .security import hash_secret
 from .services import current_mode, get_setting, set_setting
 from .timeutil import bkk_day_start, now
@@ -30,10 +30,6 @@ class LocalBus:
     async def vlm(self, uid, text, label, ms):
         with SessionLocal() as db:
             await handle_vlm(db, uid, VlmIn(vlm_text=text, vlm_label=label, vlm_latency_ms=ms))
-
-    async def sensor(self, name, value):
-        with SessionLocal() as db:
-            await handle_sensor(db, SensorIn(name=name, value=value))
 
     async def mode(self) -> str:
         with SessionLocal() as db:
@@ -64,7 +60,7 @@ async def virtual_devices():
         with SessionLocal() as db:
             beats = [("pipeline", {"fps": round(random.uniform(15.6, 16.8), 1), "model": "YOLO11m"}),
                      ("vlm", {"latency_ms": random.randint(1300, 1900), "model": "Qwen3-VL-4B"}),
-                     ("esp32", {"rssi": random.randint(-66, -58), "local_mode": False, "firmware": "demo-1.0", "ip": "192.168.1.50",
+                     ("esp32", {"rssi": random.randint(-66, -58), "firmware": "demo-1.0", "ip": "192.168.1.50",
                                 "uptime_s": int((now() - _BOOT).total_seconds())}),
                      ("disk", {"used_pct": 41}), ("db", {"ok": True})]
             for key in db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all():
@@ -103,32 +99,32 @@ def ensure_cameras(db: Session):
     db.flush()
     db.add_all([
         Zone(camera_id=front.id, name="รั้วหน้าบ้าน", kind="fence_line", points=[[0.04, 0.68], [0.62, 0.64]],
-             direction="in", active_modes=["away", "night"], sort=0),
+             direction="in", active_modes=["home", "away"], sort=0),
         Zone(camera_id=front.id, name="หน้าประตูบ้าน", kind="watch",
              points=[[0.62, 0.62], [1.0, 0.58], [1.0, 1.0], [0.48, 1.0]], dwell_sec=None,
-             active_modes=["home", "away", "night"], sort=1),
+             active_modes=["home", "away"], sort=1),
         Zone(camera_id=front.id, name="บังบ้านข้างเคียง", kind="privacy_mask",
-             points=[[0.74, 0.27], [0.92, 0.27], [0.92, 0.6], [0.74, 0.6]], active_modes=["home", "away", "night"], sort=2),
+             points=[[0.74, 0.27], [0.92, 0.27], [0.92, 0.6], [0.74, 0.6]], active_modes=["home", "away"], sort=2),
     ])
     if not db.scalars(select(ModeSchedule).limit(1)).first():
         every, weekdays = [0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4]
-        db.add_all([ModeSchedule(mode="night", days=every, start="22:00"), ModeSchedule(mode="home", days=every, start="06:00"),
+        db.add_all([ModeSchedule(mode="away", days=every, start="22:00"), ModeSchedule(mode="home", days=every, start="06:00"),
                     ModeSchedule(mode="away", days=weekdays, start="08:00"), ModeSchedule(mode="home", days=weekdays, start="17:00")])
     db.commit()
 
 
-HISTORY = [  # (วันก่อนหน้า, ชั่วโมง, ระดับ, behavior, แหล่ง, ผลตรวจ)
-    (6, 22, "SUSPICIOUS", "loitering", "cam:front", "true_positive"), (6, 3, "INTRUDER", "fence_cross", "cam:front", "true_positive"),
-    (5, 21, "SUSPICIOUS", "front_door_short", "cam:front", "false_positive"), (5, 23, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
-    (4, 2, "SUSPICIOUS", "night_entry", "cam:front", "true_positive"), (4, 21, "SUSPICIOUS", "loitering", "cam:front", None),
-    (4, 13, "SUSPICIOUS", "front_door_short", "cam:front", "false_positive"), (4, 22, "INTRUDER", "climbing", "cam:front", "true_positive"),
+HISTORY = [  # (วันก่อนหน้า, ชั่วโมง, ระดับ, behavior, แหล่ง, ผลตรวจ) · พฤติกรรม 4 แบบตามเล่ม + กล้องขัดข้อง
+    (6, 22, "SUSPICIOUS", "loitering", "cam:front", "true_positive"), (6, 3, "INTRUDER", "climbing", "cam:front", "true_positive"),
+    (5, 11, "SUSPICIOUS", "loitering", "cam:front", None), (5, 23, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
+    (4, 2, "SUSPICIOUS", "face_covered_in_zone", "cam:front", "true_positive"), (4, 21, "SUSPICIOUS", "loitering", "cam:front", None),
+    (4, 13, "SUSPICIOUS", "face_covered_in_zone", "cam:front", "false_positive"), (4, 22, "INTRUDER", "climbing", "cam:front", "true_positive"),
     (4, 15, "FAIL_SAFE", "camera_offline", "cam:front", None), (3, 23, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
     (2, 20, "SUSPICIOUS", "face_covered_in_zone", "cam:front", "true_positive"), (2, 22, "INTRUDER", "fence_cross", "cam:front", "true_positive"),
-    (2, 1, "SUSPICIOUS", "night_entry", "cam:front", "true_positive"), (2, 14, "SUSPICIOUS", "front_door_short", "cam:front", "false_positive"),
-    (2, 3, "INTRUDER", "door_open_motion", "door_back", "true_positive"), (1, 22, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
+    (2, 1, "SUSPICIOUS", "vlm_not_intrusion", "cam:front", "false_positive"), (2, 14, "SUSPICIOUS", "loitering", "cam:front", "false_positive"),
+    (2, 3, "FAIL_SAFE", "camera_blocked", "cam:front", None), (1, 22, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
     (1, 2, "INTRUDER", "climbing", "cam:front", "true_positive"), (1, 23, "SUSPICIOUS", "face_covered_in_zone", "cam:front", None),
-    (1, 21, "INTRUDER", "fence_cross", "cam:front", "true_positive"), (0, 10, "INTRUDER", "door_open_motion", "door_back", "true_positive"),
-    (0, 13, "SUSPICIOUS", "front_door_short", "cam:front", "false_positive"), (0, 15, "FAIL_SAFE", "camera_offline", "cam:front", None),
+    (1, 21, "INTRUDER", "fence_cross", "cam:front", "true_positive"), (0, 10, "SUSPICIOUS", "loitering", "cam:front", "true_positive"),
+    (0, 13, "SUSPICIOUS", "vlm_not_intrusion", "cam:front", "false_positive"), (0, 15, "FAIL_SAFE", "camera_offline", "cam:front", None),
 ]
 
 
@@ -145,7 +141,7 @@ def seed_history(db: Session):
             t = today + timedelta(seconds=elapsed * (hour + 1) / 25)
         cam = src.startswith("cam:")
         box = [.40, .30, .53, .86] if cam and lv != "FAIL_SAFE" else None
-        inc = Incident(source=src, camera_id=1 if cam else None, mode="night" if hour >= 20 or hour < 6 else "away",
+        inc = Incident(source=src, camera_id=1 if cam else None, mode="away",
                        max_level=lv, behavior=beh, started_at=t, last_event_at=t + timedelta(seconds=20), ended_at=t + timedelta(minutes=2),
                        status="closed", verdict=verdict, is_test=True)
         db.add(inc)
@@ -153,7 +149,7 @@ def seed_history(db: Session):
         db.add(Event(event_uid=f"seed-{inc.id}", incident_id=inc.id, source=src, camera_id=inc.camera_id, ts=t, mode=inc.mode,
                      level=lv, behavior=beh, bbox=box, confidence=.88 if box else None, t_detect=t,
                      t_notified=t + timedelta(milliseconds=rnd.randint(1800, 3600)), is_test=True))
-        db.add(NotificationLog(incident_id=inc.id, channel="line" if lv in ("INTRUDER", "FAIL_SAFE") else "telegram",
+        db.add(NotificationLog(incident_id=inc.id, channel="line",
                                status="dry_run", recipients=2, latency_ms=rnd.randint(1800, 3600), sent_at=t + timedelta(seconds=3)))
     db.commit()
 
@@ -187,13 +183,11 @@ async def play(scene: int, user: User = Depends(require_role("owner", "member"))
     if scene not in SCENES:
         raise err(404, "NO_SCENE", "ไม่มีฉากนี้")
     await _stop()
-    rt.siren, rt.entry, rt.last_detection, rt.spotlight_until = None, None, None, None
+    rt.siren, rt.pending, rt.last_detection, rt.spotlight_until = None, None, None, None
     # ปิดเรื่องค้างก่อน ไม่ให้ฉากใหม่ไปรวมกับเรื่องของฉากก่อนตามกฎ 120 วินาที (เฉพาะโหมดสาธิต)
     with SessionLocal() as db:
         for inc in db.scalars(select(Incident).where(Incident.status != "closed")):
             inc.status, inc.ended_at = "closed", now()
-        for name in rt.sensors:
-            rt.sensors[name] = {"value": "closed" if name.startswith("door") else "clear", "ts": rt.sensors[name]["ts"]}
         db.commit()
 
     async def run():
@@ -233,7 +227,7 @@ async def reset(seed: bool | None = None, user: User = Depends(require_role("own
     rt.heartbeats = hb
     for model in (NotificationLog, AlarmLog, Event, Incident):
         db.execute(delete(model))
-    db.add(ModeLog(mode="night", source="demo"))
+    db.add(ModeLog(mode="away", source="demo"))
     if seed is not None:
         set_setting(db, "demo_seed", seed)
     db.commit()

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .auth import check_pin, client_ip, current_user, err, require_role
 from .db import get_db
+from .enums import OBJECT_CLASSES
 from . import watchdog as wd
 from .models import AuditLog, Camera, ModeSchedule, User, WatchdogLog, Zone
 from .pipeline_in import push_status
@@ -23,13 +24,16 @@ from .ws import hub
 router = APIRouter(prefix="/api/v1")
 OWNER = require_role("owner")
 
-DETECTION_DEFAULTS = {"dwell_sec_default": 60, "entry_delay_sec": 30, "min_confidence": 0.5,
-                      "confirm_frames": 3, "siren_max_sec": 180, "night_requires_sensor": True,
-                      "model": "yolo11m", "iou": 0.45, "track_cooldown_sec": 30, "detect_vehicle": False}
+DETECTION_DEFAULTS = {"dwell_sec_default": 60, "siren_delay_sec": 30, "vlm_timeout_sec": 10, "min_confidence": 0.5,
+                      "confirm_frames": 3, "siren_max_sec": 180,
+                      "model": "yolo11m", "iou": 0.45, "track_cooldown_sec": 30, "classes": list(OBJECT_CLASSES)}
 
 
 def detection(db: Session) -> dict:
-    return {**DETECTION_DEFAULTS, **(get_setting(db, "detection") or {})}
+    saved = dict(get_setting(db, "detection") or {})
+    if "entry_delay_sec" in saved and "siren_delay_sec" not in saved:  # ชื่อเดิมก่อนตัดเซ็นเซอร์
+        saved["siren_delay_sec"] = saved["entry_delay_sec"]
+    return {**DETECTION_DEFAULTS, **{k: v for k, v in saved.items() if k in DETECTION_DEFAULTS}}
 
 
 def bump_version(db: Session) -> int:

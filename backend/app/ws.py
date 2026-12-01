@@ -17,8 +17,8 @@ def viewer_status(d: dict) -> dict:
     d = dict(d)
     if d.get("siren"):
         d["siren"] = {**d["siren"], "incident_id": None}
-    if d.get("entry"):
-        d["entry"] = {**d["entry"], "incident_id": None}
+    if d.get("pending"):
+        d["pending"] = {**d["pending"], "incident_id": None}
     d["last_detection"] = None
     return d
 

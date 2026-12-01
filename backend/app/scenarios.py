@@ -1,4 +1,4 @@
-"""ฉากสาธิตตามตารางที่ 3.21 · ส่งข้อมูลแบบเดียวกับ pipeline/ESP32 จริง
+"""ฉากสาธิตตามพฤติกรรม 4 แบบในเล่มบทที่ 1 + กรณีกล้องขัดข้อง · ส่งข้อมูลแบบเดียวกับ pipeline จริง
 ใช้ได้ 2 ทาง: ปุ่มในหน้าเว็บ (LocalBus ในโปรเซสเดียวกัน) และ simulator/simulate.py (ผ่าน HTTP /internal/*)
 """
 import asyncio
@@ -19,63 +19,65 @@ def ev(level, behavior, source="cam:front", camera_id=1, **kw) -> dict:
     return d
 
 
-async def s1_intruder(bus):
-    """ผู้บุกรุกข้ามรั้วตอนกลางคืน (PIR ยืนยัน → ไซเรน)."""
-    await bus.set_mode("night")
-    await bus.event(ev("SUSPICIOUS", "night_entry", bbox=[.30, .30, .42, .86], confidence=.86, track_id=23,
-                       policy_rule="person in zone=gate_front && mode=night\n→ SUSPICIOUS"))
-    await asyncio.sleep(3)
-    await bus.sensor("pir_front", "motion")
-    uid = await bus.event(ev("INTRUDER", "fence_cross", bbox=[.40, .30, .53, .86], confidence=.91, track_id=23,
-                             sensor_ctx={"pir_front": "motion", "door_front": "closed"}, actions=["siren_on", "spotlight_on"],
-                             policy_rule="fence_cross(direction=in) && mode=night\n&& pir_front=motion  → INTRUDER"))
-    await asyncio.sleep(2)
-    await bus.vlm(uid, "ชายสวมเสื้อแขนยาวสีเข้ม ปีนข้ามรั้วด้านซ้ายของประตู มือข้างหนึ่งจับขอบรั้ว ไม่พบพัสดุหรือเครื่องแบบบริษัทขนส่ง",
-                  "climbing", 1600)
-    await asyncio.sleep(6)
-    await bus.sensor("pir_front", "clear")
-
-
-async def s2_back_door(bus, delay=15):
-    """ประตูหลังเปิดขณะไม่อยู่บ้าน + Entry Delay · ปลดโหมดทัน = ปกติ, ไม่ทัน = ผู้บุกรุก."""
+async def s1_climb(bus):
+    """ปีนรั้วขณะไม่อยู่บ้าน: LED ทันที → VLM ยืนยัน → LINE → ไซเรนหลังหน่วง 30 วินาที (ยกเลิกได้)."""
     await bus.set_mode("away")
-    await bus.sensor("door_back", "open")
-    deadline = _now() + timedelta(seconds=delay)
-    await bus.event(ev("SUSPICIOUS", "entry_pending", source="door_back", entry_deadline=deadline.isoformat(),
-                       sensor_ctx={"door_back": "open"},
-                       policy_rule=f"door_back=open && mode=away\n→ นับถอยหลัง {delay} วินาที (entry_delay) ก่อน INTRUDER"))
+    uid = await bus.event(ev("INTRUDER", "climbing", bbox=[.40, .30, .53, .86], confidence=.91, track_id=23,
+                             policy_rule="person crosses fence_line(direction=in) && pose=climbing\n→ INTRUDER"))
     await asyncio.sleep(2)
-    await bus.sensor("pir_back", "motion")
-    while _now() < deadline:
-        if await bus.mode() == "home":
-            await bus.event(ev("NORMAL", "resident_disarmed", source="door_back",
-                               policy_rule="ปลดโหมดก่อนหมดเวลานับถอยหลัง → NORMAL"))
-            break
-        await asyncio.sleep(0.5)
-    else:
-        await bus.event(ev("INTRUDER", "door_open_motion", source="door_back", actions=["siren_on"],
-                           sensor_ctx={"door_back": "open", "pir_back": "motion"},
-                           policy_rule="door_back=open && pir_back=motion && mode=away\n&& entry_delay หมดเวลา  → INTRUDER"))
-    await asyncio.sleep(4)
-    await bus.sensor("door_back", "closed")
-    await bus.sensor("pir_back", "clear")
+    await bus.vlm(uid, "ชายสวมเสื้อแขนยาวสีเข้ม ปีนข้ามรั้วด้านซ้ายของประตู มือข้างหนึ่งจับขอบรั้ว ไม่พบพัสดุหรือสิ่งของที่นำมาส่ง",
+                  "climbing", 1600)
+
+
+async def s2_vlm_reject(bus):
+    """ข้ามแนวรั้วแต่ VLM วิเคราะห์ว่าไม่ใช่การบุกรุก → ยกเลิกไซเรน ลดเป็นน่าสงสัย."""
+    await bus.set_mode("away")
+    uid = await bus.event(ev("INTRUDER", "fence_cross", bbox=[.44, .34, .55, .88], confidence=.74, track_id=27,
+                             policy_rule="person crosses fence_line(direction=in)\n→ INTRUDER (รอ VLM ยืนยัน)"))
+    await asyncio.sleep(2.5)
+    await bus.vlm(uid, "บุคคลยืนพิงรั้วเพื่อรับของจากในบ้าน ไม่ได้ปีนหรือข้ามเข้ามา", "leaning_on_fence", 1500)
 
 
 async def s3_delivery(bus):
-    """คนส่งพัสดุหน้าประตู: น่าสงสัยระดับเบา ไม่เปิดไซเรน."""
+    """พนักงานส่งพัสดุ/อาหาร: ปกติ บันทึกอย่างเดียว ไม่แจ้งเตือน."""
     await bus.set_mode("away")
-    uid = await bus.event(ev("SUSPICIOUS", "front_door_short", bbox=[.62, .40, .71, .92], confidence=.90, track_id=31,
-                             actions=["spotlight_on"],
-                             policy_rule="zone=front_door && dwell<30s && mode=away\n→ SUSPICIOUS (ระดับเบา ไม่เปิดไซเรน)"))
-    await asyncio.sleep(2.5)
-    await bus.vlm(uid, "บุคคลถือกล่องพัสดุ สวมเสื้อโปโลสีเดียวกับบริษัทขนส่ง วางกล่องที่หน้าประตูแล้วถ่ายรูป", "delivery", 1400)
-    await asyncio.sleep(4.5)
+    await bus.event(ev("NORMAL", "delivery", bbox=[.62, .40, .71, .92], confidence=.90, track_id=31,
+                       policy_rule="person + delivery_item && dwell<60s\n→ NORMAL (บันทึกอย่างเดียว)"))
+    await asyncio.sleep(5)
     await bus.event(ev("NORMAL", "person_left"))
 
 
-async def s4_camera_down(bus, down_for=11):
-    """กล้องขาดการเชื่อมต่อ → เฝ้าบางส่วน → กลับมาเอง."""
-    await bus.set_mode("night")
+async def s4_loitering(bus):
+    """เดินวนเวียนหน้าบ้านเกิน 60 วินาทีขณะไม่อยู่บ้าน: น่าสงสัย → LINE + LED กล้อง."""
+    await bus.set_mode("away")
+    await bus.event(ev("NORMAL", "person_passing", bbox=[.20, .36, .29, .88], confidence=.88, track_id=41))
+    await asyncio.sleep(2)
+    await bus.event(ev("SUSPICIOUS", "loitering", bbox=[.30, .36, .39, .88], confidence=.88, track_id=41,
+                       policy_rule="same track in zone=gate_front > dwell_sec(60)\n→ SUSPICIOUS"))
+    await asyncio.sleep(5)
+    await bus.event(ev("NORMAL", "person_left"))
+
+
+async def s5_face_covered(bus):
+    """สวมหมวกนิรภัย/ปิดหน้า ไม่มีสิ่งของที่นำมาส่ง ขณะไม่อยู่บ้าน: น่าสงสัย → LINE + LED กล้อง."""
+    await bus.set_mode("away")
+    await bus.event(ev("SUSPICIOUS", "face_covered_in_zone", bbox=[.36, .30, .47, .86], confidence=.83, track_id=52,
+                       policy_rule="person + (helmet | face_covered) in zone && !delivery_item\n→ SUSPICIOUS"))
+    await asyncio.sleep(5)
+    await bus.event(ev("NORMAL", "person_left"))
+
+
+async def s6_camera_blocked(bus, blocked_for=10):
+    """มีสิ่งบดบังหน้ากล้อง → แจ้ง LINE → นำสิ่งบดบังออกแล้วปิดเรื่องเอง."""
+    await bus.set_mode("away")
+    await bus.event(ev("FAIL_SAFE", "camera_blocked", policy_rule="ภาพมืด/ความแปรปรวนต่ำผิดปกติ > 10s\n→ FAIL_SAFE (camera_blocked)"))
+    await asyncio.sleep(blocked_for)
+    await bus.event(ev("NORMAL", "camera_online"))
+
+
+async def s7_camera_down(bus, down_for=11):
+    """กล้องขาดการเชื่อมต่อ → ไม่ได้เฝ้า + แจ้ง LINE → กลับมาเอง."""
+    await bus.set_mode("away")
     await bus.camera_down(True)
     await bus.event(ev("FAIL_SAFE", "camera_offline", policy_rule="camera.last_frame > 30s\n→ FAIL_SAFE (camera_offline)"))
     await asyncio.sleep(down_for)
@@ -83,19 +85,12 @@ async def s4_camera_down(bus, down_for=11):
     await bus.event(ev("NORMAL", "camera_online"))
 
 
-async def s5_line_fail(bus):
-    """เหมือนฉาก 1 แต่ LINE ส่งไม่สำเร็จ → ระบบส่งทาง Telegram แทน."""
-    bus.line_fail(True)
-    try:
-        await s1_intruder(bus)
-    finally:
-        bus.line_fail(False)
-
-
 SCENES = {
-    1: ("ผู้บุกรุกข้ามรั้วตอนกลางคืน", s1_intruder),
-    2: ("ประตูหลังเปิดขณะไม่อยู่บ้าน", s2_back_door),
-    3: ("คนส่งพัสดุที่หน้าประตู", s3_delivery),
-    4: ("กล้องขาดการเชื่อมต่อ", s4_camera_down),
-    5: ("LINE ส่งไม่ได้ → Telegram", s5_line_fail),
+    1: ("ปีนรั้วขณะไม่อยู่บ้าน (ไซเรนหลัง 30 วิ)", s1_climb),
+    2: ("ข้ามรั้วแต่ VLM บอกว่าไม่ใช่การบุกรุก", s2_vlm_reject),
+    3: ("พนักงานส่งพัสดุหรืออาหาร", s3_delivery),
+    4: ("เดินวนเวียนหน้าบ้าน", s4_loitering),
+    5: ("สวมหมวกนิรภัยหรือปิดหน้า", s5_face_covered),
+    6: ("มีสิ่งบดบังหน้ากล้อง", s6_camera_blocked),
+    7: ("กล้องขาดการเชื่อมต่อ", s7_camera_down),
 }

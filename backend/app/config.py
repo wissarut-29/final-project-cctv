@@ -22,8 +22,7 @@ class Settings:
     line_to = [x for x in os.getenv("LINE_TO", "").split(",") if x]
     line_monthly_quota = int(os.getenv("LINE_MONTHLY_QUOTA", "300"))
     line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "10"))
-    telegram_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    telegram_chat = [x for x in os.getenv("TELEGRAM_CHAT_ID", "").split(",") if x]
+    server_down_alert_sec = int(os.getenv("SERVER_DOWN_ALERT_SEC", "120"))  # บูตแล้วพบว่าหยุดไปนานกว่านี้ → ส่ง LINE
     public_base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
     demo_mode = _bool("DEMO_MODE", "1")
     demo_password = os.getenv("DEMO_PASSWORD", "demo1234")

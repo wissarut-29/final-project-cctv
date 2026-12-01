@@ -18,12 +18,12 @@ from .demo import ensure_cameras, ensure_users, router as demo_router, seed_hist
 from .routes_config import router as config_router
 from .schedule import apply_due
 from .grouping import auto_close
-from .pipeline_in import push_status
+from .pipeline_in import push_status, tick_pending
 from .routes_api import router as api_router
 from .routes_internal import router as internal_router
 from .runtime import rt
-from .services import build_status, siren_off
-from .timeutil import now
+from .services import build_status, get_setting, set_setting, siren_off
+from .timeutil import iso, now
 from .security import token_id
 from . import watchdog
 from .routes_settings import purge as purge_data, cfg as settings_cfg, router as settings_router
@@ -49,11 +49,11 @@ async def ticker():
                     purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
                 if apply_due(db):  # ถึงเวลาตามตารางโหมด
                     changed = True
+                set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
             if rt.siren and rt.siren.ends_at <= now():
                 siren_off(db, source="system")
                 changed = True
-            if rt.entry and (now() - rt.entry.deadline).total_seconds() > 10:
-                rt.entry = None
+            if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
                 changed = True
             if n % 15 == 0 and watchdog.tick(db):
                 db.commit()
@@ -68,15 +68,45 @@ async def ticker():
                 await push_status(db)
 
 
+def migrate_book_ch1(db):
+    """ข้อมูลเก่าก่อนปรับตามเล่มบทที่ 1: โหมดกลางคืน → ไม่อยู่บ้าน (ตาราง, พื้นที่)."""
+    from sqlalchemy import select
+    from .models import ModeSchedule, Zone
+    for r in db.scalars(select(ModeSchedule).where(ModeSchedule.mode == "night")):
+        r.mode = "away"
+    for z in db.scalars(select(Zone)):
+        if "night" in (z.active_modes or []):
+            z.active_modes = sorted({"away" if m == "night" else m for m in z.active_modes})
+    db.commit()
+
+
+def downtime_message(db) -> str | None:
+    """เล่ม 1.3.2 ข้อ 7: แจ้งเมื่อเครื่องแม่ข่ายกลับมาทำงาน พร้อมบอกว่าหยุดไปนานเท่าไร."""
+    from datetime import datetime
+    last = get_setting(db, "last_alive")
+    if not last:
+        return None
+    gap = (now() - datetime.fromisoformat(last.rstrip("Z"))).total_seconds()
+    if gap < settings.server_down_alert_sec:
+        return None
+    return (f"[ระบบขัดข้อง] เครื่องแม่ข่ายกลับมาทำงานแล้ว · หยุดไปประมาณ {max(1, round(gap / 60))} นาที"
+            " ระหว่างนั้นไม่มีการตรวจจับ")
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
+        migrate_book_ch1(db)
         ensure_cameras(db)
         if settings.demo_mode:
             ensure_users(db)
             seed_history(db)
+        back = downtime_message(db)
     tasks = [asyncio.create_task(ticker())]
+    if back:
+        from .notify import notify_system
+        tasks.append(asyncio.create_task(notify_system(back)))
     if settings.demo_mode:
         tasks.append(asyncio.create_task(virtual_devices()))
     yield
