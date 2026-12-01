@@ -452,9 +452,9 @@ function pageLogin(errMsg = "") {
   return `<div class="login">
     <div class="login-brand">
       <div class="row">${ic("shield-check", "lg")}<b style="font-size:18px">${APP.name}</b></div>
-      <div class="stack"><h1>ดูแลบ้านได้<br>จากหน้าจอเดียว</h1><p>ตรวจสถานะการเฝ้า ดูภาพกล้อง และทบทวนเหตุการณ์จากกล้องกับเซ็นเซอร์รอบบ้าน</p></div>
+      <div class="stack"><h1>ดูแลบ้านได้<br>จากหน้าจอเดียว</h1><p>ตรวจสถานะการเฝ้า ดูภาพกล้องหน้าบ้าน และทบทวนเหตุการณ์ที่ระบบตรวจพบ</p></div>
       <div class="mascot-slot" aria-hidden="true"></div>
-      <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์</p>
+      <p class="small" style="opacity:.85">ต้นแบบระบบ · โครงงานปริญญานิพนธ์<span class="photo-credit"> · ภาพ: Pixasquare / Unsplash</span></p>
     </div>
     <div class="login-form">
       <form id="login-form">

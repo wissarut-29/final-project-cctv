@@ -1,0 +1,52 @@
+/* ทดลองสไตล์ "กล้องวงจรปิด + บ้านมินิมอล" (กิ่ง feature/style-minimal)
+   ที่มา: งานรวม/ref_design/บอร์ดอ้างอิง.html · คงสีเขียวหลักและสีระดับเหตุตามสเปก §6.4
+   ลบไฟล์นี้ออกจาก index.html = กลับเป็นหน้าตาเดิม */
+
+/* ---------- สี: พื้นเทาเย็น ตัวอักษรกรมท่าเข้ม การ์ดกล้องโทนบ้านยามค่ำ ---------- */
+:root{
+  --bg:#F4F5F5; --surface:#FFFFFF; --surface-2:#F7F8F8; --line:#E4E6EA; --line-strong:#CBD0D7;
+  --ink:#0E141D; --muted:#626B7D; --grey-tint:#EDEFF1;
+  --cam-a:#0D2646; --cam-b:#09141C;
+  --r-card:20px; --r-ctl:12px;
+  --shadow-card:0 1px 2px rgba(14,20,29,.04),0 6px 20px rgba(14,20,29,.06);
+}
+:root[data-theme="dark"]{
+  --bg:#0B131C; --surface:#111828; --surface-2:#161F31; --line:#232E42; --line-strong:#34415A;
+  --ink:#EEF1F5; --muted:#9AA3B5; --grey-tint:#1A2335;
+  --shadow-card:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+}
+
+/* ---------- การ์ด: ไม่มีเส้นขอบ ใช้เงานุ่มแทน มุมโค้งใหญ่ ---------- */
+.card,.now-card,.notification-summary{border-color:transparent;box-shadow:var(--shadow-card)}
+:root[data-theme="dark"] .card,:root[data-theme="dark"] .now-card{border-color:var(--line)}
+.card-h{border-bottom-color:var(--line)}
+.side{background:var(--surface);border-right:0;box-shadow:1px 0 0 var(--line)}
+.nav a{border-radius:14px}
+
+/* ---------- การ์ดกล้องเป็นพระเอก: ป้ายแบบกระจกฝ้าลอยมุมภาพ ---------- */
+.cam .badge{background:rgba(9,20,28,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:999px;height:30px;padding:0 12px;border:1px solid rgba(255,255,255,.14)}
+.cam .badge.at{background:rgba(255,255,255,.92);color:#0E141D;border-color:transparent}
+.camera-panel .card-h{border-bottom:0}
+
+/* ---------- ตัวเลขใหญ่ อ่านได้จากระยะไกล ---------- */
+.s-count{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.today .v{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.today .v small{font-size:13px}
+.now-card h2{font-size:22px}
+
+/* ---------- ปุ่มโหมด / ปุ่มทั่วไป ---------- */
+.seg{border-radius:16px;border-color:transparent;background:var(--grey-tint)}
+.seg button{border-radius:12px}
+.btn{border-radius:12px}
+
+/* ---------- อุปกรณ์เตือนภัย: แถวเป็นแผ่นมน ---------- */
+.sensors-panel .sensors{gap:8px}
+.sensors-panel .sensors li{border-top:0;background:var(--surface-2);border-radius:14px;padding:12px 14px}
+
+/* ---------- หน้าเข้าสู่ระบบ: ภาพบ้านจริงครึ่งซ้าย (Unsplash License) ---------- */
+.login-brand{position:relative;color:#fff;background:#0E141D url("assets/login-house.jpg") center/cover no-repeat;isolation:isolate}
+.login-brand::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(9,20,28,.25) 0%,rgba(9,20,28,.55) 40%,rgba(9,20,28,.88) 100%)}
+.login-brand .row{color:#fff}
+.login-brand h1{color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.35)}
+.login-brand p{color:rgba(255,255,255,.88)}
+@media(max-width:900px){.login-brand{min-height:260px}.photo-credit{display:none}}
