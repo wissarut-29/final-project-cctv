@@ -250,8 +250,10 @@ def test_switch_to_home_cancels_pending_siren(c):
 
 
 def test_camera_blocked_is_fail_safe_and_closes(c):
+    set_mode(c, "away")
     b = c.post("/internal/events", json=ev("FAIL_SAFE", "camera_blocked"), headers=K).json()
     assert wait(lambda: notes(c, b["incident_id"]))
+    assert c.get("/api/v1/status").json()["status"] == "down"  # กล้องถูกบัง = ไม่ได้เฝ้า
     c.post("/internal/events", json=ev("NORMAL", "camera_online"), headers=K)
     assert c.get(f"/api/v1/incidents/{b['incident_id']}").json()["status"] == "closed"
 

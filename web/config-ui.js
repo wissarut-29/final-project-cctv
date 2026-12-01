@@ -294,7 +294,7 @@ function zedAdd(k) {
   const points = (k === "fence_line" ? [[0.3, 0.5], [0.7, 0.5]] : [[0.35, 0.3], [0.65, 0.3], [0.65, 0.62], [0.35, 0.62]])
     .map(([x, y]) => [Math.round((x + o) * 10000) / 10000, Math.round((y + o) * 10000) / 10000]);
   ZED.zones.push({ id: null, name: `${ZK[k].th} ${n + 1}`, kind: k, points, direction: k === "fence_line" ? "in" : null, dwell_sec: null,
-    active_modes: k === "fence_line" || k === "watch" ? ["away", "night"] : ["home", "away", "night"], enabled: true });
+    active_modes: k === "watch" ? ["away"] : ["home", "away"], enabled: true });  // รั้วต้องทำงานทั้ง 2 โหมด (อยู่บ้านแจ้งผู้บุกรุกด้วย)
   ZED.sel = ZED.zones.length - 1; ZED.vsel = null; zedDirty(); render();
 }
 function relPt(e, el) { const r = el.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))].map((v) => Math.round(v * 10000) / 10000); }
@@ -530,9 +530,11 @@ function bindCamSettings(root) {
 }
 
 /* --- การตรวจจับ --- */
+const OBJ_TH = { person: "บุคคลทั่วไป", helmet: "หมวกนิรภัย", face_covered: "ใบหน้าที่มีสิ่งปิดบัง", delivery_item: "กล่องพัสดุ/ถุงอาหาร", motorcycle: "รถจักรยานยนต์" };
 const DET_FIELDS = [
   ["dwell_sec_default", "ยืนวนเวียนเกินกี่วินาทีจึงน่าสงสัย", "วินาที", 10, 600, 5, "ค่ากลางของพื้นที่เฝ้าระวัง (ตั้งแยกรายพื้นที่ได้)"],
-  ["entry_delay_sec", "เวลานับถอยหลังก่อนเปิดไซเรน", "วินาที", 10, 180, 5, "ให้เจ้าของบ้านปลดโหมดทันเมื่อเข้าบ้านขณะโหมดไม่อยู่บ้านหรือกลางคืน"],
+  ["siren_delay_sec", "หน่วงก่อนเปิดไซเรนภายนอก", "วินาที", 10, 180, 5, "เล่มกำหนด 30 วินาที · ยกเลิกได้ด้วย PIN ระหว่างนับถอยหลัง"],
+  ["vlm_timeout_sec", "รอผล VLM นานสุด", "วินาที", 3, 25, 1, "ต้องน้อยกว่าเวลาหน่วงไซเรน · VLM ไม่ตอบ = ถือเป็นผู้บุกรุก"],
   ["min_confidence", "ความมั่นใจขั้นต่ำของตัวตรวจจับ", "", 0.2, 0.95, 0.05, "สูงขึ้น = แจ้งผิดน้อยลง แต่อาจพลาดคนที่อยู่ไกลหรือมืด"],
   ["confirm_frames", "ต้องเห็นต่อเนื่องกี่เฟรมจึงยืนยัน", "เฟรม", 1, 30, 1, "กันไฟหน้ารถหรือแมลงที่ผ่านแค่เฟรมเดียว"],
   ["siren_max_sec", "ไซเรนดับเองเมื่อครบ", "วินาที", 30, 600, 10, "ไม่ขึ้นกับคำสั่งปิด"],
@@ -544,22 +546,25 @@ function tabDetection() {
       ${DET_FIELDS.map(([k, label, unit, min, max, step, help]) => `<div class="det-row"><div><label for="d-${k}"><b>${label}</b></label><p class="small muted">${help}</p></div>
         <div class="det-ctl"><input type="range" id="d-${k}-r" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}" ${dis} aria-label="${label}">
         <input id="d-${k}" class="input num" type="number" min="${min}" max="${max}" step="${step}" value="${d[k]}" data-mirror="d-${k}-r" ${dis}><span class="small muted">${unit}</span></div></div>`).join("")}
-      <div class="sw-row" style="border-top:1px solid var(--line)"><div class="txt"><b>โหมดกลางคืน เปิดไซเรนเมื่อเซ็นเซอร์ยืนยันเท่านั้น</b><span>ลดไซเรนดังผิดตอนกลางคืน (ตามแผนข้อ 4.2)</span></div><label class="switch"><input type="checkbox" id="d-night" ${d.night_requires_sensor ? "checked" : ""} ${dis} aria-label="โหมดกลางคืนต้องมีเซ็นเซอร์ยืนยัน"><span></span></label></div>
       <fieldset class="cam-ai det-model"><legend>ตัวตรวจจับ (ส่งให้ pipeline)</legend>
         <div class="field"><label for="d-model">โมเดล</label><select id="d-model" class="input" ${dis}>${[["yolo11n", "YOLO11n (เร็วสุด)"], ["yolo11s", "YOLO11s"], ["yolo11m", "YOLO11m (แม่นสุด)"]].map(([k, v]) => `<option value="${k}" ${d.model === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
         <div class="field"><label for="d-iou">ตัดกรอบซ้อน (IoU)</label><input id="d-iou" class="input num" type="number" min="0.2" max="0.9" step="0.05" value="${d.iou}" ${dis}></div>
         <div class="field"><label for="d-cool">คนเดิมไม่สร้างเหตุซ้ำภายใน <span class="unit">วินาที</span></label><input id="d-cool" class="input num" type="number" min="0" max="600" step="5" value="${d.track_cooldown_sec}" ${dis}></div>
-        <div class="field"><label for="d-veh">ตรวจรถด้วย</label><label class="switch" style="margin-top:6px"><input type="checkbox" id="d-veh" ${d.detect_vehicle ? "checked" : ""} ${dis} aria-label="ตรวจรถด้วย"><span></span></label></div>
       </fieldset>
-      <p class="note">${ic("info", "sm")}ค่าตัวตรวจจับส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก · ตรวจรถใช้แสดงกรอบเท่านั้น ไม่สร้างเหตุการณ์</p>
+      <fieldset class="cam-ai"><legend>วัตถุที่ตรวจจับ (เล่ม 1.3.2 ข้อ 3)</legend>
+        <div class="filters">${Object.entries(OBJ_TH).map(([k, v]) => `<button type="button" class="fbtn" data-cls="${k}" aria-pressed="${(d.classes || []).includes(k)}" ${dis || (k === "person" ? "disabled" : "")}>${v}</button>`).join("")}</div>
+      </fieldset>
+      <p class="note">${ic("info", "sm")}ค่าตัวตรวจจับส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก · ต้องตรวจจับบุคคลเสมอ</p>
       ${owner() ? `<div><button class="btn primary" type="submit">${ic("lock", "sm")}บันทึก (ใส่ PIN)</button></div>` : ""}
     </form></section>`;
 }
 function bindDetection(root) {
   root.querySelectorAll("[data-mirror]").forEach((el) => (el.oninput = () => { const o = root.querySelector("#" + el.dataset.mirror); if (o) o.value = el.value; DIRTY = "ค่าการตรวจจับยังไม่ได้บันทึก"; }));
+  root.querySelectorAll("[data-cls]").forEach((b) => (b.onclick = () => { b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); DIRTY = "ค่าการตรวจจับยังไม่ได้บันทึก"; }));
   const f = root.querySelector("#det-form"); if (f) f.onsubmit = (e) => { e.preventDefault();
-    const body = Object.fromEntries(DET_FIELDS.map(([k]) => [k, +root.querySelector(`#d-${k}`).value])); body.night_requires_sensor = root.querySelector("#d-night").checked;
-    Object.assign(body, { model: root.querySelector("#d-model").value, iou: +root.querySelector("#d-iou").value, track_cooldown_sec: +root.querySelector("#d-cool").value, detect_vehicle: root.querySelector("#d-veh").checked });
+    const body = Object.fromEntries(DET_FIELDS.map(([k]) => [k, +root.querySelector(`#d-${k}`).value]));
+    const classes = [...root.querySelectorAll("[data-cls]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.cls);
+    Object.assign(body, { model: root.querySelector("#d-model").value, iou: +root.querySelector("#d-iou").value, track_cooldown_sec: +root.querySelector("#d-cool").value, classes });
     pinModal("บันทึกค่าการตรวจจับ", "ค่าการตรวจจับมีผลกับการแจ้งเตือน ต้องใส่ PIN", async (pin) => { await api("/settings/detection", { method: "PUT", body: { ...body, pin } }); DIRTY = null; await loadConfig(); render(); toast({ app: "sys", title: "บันทึกค่าการตรวจจับแล้ว", body: `ฉบับที่ ${CONFIG.version}` }); }); };
 }
 
@@ -576,11 +581,11 @@ function modeAt(rules, d, h) {
 function tabSchedule() {
   if (!SCHED) return `<div class="loading">กำลังโหลด…</div>`;
   if (!SDRAFT) SDRAFT = clone(SCHED.rules);
-  const dis = owner() ? "" : "disabled", cls = { night: "n", away: "a", home: "" };
+  const dis = owner() ? "" : "disabled", cls = { away: "a", home: "" };
   return `<div class="stack"><section class="card"><div class="card-h"><h2>ภาพรวมสัปดาห์</h2><span class="act small muted">${SCHED.next ? `รอบถัดไป ${fDay(SCHED.next.at)} ${fHM(SCHED.next.at)} → ${MODES[SCHED.next.mode].th}` : "ไม่มีรอบที่ตั้งไว้"}</span></div>
       <div class="card-b stack"><div class="week"><span></span>${Array.from({ length: 24 }, (_, h) => `<span class="h">${h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>`).join("")}
         ${DAYS.map((d, k) => `<span class="d">${d}</span>${Array.from({ length: 24 }, (_, h) => { const m = modeAt(SDRAFT, k, h); return `<i class="${cls[m] ?? ""}" title="${d} ${h}:00 ${m ? MODES[m].th : ""}"></i>`; }).join("")}`).join("")}</div>
-        <div class="legend"><span><i style="background:color-mix(in srgb,var(--purple) 55%,var(--surface))"></i>กลางคืน</span><span><i style="background:color-mix(in srgb,var(--amber) 45%,var(--surface))"></i>ไม่อยู่บ้าน</span><span><i style="background:var(--grey-tint)"></i>อยู่บ้าน</span></div>
+        <div class="legend"><span><i style="background:color-mix(in srgb,var(--amber) 45%,var(--surface))"></i>ไม่อยู่บ้าน</span><span><i style="background:var(--grey-tint)"></i>อยู่บ้าน</span></div>
         <p class="note">${ic("info", "sm")}เปลี่ยนโหมดเฉพาะตอนถึงเวลาเริ่ม ถ้าเปลี่ยนเองระหว่างช่วง โหมดที่ตั้งเองจะอยู่จนถึงรอบเปลี่ยนถัดไป</p></div></section>
     <section class="card"><div class="card-h"><h2>กฎเปลี่ยนโหมด</h2>${owner() ? `<button class="btn sm act" type="button" data-radd>${ic("plus", "sm")}เพิ่มกฎ</button>` : ""}</div>
       <div class="card-b stack">${SDRAFT.length ? SDRAFT.map((r, i) => `<div class="rule-row">
@@ -598,7 +603,7 @@ function bindSchedule(root) {
   root.querySelectorAll("[data-rday]").forEach((el) => (el.onclick = () => { const [i, k] = el.dataset.rday.split(":").map(Number), r = SDRAFT[i]; r.days = r.days.includes(k) ? r.days.filter((x) => x !== k) : [...r.days, k].sort(); dirty(); render(); }));
   root.querySelectorAll("[data-ren]").forEach((el) => (el.onchange = () => { SDRAFT[+el.dataset.ren].enabled = el.checked; dirty(); render(); }));
   root.querySelectorAll("[data-rdel]").forEach((el) => (el.onclick = () => { SDRAFT.splice(+el.dataset.rdel, 1); dirty(); render(); }));
-  const add = root.querySelector("[data-radd]"); if (add) add.onclick = () => { SDRAFT.push({ mode: "night", days: [0, 1, 2, 3, 4, 5, 6], start: "22:00", enabled: true }); dirty(); render(); };
+  const add = root.querySelector("[data-radd]"); if (add) add.onclick = () => { SDRAFT.push({ mode: "away", days: [0, 1, 2, 3, 4, 5, 6], start: "22:00", enabled: true }); dirty(); render(); };
   const rs = root.querySelector("[data-rreset]"); if (rs) rs.onclick = () => { SDRAFT = null; DIRTY = null; render(); };
   const sv = root.querySelector("[data-rsave]"); if (sv) sv.onclick = () => {
     if (SDRAFT.some((r) => !r.days.length)) return toast({ app: "sys", title: "บันทึกไม่ได้", body: "ทุกกฎต้องเลือกอย่างน้อย 1 วัน" });
@@ -613,14 +618,18 @@ function tabNotify() {
   return `<div class="grid-2">
     <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
       <div class="card-b">
-        <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>ปิดแล้วจะส่งทาง Telegram แทน · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
+        <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีแจ้งเตือนเข้ามือถือ · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>
         ${own ? `<div class="sw-row"><div class="txt"><b>ทดสอบส่ง</b><span>ส่งจริง 1 ข้อความ (นับโควตา) · ไม่มี token = จำลอง</span></div><button class="btn sm" type="button" data-ntest="line">${ic("send", "sm")}ทดสอบ LINE</button></div>` : ""}
-        <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">ส่ง LINE ทุกระดับ (รวมฉากทดสอบ) จนโควตาเดือนนี้เต็ม แล้วสลับไป Telegram อัตโนมัติ · กันส่งรัวไม่เกิน ${n.line_max_per_hour ?? 10} ข้อความต่อชั่วโมง</p>${n.line_quota.used >= n.line_quota.limit ? `<p class="small" style="color:var(--amber);margin-top:4px">${ic("info", "sm")} โควตาเต็มแล้ว ตอนนี้ส่งทาง Telegram</p>` : ""}</div>
+        <div class="sw-row" style="display:block">${quotaBar(n.line_quota)}<p class="small muted" style="margin-top:6px">กันส่งรัวไม่เกิน ${n.line_max_per_hour ?? 10} ข้อความต่อชั่วโมง</p>${n.line_quota.used >= n.line_quota.limit ? `<p class="small" style="color:var(--red);margin-top:4px">${ic("info", "sm")} โควตาเต็มแล้ว ระบบส่ง LINE ไม่ได้จนกว่าจะเริ่มเดือนใหม่</p>` : ""}</div>
+        <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p>
       </div></section>
-    <section class="card"><div class="card-h">${ic("send")}<h2>Telegram (สำรอง)</h2><span class="act chip ${n.telegram_configured ? "lv-OK" : "lv-NORMAL"}">${n.telegram_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
-      <div class="card-b stack"><p class="small muted">ใช้เมื่อโควตา LINE เดือนนี้เต็ม, ส่งเกิน ${n.line_max_per_hour ?? 10} ข้อความต่อชั่วโมง, LINE ไม่ตอบ หรือปิดสวิตช์ส่งเข้า LINE</p>
-        ${own ? `<div><button class="btn sm" type="button" data-ntest="telegram">${ic("send", "sm")}ทดสอบ Telegram</button></div>` : ""}
-        <p class="note">${ic("info", "sm")}ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</p></div></section>
+    <section class="card"><div class="card-h">${ic("bell")}<h2>ส่งเมื่อไร (ตามเล่มบทที่ 1)</h2></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ระดับ</th><th>ไม่อยู่บ้าน</th><th>อยู่บ้าน</th></tr></thead><tbody>
+        <tr><td>ปกติ (ส่งของ, เดินผ่าน)</td><td>บันทึกอย่างเดียว</td><td>บันทึกอย่างเดียว</td></tr>
+        <tr><td>น่าสงสัย (วนเวียน, หมวก/ปิดหน้า)</td><td>LINE + ไฟ LED กล้อง</td><td>บันทึกอย่างเดียว</td></tr>
+        <tr><td>ผู้บุกรุก (ปีน/ข้ามรั้ว)</td><td>LED ทันที → รอ VLM → LINE → ไซเรนหลัง 30 วิ</td><td>LED + LINE ไม่เปิดไซเรน</td></tr>
+        <tr><td>ระบบขัดข้อง (กล้องหลุด/ถูกบัง, เครื่องแม่ข่ายกลับมา)</td><td>LINE</td><td>LINE</td></tr>
+      </tbody></table></div></section>
   </div>
   ${notifyMoreCards()}`;
 }
