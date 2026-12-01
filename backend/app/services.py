@@ -28,7 +28,11 @@ def set_setting(db: Session, key: str, value):
 def current_mode(db: Session) -> ModeLog:
     row = db.scalars(select(ModeLog).order_by(ModeLog.id.desc()).limit(1)).first()
     if row is None:
-        row = ModeLog(mode="night", source="system")
+        row = ModeLog(mode="away", source="system")
+        db.add(row)
+        db.commit()
+    elif row.mode not in ("home", "away"):  # โหมดกลางคืนถูกตัดตามเล่ม → ถือเป็นไม่อยู่บ้าน
+        row = ModeLog(mode="away", source="system")
         db.add(row)
         db.commit()
     return row
@@ -39,7 +43,7 @@ def audit(db: Session, user_id, action: str, target: str | None = None, meta: di
 
 
 # ---------- ไซเรน ----------
-def siren_on(db: Session, incident_id: int, source="policy"):
+def siren_on(db: Session, incident_id: int | None, source="policy"):
     t = now()
     if rt.siren is None:
         db.add(AlarmLog(incident_id=incident_id, action="siren_on", source=source))
@@ -56,6 +60,7 @@ def siren_off(db: Session, source="user", user_id=None):
 
 
 def spotlight_on(db: Session, incident_id: int):
+    """เปิดไฟ LED ในตัวกล้อง (สั่งผ่านเครือข่ายด้วย pytapo ในระบบจริง) · ชื่อฟังก์ชันเดิมคงไว้."""
     db.add(AlarmLog(incident_id=incident_id, action="light_on", source="policy"))
     sec = int((get_setting(db, "esp32") or {}).get("spotlight_on_sec", 120))
     rt.spotlight_until = now() + timedelta(seconds=sec)
@@ -68,23 +73,22 @@ def _fresh(component: str, max_age: int) -> bool:
 
 
 def paths_ok():
+    """(ทางภาพใช้ได้, ตู้ควบคุมไซเรนใช้ได้) · กล้องเป็นแหล่งข้อมูลเดียว ไม่มีเซ็นเซอร์แล้ว."""
     vision = _fresh("cam:front", settings.stale_vision_sec) and _fresh("pipeline", settings.stale_vision_sec)
-    wire_cut = any(s["value"] == "wire_cut" for s in rt.sensors.values())
-    sensor = _fresh("esp32", settings.stale_esp32_sec) and not wire_cut
-    return vision, sensor
+    siren_box = _fresh("esp32", settings.stale_esp32_sec)
+    return vision, siren_box
 
 
 def overall_status(mode: str) -> tuple[str, str]:
     """คืน (status, เหตุผล) ตาม 5 สถานะใน CLAUDE.md · 'unknown' ตัดสินที่หน้าเว็บ."""
-    vision, sensor = paths_ok()
+    vision, siren_box = paths_ok()
     if mode == "home":
         return "off", "โหมดอยู่บ้าน ระบบบันทึกเหตุการณ์และแจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน"
-    if vision and sensor:
-        return "armed", "ทางภาพและทางเซ็นเซอร์ทำงานครบ"
-    if vision or sensor:
-        why = "กล้องหน้าบ้านขาดการเชื่อมต่อ เซ็นเซอร์และไซเรนยังทำงาน" if sensor else "ตู้ควบคุมขาดการติดต่อ (ไซเรนยังทำงานเองได้)"
-        return "partial", why
-    return "down", "กล้องและตู้ควบคุมขาดการติดต่อ"
+    if not vision:
+        return "down", "กล้องหน้าบ้านขาดการเชื่อมต่อ ระบบตรวจจับไม่ได้ (แจ้ง LINE แล้ว)"
+    if not siren_box:
+        return "partial", "ตู้ควบคุมขาดการติดต่อ ไซเรนภายนอกใช้ไม่ได้ ใช้ไซเรนในตัวกล้องแทน"
+    return "armed", "กล้องและตู้ควบคุมไซเรนทำงานครบ"
 
 
 def line_quota_used(db: Session) -> int:
@@ -120,12 +124,13 @@ def build_status(db: Session) -> dict:
         "mode": m.mode, "mode_source": m.source, "mode_set_at": iso(m.ts),
         "siren": None if rt.siren is None else {"incident_id": rt.siren.incident_id, "ends_at": iso(rt.siren.ends_at)},
         "spotlight": bool(rt.spotlight_until and rt.spotlight_until > now()),
-        "entry": None if rt.entry is None else {"incident_id": rt.entry.incident_id, "deadline": iso(rt.entry.deadline), "source": rt.entry.source},
+        "pending": None if rt.pending is None else {
+            "incident_id": rt.pending.incident_id, "vlm_state": rt.pending.vlm_state,
+            "vlm_deadline": iso(rt.pending.vlm_deadline), "siren_deadline": iso(rt.pending.siren_deadline)},
         "camera_online": _fresh("cam:front", settings.stale_vision_sec),
         "cameras_online": {k: _fresh(f"cam:{k}", settings.stale_vision_sec) for k in cam_keys},
         "next_change": next_change(db),
         "esp32_online": _fresh("esp32", settings.stale_esp32_sec),
-        "sensors": {k: {"value": v["value"], "ts": iso(v["ts"])} for k, v in rt.sensors.items()},
         "last_detection": None if det is None else {k: v for k, v in det.items() if k != "ts_dt"},
         "open_count": db.scalar(select(func.count(Incident.id)).where(Incident.status == "open")) or 0,
         "today": today_stats(db),

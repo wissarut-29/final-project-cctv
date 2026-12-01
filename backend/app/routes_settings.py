@@ -25,7 +25,7 @@ OWNER = require_role("owner")
 
 # ---------- ค่าเริ่มต้นและรูปแบบข้อมูล ----------
 class Esp32Cfg(BaseModel):
-    spotlight_on_sec: int = Field(default=120, ge=10, le=1800)   # สปอตไลต์ดับเองหลังเปิด
+    spotlight_on_sec: int = Field(default=120, ge=10, le=1800)   # ไฟ LED ในตัวกล้องดับเองหลังเปิด (ชื่อเดิม spotlight)
     siren_test_sec: int = Field(default=3, ge=1, le=10)          # ปุ่มทดสอบไซเรนดังสั้น ๆ
     heartbeat_sec: int = Field(default=5, ge=2, le=60)           # ESP32 ส่ง heartbeat ทุกกี่วินาที (ส่งให้ตัวเชื่อมผ่าน /internal/config)
     mqtt_broker: str = Field(default="mqtt://localhost:1883", max_length=128, pattern=r"^mqtts?://[A-Za-z0-9_.\-]+(:\d{1,5})?$")
@@ -68,7 +68,6 @@ def esp32_status(user: User = Depends(current_user), db: Session = Depends(get_d
         "offline_after_sec": settings.stale_esp32_sec,
         "siren": None if rt.siren is None else {"ends_at": iso(rt.siren.ends_at), "test": rt.siren.incident_id is None},
         "spotlight_until": iso(rt.spotlight_until) if rt.spotlight_until and rt.spotlight_until > now() else None,
-        "sensors": {k: {"value": v["value"], "ts": iso(v["ts"])} for k, v in rt.sensors.items()},
         "today": {"siren": count("siren_on"), "light": count("light_on")},
         "recent": [{"action": a.action, "source": a.source, "incident_id": a.incident_id, "at": iso(a.requested_at)} for a in last],
         "config": cfg(db, "esp32"),
@@ -136,15 +135,15 @@ def put_notify_prefs(body: NotifyPrefs, request: Request, user: User = Depends(O
 
 
 class NotifyTestIn(BaseModel):
-    channel: Literal["line", "telegram"]
+    channel: Literal["line"] = "line"
 
 
 @router.post("/settings/notify/test")
 async def notify_test(body: NotifyTestIn, request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
     """ส่งข้อความทดสอบจริง 1 ข้อความ (LINE นับโควตา) · ไม่มี token = จำลองการส่ง"""
-    from .notify import _send_line, _send_telegram
+    from .notify import _send_line
     text = f"[ทดสอบ] AI-IDS ส่งข้อความทดสอบจาก {user.display_name}"
-    st, n, error = await (_send_line(db, text) if body.channel == "line" else _send_telegram(text))
+    st, n, error = await _send_line(db, text)
     db.add(NotificationLog(incident_id=None, channel=body.channel, status=st, recipients=n, error=error, sent_at=now()))
     audit(db, user.id, "notify.test", body.channel, {"status": st}, ip=client_ip(request))
     db.commit()

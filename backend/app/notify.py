@@ -1,6 +1,7 @@
-"""ส่งแจ้งเตือนมือถือ: LINE เป็นหลัก · Telegram สำรอง · ฉากทดสอบใช้ Telegram (สเปก §13.5, §13.7)
+"""ส่งแจ้งเตือนมือถือผ่าน LINE อย่างเดียว (ตัด Telegram ตามข้อตกลง 12 ต.ค. และเล่มบทที่ 1)
 
 ถ้ายังไม่ได้ใส่ token ระบบจะบันทึกเป็น dry_run (จำลองการส่ง) เพื่อให้ทดสอบทั้งระบบได้โดยไม่ต้องมีบัญชีจริง
+ยังส่งได้แค่ข้อความ · ภาพนิ่ง + วิดีโอหลักฐานรอทำพร้อม go2rtc และตาราง media
 """
 import logging
 from datetime import timedelta, timezone
@@ -25,6 +26,15 @@ def compose(inc: Incident, ev: Event) -> str:
     text = f"[{LEVEL_TH[inc.max_level]}] {BEHAVIOR_TH.get(inc.behavior, inc.behavior)}\n{SOURCE_TH.get(inc.source, inc.source)} · {t} น."
     if inc.camera_id is None and inc.max_level != "FAIL_SAFE":
         text += " · ไม่มีภาพยืนยัน"
+    p = rt.pending
+    if p and p.incident_id == inc.id:
+        if p.vlm_state == "confirmed":
+            text += "\nVLM ยืนยันการบุกรุก"
+        elif p.vlm_state == "timeout":
+            text += "\nVLM ไม่ตอบในเวลาที่กำหนด ถือเป็นผู้บุกรุก"
+        if p.siren_deadline:
+            left = max(0, int((p.siren_deadline - now()).total_seconds()))
+            text += f"\nไซเรนจะดังใน {left} วินาที ยกเลิกได้ที่แดชบอร์ด (ใส่ PIN)"
     if rt.siren and rt.siren.incident_id == inc.id:
         text += "\nไซเรนเปิดแล้ว"
     if settings.public_base_url:
@@ -59,58 +69,40 @@ async def _send_line(db, text: str) -> tuple[str, int, str | None]:
         return "failed", 0, f"ต่อ LINE ไม่ได้: {e}"
 
 
-async def _send_telegram(text: str) -> tuple[str, int, str | None]:
-    if not settings.telegram_token or not settings.telegram_chat:
-        return "dry_run", 1, "ยังไม่ได้ตั้งค่า TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (จำลองการส่ง)"
-    try:
-        async with httpx.AsyncClient(timeout=8) as c:
-            for chat in settings.telegram_chat:
-                r = await c.post(f"https://api.telegram.org/bot{settings.telegram_token}/sendMessage",
-                                 json={"chat_id": chat, "text": text})
-                if r.status_code >= 300:
-                    return "failed", 0, f"Telegram ตอบ {r.status_code}"
-        return "sent", len(settings.telegram_chat), None
-    except httpx.HTTPError as e:
-        return "failed", 0, f"ต่อ Telegram ไม่ได้: {e}"
-
-
-def choose_channel(db, inc: Incident) -> str:
-    """ใช้ LINE ทุกระดับ (รวมฉากทดสอบ) จนโควตาเดือนนี้เต็มหรือส่งไม่สำเร็จ แล้ว _send_line จะสลับไป Telegram เอง
-    (ผู้ใช้ตัดสิน 12 ต.ค. 2569 แทนกฎเดิมที่ส่ง LINE เฉพาะผู้บุกรุก/ระบบขัดข้อง) · ปิดสวิตช์ "ส่งเข้า LINE" = ใช้ Telegram อย่างเดียว"""
-    return "line" if get_setting(db, "line_enabled") else "telegram"
-
-
 async def notify_incident(incident_id: int, event_id: int):
     with SessionLocal() as db:
         inc, ev = db.get(Incident, incident_id), db.get(Event, event_id)
         if inc is None or ev is None:
             return
         text = compose(inc, ev)
-        channel = choose_channel(db, inc)
-        attempts = []
         from .routes_settings import should_skip
         skip = should_skip(db, inc)
         if skip:
-            attempts.append((channel, "skipped", 0, skip))
-        elif channel == "line":
-            st, n, err = await _send_line(db, text)
-            attempts.append(("line", st, n, err))
-            if st == "failed":
-                attempts.append(("telegram", *await _send_telegram(text + "\n(ส่งทาง Telegram เพราะ LINE ส่งไม่สำเร็จ)")))
+            st, n, err = "skipped", 0, skip
+        elif not get_setting(db, "line_enabled"):
+            st, n, err = "skipped", 0, "ปิดการส่ง LINE ไว้ (ไม่มีการแจ้งเตือนมือถือ)"
         else:
-            attempts.append(("telegram", *await _send_telegram(text)))
+            st, n, err = await _send_line(db, text)
 
         t = now()
         latency = int((t - (ev.t_detect or ev.ts)).total_seconds() * 1000)
-        for ch, st, n, err in attempts:
-            db.add(NotificationLog(incident_id=inc.id, channel=ch, status=st, recipients=n, error=err,
-                                   latency_ms=latency if st in ("sent", "dry_run") else None, sent_at=t))
+        db.add(NotificationLog(incident_id=inc.id, channel="line", status=st, recipients=n, error=err,
+                               latency_ms=latency if st in ("sent", "dry_run") else None, sent_at=t))
         ev.t_notified = t
         db.commit()
-        final = attempts[-1]
         await hub.broadcast("notify", {
             "incident_id": inc.id, "level": inc.max_level, "behavior": inc.behavior, "source": inc.source,
-            "channel": final[0], "status": final[1], "error": final[3], "fallback": len(attempts) > 1,
-            "first_error": attempts[0][3] if len(attempts) > 1 else None, "text": text,
+            "channel": "line", "status": st, "error": err, "text": text,
         }, is_test=inc.is_test)
-        log.info("notify incident=%s %s", inc.id, attempts)
+        log.info("notify incident=%s %s %s", inc.id, st, err or "")
+
+
+async def notify_system(text: str):
+    """ข้อความระบบที่ไม่ผูกกับเหตุการณ์ เช่น เครื่องแม่ข่ายกลับมาทำงาน (เล่ม 1.3.2 ข้อ 7)."""
+    with SessionLocal() as db:
+        st, n, err = await _send_line(db, text) if get_setting(db, "line_enabled") else ("skipped", 0, "ปิดการส่ง LINE ไว้")
+        db.add(NotificationLog(incident_id=None, channel="line", status=st, recipients=n, error=err, sent_at=now()))
+        db.commit()
+        await hub.broadcast("notify", {"incident_id": None, "level": "FAIL_SAFE", "behavior": "server_back",
+                                       "source": "system", "channel": "line", "status": st, "error": err, "text": text})
+        log.info("notify system %s %s", st, err or "")

@@ -42,10 +42,6 @@ class HttpBus:
         await self._call("POST", f"/internal/events/{uid}/vlm", {"vlm_text": text, "vlm_label": label, "vlm_latency_ms": ms})
         print(f"  vlm    {label}")
 
-    async def sensor(self, name, value):
-        await self._call("POST", "/internal/sensor", {"name": name, "value": value})
-        print(f"  sensor {name} = {value}")
-
     async def mode(self) -> str:
         return (await self._call("GET", "/internal/config"))["mode"]
 
@@ -62,7 +58,7 @@ class HttpBus:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("scene", help="1-5 หรือ all")
+    ap.add_argument("scene", help="1-7 หรือ all")
     ap.add_argument("--url", default="http://127.0.0.1:8000")
     ap.add_argument("--key", default="dev-internal-key")
     a = ap.parse_args()

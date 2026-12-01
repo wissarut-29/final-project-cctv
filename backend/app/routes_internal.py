@@ -10,9 +10,10 @@ from .auth import err
 from .config import settings
 from .db import get_db
 from .models import ModeLog
-from .pipeline_in import handle_event, handle_heartbeat, handle_sensor, handle_vlm, push_status
+from .pipeline_in import handle_event, handle_heartbeat, handle_vlm, push_status
 from .runtime import rt
-from .schemas import EventIn, HeartbeatIn, SensorIn, VlmIn
+from .enums import OBJECT_CLASSES
+from .schemas import EventIn, HeartbeatIn, VlmIn
 from .services import current_mode, get_setting
 
 
@@ -43,18 +44,12 @@ async def post_heartbeat(hb: HeartbeatIn, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-@router.post("/sensor")
-async def post_sensor(s: SensorIn, db: Session = Depends(get_db)):
-    await handle_sensor(db, s)
-    return {"ok": True}
-
-
 @router.post("/demo/mode")
 async def demo_mode(body: dict, db: Session = Depends(get_db)):
     """ใช้เฉพาะตัวจำลอง (DEMO_MODE=1) · ระบบจริงเปลี่ยนโหมดได้จากผู้ใช้หรือตารางเวลาเท่านั้น."""
     _demo_only()
-    if body.get("mode") not in ("home", "away", "night"):
-        raise err(422, "VALIDATION", "mode ต้องเป็น home / away / night")
+    if body.get("mode") not in ("home", "away"):
+        raise err(422, "VALIDATION", "mode ต้องเป็น home / away")
     if current_mode(db).mode != body["mode"]:
         db.add(ModeLog(mode=body["mode"], source="demo"))
         db.commit()
@@ -88,4 +83,4 @@ def get_config(db: Session = Depends(get_db)):
     m = current_mode(db)
     from .routes_settings import cfg
     return {"mode": m.mode, "mode_set_at": m.ts.isoformat() + "Z", "line_enabled": get_setting(db, "line_enabled"),
-            "esp32": cfg(db, "esp32"), **full_config(db)}
+            "esp32": cfg(db, "esp32"), "object_classes": OBJECT_CLASSES, **full_config(db)}

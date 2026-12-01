@@ -5,16 +5,16 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .enums import ACTIONS, BEHAVIORS
+from .enums import ACTIONS, BEHAVIORS, OBJECT_CLASSES
 
 Level = Literal["NORMAL", "SUSPICIOUS", "INTRUDER", "FAIL_SAFE"]
-Mode = Literal["home", "away", "night"]
+Mode = Literal["home", "away"]
 
 
 class EventIn(BaseModel):
     """สัญญาข้อมูล POST /internal/events (สเปก §3.3)."""
     event_uid: str = Field(min_length=8, max_length=64)
-    source: str = Field(pattern=r"^(cam:[a-z0-9_]+|door_front|door_back|system)$")
+    source: str = Field(pattern=r"^(cam:[a-z0-9_]+|system)$")
     camera_id: int | None = None
     ts: datetime
     level: Level
@@ -22,13 +22,12 @@ class EventIn(BaseModel):
     track_id: int | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     bbox: list[float] | None = None
-    sensor_ctx: dict | None = None
+    sensor_ctx: dict | None = None  # ไม่มีเซ็นเซอร์แล้ว · คงฟิลด์ไว้ให้ข้อมูลเก่าอ่านได้
     policy_rule: str | None = Field(default=None, max_length=500)
     actions: list[str] = []
     t_detect: datetime | None = None
     t_decided: datetime | None = None
     is_test: bool = False
-    entry_deadline: datetime | None = None
     vlm_text: str | None = None
     vlm_label: str | None = None
     vlm_latency_ms: int | None = None
@@ -70,11 +69,6 @@ class HeartbeatIn(BaseModel):
     metrics: dict = {}
 
 
-class SensorIn(BaseModel):
-    name: Literal["pir_front", "door_front", "door_back", "pir_back"]
-    value: Literal["open", "closed", "motion", "clear", "wire_cut"]
-
-
 class LoginIn(BaseModel):
     username: str
     password: str
@@ -109,7 +103,12 @@ class ZoneIn(BaseModel):
     points: list[Point]
     direction: Literal["in", "out", "both"] | None = None
     dwell_sec: int | None = Field(default=None, ge=5, le=600)
-    active_modes: list[Mode] = ["away", "night"]
+    active_modes: list[Mode] = ["away"]
+
+    @field_validator("active_modes", mode="before")
+    @classmethod
+    def _drop_night(cls, v):  # โหมดกลางคืนถูกตัดตามเล่ม → รวมเข้า "ไม่อยู่บ้าน"
+        return sorted({"away" if m == "night" else m for m in (v or [])})
     enabled: bool = True
 
     @field_validator("points")
@@ -191,17 +190,33 @@ class CamerasSaveIn(BaseModel):
 
 class DetectionIn(BaseModel):
     dwell_sec_default: int = Field(ge=10, le=600)
-    entry_delay_sec: int = Field(ge=10, le=180)
+    siren_delay_sec: int = Field(default=30, ge=10, le=180)   # หน่วงก่อนเปิดไซเรน ยกเลิกได้ (เล่ม 1.3.2 ข้อ 6)
+    vlm_timeout_sec: int = Field(default=10, ge=3, le=25)     # รอ VLM นานสุด ต้องน้อยกว่าเวลาหน่วงไซเรน
     min_confidence: float = Field(ge=0.2, le=0.95)
     confirm_frames: int = Field(ge=1, le=30)
     siren_max_sec: int = Field(ge=30, le=600)
-    night_requires_sensor: bool = True
     # ส่งให้ตัวตรวจจับ (pipeline) ผ่าน /internal/config
     model: Literal["yolo11n", "yolo11s", "yolo11m"] = "yolo11m"
     iou: float = Field(default=0.45, ge=0.2, le=0.9)
     track_cooldown_sec: int = Field(default=30, ge=0, le=600)   # คนเดิม (track เดิม) ไม่สร้างเหตุซ้ำภายใน
-    detect_vehicle: bool = False                                  # นอกจากคน ให้ตรวจรถด้วย (ไม่สร้างเหตุ ใช้แสดงกรอบ)
+    classes: list[str] = Field(default_factory=lambda: list(OBJECT_CLASSES))  # วัตถุ 5 ประเภทตามเล่ม
     pin: str | None = None
+
+    @field_validator("classes")
+    @classmethod
+    def _classes(cls, v):
+        bad = set(v) - set(OBJECT_CLASSES)
+        if bad:
+            raise ValueError(f"ประเภทวัตถุไม่รู้จัก: {sorted(bad)}")
+        if "person" not in v:
+            raise ValueError("ต้องตรวจจับบุคคลเสมอ")
+        return [c for c in OBJECT_CLASSES if c in v]
+
+    @model_validator(mode="after")
+    def _vlm_in_delay(self):
+        if self.vlm_timeout_sec >= self.siren_delay_sec:
+            raise ValueError("เวลารอ VLM ต้องน้อยกว่าเวลาหน่วงไซเรน")
+        return self
 
 
 class ScheduleRuleIn(BaseModel):

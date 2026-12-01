@@ -1,6 +1,6 @@
 """จัดกลุ่ม Event → Incident (สเปก §2.3 + ข้อตกลงใน CLAUDE.md)
 
-1. โหมด away/night: รวมทุกแหล่ง (กล้อง + เซ็นเซอร์) ภายใน incident_gap_sec เป็นเรื่องเดียว
+1. โหมด away: รวมทุกแหล่งภายใน incident_gap_sec เป็นเรื่องเดียว
    โหมด home: รวมเฉพาะแหล่งเดียวกัน
 2. FAIL_SAFE แยกเรื่องของตัวเอง ต่อแหล่ง
 3. max_level ขึ้นได้อย่างเดียว · แจ้งเตือนใหม่เฉพาะตอนระดับขยับขึ้น
@@ -34,10 +34,7 @@ class IngestResult:
 def _find_open(db: Session, p: EventIn, mode: str, ts):
     since = ts - timedelta(seconds=settings.incident_gap_sec)
     q = select(Incident).where(Incident.status != "closed", Incident.last_event_at >= since)
-    if p.behavior == "resident_disarmed":
-        # ผูกกับเรื่องที่กำลังนับถอยหลังจากแหล่งเดียวกัน ไม่ว่าโหมดตอนนี้จะเป็นอะไร (ผู้ใช้เพิ่งเปลี่ยนเป็น home)
-        q = q.where(Incident.id.in_(select(Event.incident_id).where(Event.behavior == "entry_pending", Event.source == p.source)))
-    elif p.level == "FAIL_SAFE" or p.behavior == "camera_online":
+    if p.level == "FAIL_SAFE" or p.behavior == "camera_online":
         q = q.where(Incident.max_level == "FAIL_SAFE", Incident.source == p.source)
     else:
         q = q.where(Incident.max_level != "FAIL_SAFE")
@@ -70,8 +67,6 @@ def ingest(db: Session, p: EventIn, mode: str) -> IngestResult:
             inc.camera_id = p.camera_id
         inc.last_event_at = max(inc.last_event_at, ts)
         inc.is_test = inc.is_test or p.is_test
-        if p.behavior == "resident_disarmed":
-            inc.status, inc.resolution, inc.ended_at, res.closed = "closed", "known_person", ts, True
         if p.behavior == "camera_online" and inc.max_level == "FAIL_SAFE":
             inc.status, inc.ended_at, res.closed = "closed", ts, True
 
