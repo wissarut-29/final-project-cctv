@@ -79,11 +79,13 @@ def paths_ok():
     return vision, siren_box
 
 
-def overall_status(mode: str) -> tuple[str, str]:
+def overall_status(mode: str, blocked: bool = False) -> tuple[str, str]:
     """คืน (status, เหตุผล) ตาม 5 สถานะตามข้อตกลงของโปรเจกต์ · 'unknown' ตัดสินที่หน้าเว็บ."""
     vision, siren_box = paths_ok()
     if mode == "home":
         return "off", "โหมดอยู่บ้าน ระบบบันทึกเหตุการณ์และแจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน"
+    if blocked:
+        return "down", "มีสิ่งบดบังหน้ากล้อง ระบบตรวจจับไม่ได้ (แจ้ง LINE แล้ว)"
     if not vision:
         return "down", "กล้องหน้าบ้านขาดการเชื่อมต่อ ระบบตรวจจับไม่ได้ (แจ้ง LINE แล้ว)"
     if not siren_box:
@@ -115,7 +117,9 @@ def today_stats(db: Session) -> dict:
 def build_status(db: Session) -> dict:
     from .schedule import next_change
     m = current_mode(db)
-    status, reason = overall_status(m.mode)
+    blocked = db.scalar(select(func.count(Incident.id)).where(Incident.status != "closed", Incident.max_level == "FAIL_SAFE",
+                                                              Incident.behavior == "camera_blocked")) or 0
+    status, reason = overall_status(m.mode, blocked=bool(blocked))
     cam_keys = db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all()
     det = rt.last_detection if rt.last_detection and (now() - rt.last_detection["ts_dt"]).total_seconds() < 20 else None
     return {

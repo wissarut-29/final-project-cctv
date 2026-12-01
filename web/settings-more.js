@@ -42,10 +42,10 @@ const fUptime = (s) => (s == null ? "–" : s < 3600 ? `${Math.round(s / 60)} �
 const fBytes = (b) => (b == null ? "–" : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
 /* ---------- ตู้ควบคุม ESP32 ---------- */
-const SENS_TH = { pir_front: "PIR หน้าบ้าน", door_front: "ประตูหน้า", door_back: "ประตูหลัง", pir_back: "PIR หลังบ้าน" };
-const SVAL_TH = { open: "เปิด", closed: "ปิด", motion: "มีการเคลื่อนไหว", clear: "ไม่มีการเคลื่อนไหว", wire_cut: "สายขาด" };
-const ACT_TH = { siren_on: "ไซเรนเปิด", siren_off: "ไซเรนปิด", light_on: "สปอตไลต์เปิด" };
-const SRC_TH2 = { policy: "ระบบตัดสิน", user: "ผู้ใช้", system: "ดับเองครบเวลา", test: "ทดสอบ" };
+const ACT_TH = { siren_on: "ไซเรนเปิด", siren_off: "ไซเรนปิด", light_on: "ไฟ LED กล้องเปิด", siren_pending: "เริ่มนับถอยหลังไซเรน", siren_cancel: "ยกเลิกไซเรน", vlm_timeout: "VLM ไม่ตอบ" };
+const SRC_TH2 = { policy: "ระบบตัดสิน", user: "ผู้ใช้", system: "ระบบ", test: "ทดสอบ", vlm: "VLM", mode: "เปลี่ยนโหมด" };
+/* ไฟสถานะ 4 ดวงบนฝาตู้ (ตัดสิน 22 ต.ค. / 6 พ.ย.): GPIO16 ไฟเลี้ยง · 17 Wi-Fi · 18 MQTT · 32 ไซเรนทำงาน (กะพริบ) */
+const ESP_LEDS = [["GPIO16", "ไฟเลี้ยง"], ["GPIO17", "Wi-Fi"], ["GPIO18", "MQTT"], ["GPIO32", "ไซเรนทำงาน"]];
 function espLive() {
   const e = ESP, m = e.metrics || {}, sirenLeft = e.siren ? Math.max(0, Math.round((Date.parse(e.siren.ends_at) - nowMs()) / 1000)) : 0;
   const lightLeft = e.spotlight_until ? Math.max(0, Math.round((Date.parse(e.spotlight_until) - nowMs()) / 1000)) : 0;
@@ -60,10 +60,10 @@ function espLive() {
     </div>
     <div class="esp-out">
       <div class="esp-o ${e.siren ? "on" : ""}">${ic("siren", "lg")}<div><b>ไซเรน</b><span>${e.siren ? `ดังอยู่ · ดับเองใน ${sirenLeft} วินาที${e.siren.test ? " (ทดสอบ)" : ""}` : "เงียบ"}</span></div></div>
-      <div class="esp-o ${lightLeft ? "on warm" : ""}">${ic("eye", "lg")}<div><b>สปอตไลต์</b><span>${lightLeft ? `เปิดอยู่ · ดับเองใน ${lightLeft} วินาที` : "ปิด"}</span></div></div>
+      <div class="esp-o ${lightLeft ? "on warm" : ""}">${ic("eye", "lg")}<div><b>ไฟ LED ในตัวกล้อง</b><span>${lightLeft ? `เปิดอยู่ · ดับเองใน ${lightLeft} วินาที` : "ปิด"} · สั่งผ่านเครือข่าย ไม่ผ่านตู้</span></div></div>
     </div>
-    <ul class="esp-sens">${Object.entries(e.sensors).map(([k, v]) => `<li><span class="sd ${!e.online ? "warn" : ["open", "motion", "wire_cut"].includes(v.value) ? "alert" : "ok"}"></span><b>${SENS_TH[k] || k}</b><span>${e.online ? SVAL_TH[v.value] || v.value : "ไม่ทราบ"}</span><time class="small muted">${v.ts ? fHM(v.ts) : "–"}</time></li>`).join("")}</ul>
-    <div class="esp-today"><div><b class="num">${e.today.siren}</b><span>ไซเรนดังวันนี้</span></div><div><b class="num">${e.today.light}</b><span>สปอตไลต์เปิดวันนี้</span></div><div><b class="num">${e.offline_after_sec}</b><span>วินาทีที่เงียบแล้วถือว่าหลุด</span></div></div>
+    <ul class="esp-sens">${ESP_LEDS.map(([pin, name], k) => { const on = k < 3 ? e.online : !!e.siren; return `<li><span class="sd ${on ? (k === 3 ? "alert" : "ok") : "idle"}"></span><b>ไฟ${name}</b><span>${on ? (k === 3 ? "กะพริบ" : "ติด") : "ดับ"}</span><span class="small muted mono">${pin}</span></li>`; }).join("")}</ul>
+    <div class="esp-today"><div><b class="num">${e.today.siren}</b><span>ไซเรนดังวันนี้</span></div><div><b class="num">${e.today.light}</b><span>ไฟ LED กล้องเปิดวันนี้</span></div><div><b class="num">${e.offline_after_sec}</b><span>วินาทีที่เงียบแล้วถือว่าหลุด</span></div></div>
   </div>`;
 }
 function tabEsp32() {
@@ -73,20 +73,20 @@ function tabEsp32() {
   return `<div class="stack">
     <section class="card"><div class="card-h"><h2>สถานะตู้ควบคุม</h2><span class="act small muted">อัปเดตทุก 5 วินาที</span></div>
       <div class="card-b" id="esp-live">${espLive()}</div></section>
-    ${owner() ? `<section class="card"><div class="card-h"><h2>สั่งงานด้วยมือ</h2><span class="act small muted">ไซเรนและสปอตไลต์ต้องใส่ PIN</span></div>
+    ${owner() ? `<section class="card"><div class="card-h"><h2>สั่งงานด้วยมือ</h2><span class="act small muted">ไซเรนและไฟ LED กล้องต้องใส่ PIN</span></div>
       <div class="card-b stack"><div class="row" style="flex-wrap:wrap">
         <button class="btn" type="button" data-esp="siren">${ic("siren", "sm")}ทดสอบไซเรน ${d.siren_test_sec} วินาที</button>
-        <button class="btn" type="button" data-esp="spotlight">${ic("eye", "sm")}เปิดสปอตไลต์</button>
+        <button class="btn" type="button" data-esp="spotlight">${ic("eye", "sm")}เปิดไฟ LED กล้อง</button>
         <button class="btn primary" type="button" data-esp="all_off">${ic("x", "sm")}ดับทั้งหมด</button></div>
         <p class="note">${ic("info", "sm")}ปุ่มเปลี่ยนสถานะที่ระบบถือไว้ ตู้ควบคุมทำตามเมื่อเชื่อมต่อ · ${S.demo ? "โหมดสาธิต: ไม่มีตู้จริง เห็นผลบนหน้าจอเท่านั้น" : "ถ้าตู้หลุด คำสั่งจะมีผลเมื่อกลับมาออนไลน์"}</p></div></section>` : ""}
     <section class="card"><div class="card-h"><h2>การทำงานของตู้</h2></div>
       <div class="card-b stack">
         <div class="set-grid">
-          ${numField("e-spotlight_on_sec", "สปอตไลต์ดับเองหลังเปิด", d.spotlight_on_sec, 10, 1800, "วินาที", "ใช้ทั้งตอนระบบสั่งและตอนกดเอง", dis)}
+          ${numField("e-spotlight_on_sec", "ไฟ LED กล้องดับเองหลังเปิด", d.spotlight_on_sec, 10, 1800, "วินาที", "ใช้ทั้งตอนระบบสั่งและตอนกดเอง", dis)}
           ${numField("e-siren_test_sec", "ทดสอบไซเรนนาน", d.siren_test_sec, 1, 10, "วินาที", "สั้นพอไม่รบกวนบ้านข้างเคียง", dis)}
           ${numField("e-heartbeat_sec", "ตู้ส่งสัญญาณชีพทุก", d.heartbeat_sec, 2, 60, "วินาที", "ต้องสั้นกว่าเวลาที่ถือว่าหลุด", dis)}
         </div>
-        <p class="small muted">ไซเรนดับเองเมื่อครบ <b>${det.siren_max_sec}</b> วินาที · นับถอยหลังก่อนเปิดไซเรน <b>${det.entry_delay_sec}</b> วินาที · แก้ได้ที่ <a href="#/settings/detection">การตรวจจับ</a></p>
+        <p class="small muted">ไซเรนดับเองเมื่อครบ <b>${det.siren_max_sec}</b> วินาที · หน่วงก่อนเปิดไซเรน <b>${det.siren_delay_sec}</b> วินาที (ยกเลิกได้ด้วย PIN) · แก้ได้ที่ <a href="#/settings/detection">การตรวจจับ</a></p>
       </div></section>
     <section class="card"><div class="card-h"><h2>การเชื่อมต่อ MQTT</h2><span class="act small muted">ส่งให้ตัวเชื่อมตู้ผ่านค่าระบบ</span></div>
       <div class="card-b set-grid">
@@ -104,9 +104,9 @@ function bindEsp32(root) {
   bindDraft(root, "e-", ESPDRAFT, () => { DIRTY = JSON.stringify(ESPDRAFT) !== JSON.stringify(ESP.config) ? "ค่าตู้ควบคุมยังไม่ได้บันทึก" : null; refreshSave(root, "esp", !!DIRTY); });
   root.querySelectorAll("[data-esp]").forEach((b) => (b.onclick = () => {
     const target = b.dataset.esp, go = async (pin) => { ESP = await api("/esp32/test", { method: "POST", body: { target, pin } }); const l = document.getElementById("esp-live"); if (l) l.innerHTML = espLive();
-      toast({ app: "sys", title: { siren: "สั่งทดสอบไซเรนแล้ว", spotlight: "สั่งเปิดสปอตไลต์แล้ว", all_off: "สั่งดับทั้งหมดแล้ว" }[target], body: "" }); };
+      toast({ app: "sys", title: { siren: "สั่งทดสอบไซเรนแล้ว", spotlight: "สั่งเปิดไฟ LED กล้องแล้ว", all_off: "สั่งดับทั้งหมดแล้ว" }[target], body: "" }); };
     if (target === "all_off") go(null).catch(showErr);
-    else pinModal(target === "siren" ? "ทดสอบไซเรน" : "เปิดสปอตไลต์", target === "siren" ? `ไซเรนจะดัง ${ESPDRAFT.siren_test_sec} วินาที เสียงดังถึงบ้านข้างเคียง` : `สปอตไลต์จะเปิด ${ESPDRAFT.spotlight_on_sec} วินาทีแล้วดับเอง`, go);
+    else pinModal(target === "siren" ? "ทดสอบไซเรน" : "เปิดไฟ LED กล้อง", target === "siren" ? `ไซเรนจะดัง ${ESPDRAFT.siren_test_sec} วินาที เสียงดังถึงบ้านข้างเคียง` : `ไฟ LED กล้องจะเปิด ${ESPDRAFT.spotlight_on_sec} วินาทีแล้วดับเอง`, go);
   }));
   onSave(root, "esp", () => { ESPDRAFT = null; DIRTY = null; render(); }, async () => { ESP = await api("/settings/esp32", { method: "PUT", body: ESPDRAFT }); ESPDRAFT = null; DIRTY = null; render(); toast({ app: "sys", title: "บันทึกค่าตู้ควบคุมแล้ว", body: "" }); });
 }

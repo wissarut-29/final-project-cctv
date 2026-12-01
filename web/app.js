@@ -11,7 +11,7 @@ const LV = {
   FAIL_SAFE: { th: "ระบบขัดข้อง", icon: "plug-zap", c: "var(--purple)" },
 };
 const ST = { open: "ยังเปิดอยู่", acked: "รับทราบแล้ว", closed: "ปิดแล้ว" };
-const MODES = { home: { th: "อยู่บ้าน", icon: "house" }, away: { th: "ไม่อยู่บ้าน", icon: "door-open" }, night: { th: "กลางคืน", icon: "moon" } };
+const MODES = { home: { th: "อยู่บ้าน", icon: "house" }, away: { th: "ไม่อยู่บ้าน", icon: "door-open" } };  // 2 โหมดตามเล่มบทที่ 1
 const STATUS = {
   off: { cls: "s-off", icon: "shield-off", title: "ปิดการเฝ้า" },
   armed: { cls: "s-armed", icon: "shield-check", title: "เฝ้าอยู่" },
@@ -20,22 +20,21 @@ const STATUS = {
   unknown: { cls: "s-unknown", icon: "wifi-off", title: "ไม่ทราบสถานะ" },
 };
 const BEH = {
-  person_passing: "คนเดินผ่านนอกรั้ว", pet: "สัตว์เลี้ยง", vehicle_passing: "รถผ่าน", resident_disarmed: "ผู้อยู่อาศัยปลดโหมดทันเวลา",
-  camera_online: "กล้องกลับมาออนไลน์", person_left: "บุคคลออกจากพื้นที่",
-  loitering: "ยืนวนเวียนหน้าบ้าน", face_covered_in_zone: "ปิดบังใบหน้าในพื้นที่เฝ้าระวัง", night_entry: "บุคคลเข้าพื้นที่ช่วงกลางคืน",
-  peeking_window: "ส่องหน้าต่าง", front_door_short: "บุคคลหน้าประตูช่วงสั้น", entry_pending: "ประตูเปิดระหว่างนับถอยหลัง",
-  fence_cross: "ข้ามรั้วเสมือนหน้าบ้าน", climbing: "ปีนรั้ว", door_open_with_person: "ประตูเปิดพร้อมพบบุคคล",
-  forced_entry: "งัดประตูหรือหน้าต่าง", door_open_motion: "ประตูเปิด + PIR ตรวจพบ",
-  camera_offline: "กล้องขาดการเชื่อมต่อ", pipeline_down: "ตัวตรวจจับหยุดทำงาน", vlm_down: "แบบจำลองภาษาภาพไม่ตอบ",
-  device_offline: "ตู้ควบคุมขาดการติดต่อ", disk_low: "พื้นที่ดิสก์ใกล้เต็ม", sensor_wire_cut: "สายเซ็นเซอร์ขาด",
+  // พฤติกรรม 4 แบบตามเล่ม + เหตุจากระบบ
+  delivery: "พนักงานส่งพัสดุหรือส่งอาหาร", person_passing: "บุคคลเดินผ่าน", person_left: "บุคคลออกจากพื้นที่", camera_online: "กล้องกลับมาใช้งานได้",
+  loitering: "บุคคลเดินวนเวียนหน้าบ้าน", face_covered_in_zone: "บุคคลสวมหมวกนิรภัยหรือปิดบังใบหน้า",
+  vlm_not_intrusion: "ข้ามแนวรั้ว แต่ VLM วิเคราะห์ว่าไม่ใช่การบุกรุก",
+  fence_cross: "บุคคลเดินข้ามแนวรั้วเข้ามาในบ้าน", climbing: "บุคคลปีนรั้ว",
+  camera_offline: "กล้องขาดการเชื่อมต่อ", camera_blocked: "มีสิ่งบดบังหน้ากล้อง", pipeline_down: "ตัวตรวจจับหยุดทำงาน",
+  vlm_down: "แบบจำลองภาษาภาพไม่ตอบ", device_offline: "ตู้ควบคุมขาดการติดต่อ", disk_low: "พื้นที่ดิสก์ใกล้เต็ม", server_back: "เครื่องแม่ข่ายกลับมาทำงาน",
+  // ข้อมูลเก่าก่อนตัดเซ็นเซอร์ (แสดงย้อนหลังเท่านั้น)
+  night_entry: "บุคคลเข้าพื้นที่ช่วงกลางคืน (ข้อมูลเก่า)", front_door_short: "บุคคลหน้าประตูช่วงสั้น (ข้อมูลเก่า)",
+  door_open_motion: "ประตูเปิด + PIR ตรวจพบ (ข้อมูลเก่า)", entry_pending: "ประตูเปิดระหว่างนับถอยหลัง (ข้อมูลเก่า)",
 };
-const SRC = { "cam:front": "กล้องหน้าบ้าน", door_back: "ประตูหลัง (ไม่มีภาพ)", door_front: "ประตูหน้า", system: "ระบบ" };
+const SRC = { "cam:front": "กล้องหน้าบ้าน", system: "ระบบ" };
+const VLM_STATE = { waiting: "กำลังรอ VLM วิเคราะห์", confirmed: "VLM ยืนยันการบุกรุก", rejected: "VLM ว่าไม่ใช่การบุกรุก", timeout: "VLM ไม่ตอบ ถือเป็นผู้บุกรุก" };
 const REASON = { pet: "สัตว์เลี้ยง", delivery: "คนส่งของ", household: "คนในบ้าน", vehicle: "รถ", shadow_light: "เงาหรือแสง", weather: "ฝนหรือลม", other: "อื่น ๆ" };
 const VERDICT = { true_positive: "เหตุจริง", false_positive: "แจ้งเตือนผิด", uncertain: "ไม่แน่ใจ" };
-const SENS = {
-  pir_front: { name: "PIR หน้าบ้าน" }, door_front: { name: "ประตูหน้า" }, door_back: { name: "ประตูหลัง" }, pir_back: { name: "PIR หลังบ้าน" },
-};
-const SVAL = { clear: "ไม่มีการเคลื่อนไหว", motion: "ตรวจพบการเคลื่อนไหว", open: "เปิด", closed: "ปิด", wire_cut: "สายขาด" };
 const COMP = { "cam:front": "กล้องหน้าบ้าน (go2rtc)", pipeline: "ตัวตรวจจับ YOLO11", vlm: "แบบจำลองภาษาภาพ", esp32: "ตู้ควบคุม ESP32", disk: "พื้นที่ดิสก์", db: "ฐานข้อมูล" };
 
 /* ---------- ไอคอน (เส้นแบบ Lucide, ISC license) ---------- */
@@ -154,7 +153,7 @@ function cam({ det = null, big = true, offline = false, still = false, at = null
     <svg class="ov" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
       ${privacyShapes(camByKey("front")?.zones)}${box}
     </svg>
-    ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · เซ็นเซอร์และไซเรนยังทำงาน</span></div></div>` : ""}
+    ${offline ? `<div class="offline">${ic("wifi-off", "lg")}<div><b>กล้องหน้าบ้านขาดการเชื่อมต่อ</b><br><span style="opacity:.85">กำลังลองเชื่อมต่อใหม่ · ระหว่างนี้ระบบตรวจจับไม่ได้ (แจ้ง LINE แล้ว)</span></div></div>` : ""}
     <span class="badge tl">${still ? ic("clock", "sm") + "ภาพนิ่ง" : '<i class="live-dot"></i>สด'} · กล้องหน้าบ้าน</span>
     ${big && !offline ? `<span class="badge tr">${ic("video", "sm")}ภาพตัวอย่าง (ยังไม่ต่อกล้อง)</span>` : ""}
     ${at ? `<span class="badge bl at"><time datetime="${esc(at)}">ภาพ ณ ${fDay(at)} ${fT(at)}</time></span>` : still ? "" : `<span class="badge bl"><time data-clock-full>${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}</time></span>`}
@@ -166,26 +165,16 @@ function thumb(i) {
   return `<div class="thumb"><div class="photo" data-photo style="position:absolute;inset:0;background-size:cover;background-position:center"></div>
   <svg viewBox="0 0 160 90" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><polygon points="0,62 160,56 160,90 0,90" fill="#202925"/><rect x="${x1 * 160}" y="${y1 * 90}" width="${(x2 - x1) * 160}" height="${(y2 - y1) * 90}" fill="none" stroke="${col}" stroke-width="2"/></svg></div>`;
 }
-const hot = (v) => v === "motion" || v === "open" || v === "wire_cut";
-const sCol = (v) => (hot(v) ? "var(--red)" : v === "closed" ? "var(--green)" : "var(--grey)");
-const sCls = (v) => (hot(v) ? "alert" : v === "closed" ? "ok" : "idle");
-function plan() {
-  const s = S.sensors, camC = S.camera_online ? "var(--green)" : "var(--amber)";
-  const ring = (cx, cy, v) => (hot(v) ? `<circle cx="${cx}" cy="${cy}" r="15" fill="none" stroke="var(--red)" stroke-width="2" opacity=".5"/>` : "");
-  return `<svg class="plan" viewBox="0 0 320 230" role="img" aria-label="แผนผังบ้านและตำแหน่งเซ็นเซอร์">
-    <rect x="10" y="10" width="300" height="200" rx="10" fill="var(--surface-2)" stroke="var(--line-strong)"/>
-    <rect x="70" y="40" width="180" height="110" rx="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
-    <text x="160" y="100" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตัวบ้าน</text>
-    <line x1="120" y1="210" x2="200" y2="210" stroke="var(--surface-2)" stroke-width="6"/>
-    <text x="160" y="226" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="IBM Plex Sans Thai">ประตูรั้ว · ถนน</text>
-    <path d="M160 196 L120 168 L200 168 Z" fill="color-mix(in srgb,${camC} 18%,transparent)"/>
-    <circle cx="160" cy="196" r="9" fill="${camC}"/><text x="176" y="200" font-size="12" fill="var(--ink)" font-family="IBM Plex Sans Thai">กล้อง</text>
-    <rect x="148" y="146" width="24" height="8" rx="2" fill="${sCol(s.door_front.value)}"/>
-    <rect x="148" y="36" width="24" height="8" rx="2" fill="${sCol(s.door_back.value)}"/>${ring(160, 40, s.door_back.value)}
-    <circle cx="232" cy="164" r="8" fill="${sCol(s.pir_front.value)}"/>${ring(232, 164, s.pir_front.value)}
-    <circle cx="232" cy="24" r="8" fill="${sCol(s.pir_back.value)}"/>${ring(232, 24, s.pir_back.value)}
-    <rect x="80" y="120" width="22" height="18" rx="3" fill="${S.siren ? "var(--red)" : S.esp32_online ? "var(--ink)" : "var(--amber)"}"/><text x="108" y="134" font-size="11" fill="var(--muted)" font-family="IBM Plex Sans Thai">ตู้ควบคุม</text>
-  </svg>`;
+/* อุปกรณ์เตือนภัย 3 ชนิดตามเล่ม 1.3.1 ข้อ 4 + กล้อง · [คลาสจุด, ชื่อ, สถานะ] */
+function alertDevices() {
+  const camOk = S.camera_online, p = S.pending;
+  const sirenTxt = !S.esp32_online ? "ตู้ควบคุมขาดการติดต่อ" : S.siren ? "กำลังดัง" : p?.siren_deadline ? "กำลังนับถอยหลัง" : "พร้อมทำงาน";
+  return [
+    [camOk ? "ok" : "alert", "กล้องหน้าบ้าน", camOk ? "ส่งภาพปกติ" : "ขาดการเชื่อมต่อ"],
+    [S.spotlight ? "warn" : camOk ? "ok" : "idle", "ไฟ LED ในตัวกล้อง", S.spotlight ? "เปิดอยู่" : "ปิด"],
+    [!S.esp32_online ? "warn" : S.siren ? "alert" : p?.siren_deadline ? "warn" : "ok", "ไซเรนภายนอก 12V (ตู้ควบคุม)", sirenTxt],
+    [camOk ? "idle" : "warn", "ไซเรนในตัวกล้อง (สำรอง)", camOk ? "ใช้เมื่อตู้ควบคุมไม่ตอบ" : "ใช้ไม่ได้ (กล้องหลุด)"],
+  ];
 }
 
 /* ---------- กราฟ ---------- */
@@ -266,21 +255,20 @@ function pageDashboard() {
     </div>
     <div class="stack dashboard-controls">
       <section class="card mode-panel" aria-labelledby="h-mode">
-        <div class="card-h"><h2 id="h-mode">โหมดการทำงาน</h2>${S.spotlight ? `<span class="act chip lv-SUSPICIOUS">ไฟสปอตไลต์เปิด</span>` : ""}</div>
+        <div class="card-h"><h2 id="h-mode">โหมดการทำงาน</h2>${S.spotlight ? `<span class="act chip lv-SUSPICIOUS">ไฟ LED กล้องเปิด</span>` : ""}</div>
         <div class="card-b stack">
           <div class="seg" role="group" aria-label="เลือกโหมด">
             ${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}" ${ME.role === "viewer" ? "disabled" : ""}>${ic(v.icon)}${v.th}</button>`).join("")}
           </div>
-          <p class="mode-help"><b>ขณะนี้: ${m.th}</b><br>${modeNote}${S.mode === "home" ? "<br>เลือกไม่อยู่บ้านหรือกลางคืนเพื่อเริ่มเฝ้าระวัง" : "<br>เปลี่ยนเป็นอยู่บ้านต้องยืนยันด้วย PIN"}</p>
+          <p class="mode-help"><b>ขณะนี้: ${m.th}</b><br>${modeNote}${S.mode === "home" ? "<br>อยู่บ้าน: บันทึกเหตุ แจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน" : "<br>ไม่อยู่บ้าน: แจ้งเหตุน่าสงสัยและผู้บุกรุก ไซเรนดังหลังนับถอยหลัง 30 วินาที<br>เปลี่ยนเป็นอยู่บ้านต้องยืนยันด้วย PIN"}</p>
         </div>
       </section>
       <section class="card sensors-panel" aria-labelledby="h-plan">
-        <div class="card-h"><h2 id="h-plan">เซ็นเซอร์รอบบ้าน</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
+        <div class="card-h"><h2 id="h-plan">อุปกรณ์เตือนภัย</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
         <div class="card-b">
           <ul class="sensors">
-            ${Object.entries(SENS).map(([k, d]) => `<li><span class="sd ${S.esp32_online ? sCls(S.sensors[k].value) : "warn"}"></span><div class="sensor-copy"><b>${d.name}</b><span class="${S.esp32_online && hot(S.sensors[k].value) ? "sensor-state-alert" : ""}">${S.esp32_online ? SVAL[S.sensors[k].value] : "ไม่ทราบสถานะ"}</span></div><time class="small muted" title="อัปเดตล่าสุด">${S.sensors[k].ts ? fHM(S.sensors[k].ts) : "–"}</time></li>`).join("")}
+            ${alertDevices().map(([cls, name, txt]) => `<li><span class="sd ${cls}"></span><div class="sensor-copy"><b>${name}</b><span class="${cls === "alert" ? "sensor-state-alert" : ""}">${txt}</span></div><span></span></li>`).join("")}
           </ul>
-          <details class="plan-toggle" id="home-plan" ${PLAN_OPEN ? "open" : ""}><summary>ดูตำแหน่งอุปกรณ์ในบ้าน</summary>${plan()}<p>หลังบ้านใช้เซ็นเซอร์ประตูและการเคลื่อนไหว ไม่มีภาพกล้อง</p></details>
         </div>
       </section>
       <section class="notification-summary" aria-label="การแจ้งเตือน LINE">
@@ -294,18 +282,14 @@ function pageDashboard() {
 /* ตอบคำถามแรกของเจ้าของบ้าน: ตอนนี้บ้านเป็นยังไง (แสดงเมื่อไม่มีเหตุค้าง ถ้ามีเหตุค้าง รายการเหตุจะอยู่บนสุดแทน) */
 function nowCard() {
   const vision = S.cameras_online ? Object.values(S.cameras_online).some(Boolean) : S.camera_online;
-  const sens = S.esp32_online ? Object.entries(S.sensors) : [];
-  const doorsOpen = sens.filter(([k, v]) => k.startsWith("door") && v.value === "open").map(([k]) => SENS[k]?.name || k);
-  const motion = sens.filter(([k, v]) => v.value === "motion").map(([k]) => SENS[k]?.name || k);
   const off = S.mode === "home", unknown = isUnknown();
   const [tone, icn, head] = unknown ? ["warn", "shield-alert", "ไม่ทราบสถานะล่าสุด"]
     : off ? ["idle", "house", "อยู่บ้าน · ไม่ได้เปิดไซเรน"]
     : S.status === "armed" ? ["ok", "shield-check", "บ้านปลอดภัย · กำลังเฝ้าระวัง"]
     : S.status === "partial" ? ["warn", "shield-alert", "เฝ้าได้บางส่วน"] : ["alert", "shield-x", "ไม่ได้เฝ้าระวัง"];
   const facts = [
-    !S.esp32_online ? "ตู้ควบคุมขาดการติดต่อ" : doorsOpen.length ? `${doorsOpen.join(", ")} เปิดอยู่` : "ประตูปิดครบ",
-    S.esp32_online && motion.length ? `มีการเคลื่อนไหว: ${motion.join(", ")}` : null,
-    vision ? null : "กล้องขาดการเชื่อมต่อ",
+    vision ? "กล้องส่งภาพปกติ" : "กล้องขาดการเชื่อมต่อ",
+    S.esp32_online ? "ไซเรนภายนอกพร้อม" : "ตู้ควบคุมขาดการติดต่อ",
   ].filter(Boolean);
   const last = LAST_INC ? `เหตุล่าสุด <a href="#/incidents/${LAST_INC.id}">${esc(title(LAST_INC))}</a> ${fDay(LAST_INC.started_at)} ${fHM(LAST_INC.started_at)} · ${ST[LAST_INC.status]}` : "ไม่มีเหตุการณ์ใน 30 วันที่ผ่านมา";
   return `<section class="now-card now-${tone}" aria-live="polite" aria-label="สถานะตอนนี้">
@@ -349,9 +333,11 @@ function pageDetail() {
   const canAct = ME.role !== "viewer";
   const acts = [
     ...i.alarms.map((a) => [a.action === "siren_on" ? "alert" : a.action === "light_on" ? "warn" : "idle",
-      { siren_on: "ไซเรนเปิด", siren_off: a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : "ไซเรนดับเอง/ปิดโดยระบบ", light_on: "ไฟสปอตไลต์เปิด" }[a.action] || a.action, a.at]),
-    ...i.notifications.map((n) => [n.status === "failed" ? "alert" : "ok",
-      `${n.channel === "line" ? "LINE" : "Telegram"} · ${n.status === "sent" ? `ส่งถึง ${n.recipients} คน` : n.status === "dry_run" ? "จำลองการส่ง (ยังไม่ใส่ token)" : "ส่งไม่สำเร็จ: " + (n.error || "")}${n.latency_ms != null ? ` · ${(n.latency_ms / 1000).toFixed(1)} วินาทีหลังตรวจพบ` : ""}`, n.sent_at]),
+      { siren_on: "ไซเรนภายนอกเปิด", siren_off: a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : "ไซเรนดับเอง/ปิดโดยระบบ", light_on: "เปิดไฟ LED ในตัวกล้อง",
+        siren_pending: "เริ่มนับถอยหลังไซเรน 30 วินาที", vlm_timeout: "VLM ไม่ตอบในเวลาที่กำหนด",
+        siren_cancel: a.source === "vlm" ? "ยกเลิกไซเรน: VLM ว่าไม่ใช่การบุกรุก" : a.source === "mode" ? "ยกเลิกไซเรน: เปลี่ยนเป็นโหมดอยู่บ้าน" : "ยกเลิกไซเรนโดยผู้ใช้ (ใส่ PIN)" }[a.action] || a.action, a.at]),
+    ...i.notifications.map((n) => [n.status === "failed" ? "alert" : n.status === "skipped" ? "idle" : "ok",
+      `LINE · ${n.status === "skipped" ? "ไม่ส่ง: " + (n.error || "") : n.status === "sent" ? `ส่งถึง ${n.recipients} คน` : n.status === "dry_run" ? "จำลองการส่ง (ยังไม่ใส่ token)" : "ส่งไม่สำเร็จ: " + (n.error || "")}${n.latency_ms != null ? ` · ${(n.latency_ms / 1000).toFixed(1)} วินาทีหลังตรวจพบ` : ""}`, n.sent_at]),
   ].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]));
   return `
   <div class="row" style="flex-wrap:wrap;gap:10px">${lvChip(i.level)}${stTxt(i.status)}<span class="small muted mono">#${i.id}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div>
@@ -398,7 +384,7 @@ function pageDetail() {
 function pageSummary() {
   const s = SUMMARY; if (!s) return `<div class="loading">กำลังโหลด…</div>`;
   const n = (ch, st) => s.notifications.filter((x) => x.channel === ch && (!st || st.includes(x.status))).reduce((a, x) => a + x.count, 0);
-  const behColor = (b) => (["fence_cross", "climbing", "door_open_with_person", "forced_entry", "door_open_motion"].includes(b) ? "var(--red)" : ["camera_offline", "pipeline_down", "vlm_down", "device_offline", "disk_low", "sensor_wire_cut"].includes(b) ? "var(--purple)" : "var(--amber)");
+  const behColor = (b) => (["fence_cross", "climbing"].includes(b) ? "var(--red)" : ["camera_offline", "camera_blocked", "pipeline_down", "vlm_down", "device_offline", "disk_low"].includes(b) ? "var(--purple)" : "var(--amber)");
   return `
   <div class="filters"><span class="small muted">7 วันล่าสุด · ข้อมูลจากฐานข้อมูลจริง${S.demo ? " (มีข้อมูลสาธิตย้อนหลัง)" : ""}</span></div>
   <div class="grid-2">
@@ -409,17 +395,18 @@ function pageSummary() {
     <section class="card"><div class="card-h"><h2>พฤติกรรมที่พบ</h2><span class="act small muted">ระดับปกติ ${s.normal_events} ครั้ง</span></div>
       <div class="card-b">${hbars(s.behaviors.map(([b, c]) => [BEH[b] || b, c, behColor(b)]))}</div></section>
     <section class="card"><div class="card-h"><h2>การแจ้งเตือนที่ส่งออก</h2></div>
-      <div class="card-b stack">${hbars([["LINE", n("line", ["sent", "dry_run"]), "var(--green)"], ["LINE ส่งไม่สำเร็จ", n("line", ["failed"]), "var(--red)"], ["Telegram", n("telegram", ["sent", "dry_run"]), "var(--muted)"]])}${quotaBar(s.line_quota)}</div></section>
+      <div class="card-b stack">${hbars([["LINE", n("line", ["sent", "dry_run"]), "var(--green)"], ["LINE ส่งไม่สำเร็จ", n("line", ["failed"]), "var(--red)"], ["ไม่ได้ส่ง (ตามเงื่อนไข)", n("line", ["skipped"]), "var(--muted)"]])}${quotaBar(s.line_quota)}</div></section>
   </div>`;
 }
 
 function pageReports() {
   const q = QUALITY || {}, pct = (v) => (v == null ? "ยังไม่มีข้อมูล" : `${Math.round(v * 100)}%`);
   const K = [
-    ["Recall ของผู้บุกรุก", "ฉากบุกรุกที่ตัดสินเป็น INTRUDER ÷ ฉากบุกรุกทั้งหมด", "≥ 90% ทั้งกลางวันและกลางคืน", "ต้องมีตาราง test_runs (ขั้นถัดไป)", null],
+    ["Accuracy การจำแนกพฤติกรรม 4 แบบ", "ฉากทดสอบที่จำแนกถูก ÷ ฉากทดสอบทั้งหมด (เล่ม 1.3.4 ข้อ 3)", "เฉลี่ยทุกพฤติกรรม ≥ 80%", "ต้องมีตาราง test_runs (ขั้นถัดไป)", null],
     ["Precision ของการแจ้งเตือน", "เหตุจริง ÷ (เหตุจริง + แจ้งเตือนผิด)", "≥ 80%", `${pct(q.precision)} (${q.tp ?? 0}/${(q.tp ?? 0) + (q.fp ?? 0)})`, q.precision == null ? null : q.precision >= 0.8],
     ["แจ้งเตือนผิดต่อวัน", "นับจากป้ายที่เจ้าของบ้านติด", "≤ 2 ครั้ง/วัน", `${q.false_per_day ?? "–"} ครั้ง/วัน`, q.false_per_day == null ? null : q.false_per_day <= 2],
-    ["เวลาแจ้งเตือน (ส่งออก)", "t_notified − t_detect", "≤ 5 วิ (ไม่รวม VLM)", q.latency_p95_s == null ? "ยังไม่มีข้อมูล" : `p50 ${q.latency_p50_s} วิ · p95 ${q.latency_p95_s} วิ`, q.latency_p95_s == null ? null : q.latency_p95_s <= 5],
+    ["เวลาแจ้งเตือน LINE (ส่งออก)", "t_notified − t_detect รวมเวลารอ VLM", "≤ 15 วิ (ยังไม่ลงเล่ม)", q.latency_p95_s == null ? "ยังไม่มีข้อมูล" : `p50 ${q.latency_p50_s} วิ · p95 ${q.latency_p95_s} วิ`, q.latency_p95_s == null ? null : q.latency_p95_s <= 15],
+    ["เวลาสั่งไซเรน", "ครบเวลาหน่วง 30 วิ → ESP32 ack", "≤ 2 วิ (ยังไม่ลงเล่ม)", "รอ MQTT + ESP32 จริง", null],
     ["ความเร็วตัวตรวจจับ", "TensorRT ขณะรันพร้อม VLM", "≥ 15 FPS ต่อกล้อง", HEALTH?.components?.find((c) => c.component === "pipeline")?.metrics?.fps ? `${HEALTH.components.find((c) => c.component === "pipeline").metrics.fps} FPS (จาก heartbeat)` : "รอ pipeline จริง", null],
   ];
   return `
@@ -453,12 +440,10 @@ function pageHealth() {
   const ext = (name, ok, txt) => `<tr><td class="t">${name}</td><td>${ok ? `<span class="chip lv-OK">${ic("circle-check")}พร้อม</span>` : `<span class="chip lv-NORMAL">${ic("info")}ยังไม่ตั้งค่า</span>`}</td><td colspan="2">${txt}</td></tr>`;
   return `<div class="grid-2">
     ${grp("ทางภาพ", "video", row("cam:front", 30) + row("pipeline", 30) + row("vlm", 60), h.vision_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
-    ${grp("ทางเซ็นเซอร์และไซเรน", "radio", row("esp32", 15), h.sensor_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
+    ${grp("ตู้ควบคุมไซเรน", "radio", row("esp32", 15), h.siren_box_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
     ${grp("เครื่องแม่ข่าย", "server", row("disk", 120) + row("db", 120), "")}
     <section class="card"><div class="card-h">${ic("globe")}<h2>การแจ้งเตือนออกนอกบ้าน</h2></div><div class="tbl-wrap"><table class="tbl"><tbody>
-      ${ext("LINE Messaging API", h.line_configured, `โควตา ${h.line_quota.used} / ${h.line_quota.limit}${h.line_configured ? "" : " · ตอนนี้จำลองการส่ง"}`)}
-      ${ext("Telegram (สำรอง)", h.telegram_configured, h.telegram_configured ? "พร้อมส่ง" : "ตอนนี้จำลองการส่ง")}
-    </tbody></table></div></section>
+      ${ext("LINE Messaging API", h.line_configured, `โควตา ${h.line_quota.used} / ${h.line_quota.limit}${h.line_configured ? "" : " · ตอนนี้จำลองการส่ง"}`)}    </tbody></table></div></section>
   </div>
   ${S.demo ? protoNote("โหมดสาธิต: heartbeat มาจากอุปกรณ์จำลองในเครื่องแม่ข่าย ระบบจริงอุปกรณ์จะส่งมาเอง") : ""}`;
 }
@@ -502,8 +487,9 @@ function statusBand() {
   if (S.siren) {
     return `<header class="status s-siren" id="band" role="alert"><span class="s-icon">${ic("siren", "lg")}</span><div class="s-text"><div class="s-title">ไซเรนกำลังดัง · เหตุการณ์ #${S.siren.incident_id}</div><div class="s-detail">ไซเรนจะดับเองเมื่อครบ 3 นาที หรือปิดด้วย PIN</div></div><div class="s-right"><span>ดับเองใน <b class="num" data-siren-left>${mmss(secsLeft(S.siren.ends_at))}</b></span><a href="#/incidents/${S.siren.incident_id}" style="color:inherit;font-weight:600">ดูเหตุการณ์</a></div></header>`;
   }
-  if (S.entry) {
-    return `<header class="status s-partial" id="band" role="alert"><span class="s-icon">${ic("timer", "lg")}</span><div class="s-text"><div class="s-title">นับถอยหลังก่อนแจ้งเตือน <span class="s-count" data-entry-left>${mmss(secsLeft(S.entry.deadline))}</span></div><div class="s-detail">${esc(SRC[S.entry.source] || S.entry.source)}เปิด · ถ้าเป็นคนในบ้าน ให้ปลดโหมดก่อนหมดเวลา</div></div><div class="s-right">${ME.role !== "viewer" ? `<button class="btn sm primary" type="button" data-disarm>${ic("lock", "sm")}ปลดโหมด (ใส่ PIN)</button>` : ""}</div></header>`;
+  if (S.pending?.siren_deadline) {  // เล่ม 1.3.2 ข้อ 6: ไซเรนหน่วง 30 วินาที ยกเลิกได้
+    const p = S.pending, link = p.incident_id ? ` · <a href="#/incidents/${p.incident_id}" style="color:inherit;font-weight:600">ดูเหตุการณ์</a>` : "";
+    return `<header class="status s-partial" id="band" role="alert"><span class="s-icon">${ic("timer", "lg")}</span><div class="s-text"><div class="s-title">ตรวจพบผู้บุกรุก · ไซเรนจะดังใน <span class="s-count" data-pending-left>${mmss(secsLeft(p.siren_deadline))}</span></div><div class="s-detail">${VLM_STATE[p.vlm_state] || ""} · ไฟ LED กล้องเปิดแล้ว${link}</div></div><div class="s-right">${ME.role !== "viewer" ? `<button class="btn sm primary" type="button" data-cancel-siren>${ic("lock", "sm")}ยกเลิกไซเรน (ใส่ PIN)</button>` : ""}</div></header>`;
   }
   const s = STATUS[S.status], m = MODES[S.mode];
   return `<header class="status ${s.cls}" id="band" role="status"><span class="s-icon">${ic(s.icon, "lg")}</span>
@@ -577,7 +563,8 @@ function bind(root) {
   root.querySelectorAll("[data-show-demo]").forEach((b) => (b.onclick = () => { document.body.classList.add("demo-shown"); DEMO_OPEN = true; const d = document.querySelector(".demo"); if (d) d.open = true; b.closest("details")?.removeAttribute("open"); }));
   root.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => changeMode(b.dataset.mode)));
   root.querySelectorAll("[data-silence]").forEach((b) => (b.onclick = () => pinModal("ปิดไซเรน", "ไซเรนจะหยุดทันที ระบบยังเฝ้าต่อในโหมดเดิม", (pin) => api("/alarm/silence", { method: "POST", body: { pin } }).then((r) => { S = r; render(); toast({ app: "sys", title: "ปิดไซเรนแล้ว", body: "ระบบยังเฝ้าต่อ" }); }))));
-  root.querySelectorAll("[data-disarm]").forEach((b) => (b.onclick = () => changeMode("home")));
+  document.querySelectorAll("[data-cancel-siren]").forEach((b) => (b.onclick = () => pinModal("ยกเลิกไซเรน", "ไซเรนภายนอกจะไม่ดังสำหรับเหตุนี้ ระบบยังบันทึกและแจ้ง LINE ตามปกติ",
+    (pin) => api("/alarm/cancel", { method: "POST", body: { pin } }).then((r) => { S = r; onStatus(); toast({ app: "sys", title: "ยกเลิกไซเรนแล้ว" }); }))));
   root.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => (location.hash = b.dataset.go)));
   root.querySelectorAll("[data-logout]").forEach((b) => (b.onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
   root.querySelectorAll("button[data-f][data-v]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
@@ -587,8 +574,8 @@ function bind(root) {
   root.querySelectorAll("[data-reason]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: "false_positive", reason: b.dataset.reason })));
   const sl = root.querySelector("#sw-line"); if (sl) sl.onchange = (e) => {
     const on = e.target.checked; e.target.checked = !on;
-    const go = (pin) => api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin } }).then((r) => { NOTIFY = r; render(); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "แจ้งเตือนจะส่งทาง Telegram แทน" }); });
-    on ? go(null).catch(showErr) : pinModal("ปิดส่ง LINE", "การปิดช่องทางแจ้งเตือนถือเป็นการลดการป้องกัน ต้องใส่ PIN", go);
+    const go = (pin) => api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin } }).then((r) => { NOTIFY = r; render(); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "จะไม่มีการแจ้งเตือนเข้ามือถือจนกว่าจะเปิดอีกครั้ง" }); });
+    on ? go(null).catch(showErr) : pinModal("ปิดส่ง LINE", "LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีการแจ้งเตือนเข้ามือถือเลย ต้องใส่ PIN", go);
   };
   const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
   bindDemo();
@@ -651,7 +638,7 @@ function pinModal(title, desc, submit) {
 /* ---------- ข้อความเด้ง ---------- */
 function toast({ app = "sys", title, body = "", note = "", buttons = [] }) {
   const wrap = document.getElementById("toasts");
-  const head = app === "line" ? `<span class="appi app-line">LINE</span>LINE · ${APP.name}` : app === "tg" ? `<span class="appi app-tg">TG</span>Telegram · ${APP.name}` : `${ic("info", "sm")}ระบบ`;
+  const head = app === "line" ? `<span class="appi app-line">LINE</span>LINE · ${APP.name}` : `${ic("info", "sm")}ระบบ`;
   const el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status");
   el.innerHTML = `<div class="th">${head}<span>· ตอนนี้</span><button type="button" aria-label="ปิดข้อความ">${ic("x", "sm")}</button></div>
     <div><b>${esc(title)}</b>${body ? `<div class="small muted tbody" style="white-space:pre-line">${esc(body)}</div>` : ""}${note ? `<div class="small" style="color:var(--amber);margin-top:4px">${esc(note)}</div>` : ""}</div>
@@ -702,10 +689,9 @@ function connect() {
       reloadSoon(); // ข้อความเด้งมาจาก "notify" เท่านั้น ไม่ซ้ำกับแถบสถานะ
     } else if (type === "notify") {
       playAlertSound(data.level);
-      const app = data.channel === "line" ? "line" : "tg";
-      toast({ app, title: `${LV[data.level].th}: ${BEH[data.behavior] || data.behavior}`, body: data.text.split("\n").slice(1).join("\n"),
-        note: [data.fallback ? `LINE ส่งไม่สำเร็จ (${data.first_error}) ระบบส่งทาง Telegram แทน` : "", data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : ""].filter(Boolean).join(" · "),
-        buttons: [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] });
+      toast({ app: "line", title: `${LV[data.level].th}: ${BEH[data.behavior] || data.behavior}`, body: data.text.split("\n").slice(1).join("\n"),
+        note: [data.status === "dry_run" ? "จำลองการส่ง: ยังไม่ได้ใส่ token ของบัญชีจริง" : "", data.status === "failed" ? `ส่งไม่สำเร็จ: ${data.error}` : "", data.status === "skipped" ? `ไม่ได้ส่ง: ${data.error}` : ""].filter(Boolean).join(" · "),
+        buttons: data.incident_id ? [["เปิดแดชบอร์ด", () => (location.hash = `#/incidents/${data.incident_id}`)]] : [] });
       reloadSoon();
     } else if (type === "config") { loadConfig().then(() => { if (!document.getElementById("modal").innerHTML && !(route()[0] === "settings" && DIRTY)) render(); }); }
     else if (type === "watchdog") { const [p, a] = route(); if (p === "settings" && a === "system") loadWatchdog().then(() => { if (!DIRTY && !document.getElementById("modal").innerHTML) render(); }); }
@@ -726,7 +712,7 @@ setInterval(() => {
   const iso = new Date(nowMs()).toISOString();
   document.querySelectorAll("[data-clock-full]").forEach((e) => (e.textContent = `${fD(nowMs())} ${fT(iso)}`));
   if (S?.siren) document.querySelectorAll("[data-siren-left]").forEach((e) => (e.textContent = mmss(secsLeft(S.siren.ends_at))));
-  if (S?.entry) document.querySelectorAll("[data-entry-left]").forEach((e) => (e.textContent = mmss(secsLeft(S.entry.deadline))));
+  if (S?.pending?.siren_deadline) document.querySelectorAll("[data-pending-left]").forEach((e) => (e.textContent = mmss(secsLeft(S.pending.siren_deadline))));
   if (ME && S && isUnknown() !== document.querySelector("#band")?.classList.contains("s-unknown")) onStatus();
 }, 1000);
 
