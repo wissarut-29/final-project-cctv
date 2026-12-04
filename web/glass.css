@@ -1,0 +1,128 @@
+/* ระบบกระจกฝ้า (สาขา feature/glass-ui)
+   ซ้อนทับ refinement.css และ style-minimal.css: เปลี่ยนเฉพาะพื้นหลัง การ์ด และเมนูข้าง
+   ไม่แตะตรรกะ ไม่เปลี่ยนสีระดับเหตุ ลบไฟล์นี้ออกจาก index.html = กลับไปหน้าตาเดิม */
+
+:root{
+  /* สีพื้นและตัวอักษรตามแบบร่าง: เขียวอ่อนและเขียวเข้ม (ทับค่าสีน้ำเงินเทาจาก style-minimal.css) */
+  --bg:#F5F7F6; --surface:#FFFFFF; --surface-2:#F5F8F6; --ink:#182C23; --muted:#566A60;
+  --line:#DEE6E1; --line-strong:#BCCDC2; --green:#116B46; --green-hover:#0B5436; --green-tint:#E8F3EC;
+  --glass:rgba(255,255,255,.64);
+  --glass-edge:rgba(255,255,255,.8);
+  --glass-shadow:0 10px 30px rgba(17,107,70,.12);
+}
+:root[data-theme="dark"]{
+  --bg:#0F1613; --surface:#16241D; --surface-2:#1A2B22; --ink:#E4EDE8; --muted:#A5B6AC;
+  --line:#2C3D32; --line-strong:#4B6555; --green:#57CC96; --green-hover:#78DEAD; --green-tint:#173126;
+  --glass:rgba(20,34,27,.64);
+  --glass-edge:rgba(120,170,145,.22);
+  --glass-shadow:0 10px 30px rgba(0,0,0,.35);
+}
+
+/* พื้นหลังไล่เฉดเขียวอ่อน ให้กระจกมีอะไรให้เบลอ */
+body{
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(900px 500px at 12% 8%, rgba(198,232,213,.95) 0%, transparent 60%),
+    radial-gradient(800px 600px at 92% 92%, rgba(143,203,170,.75) 0%, transparent 60%),
+    linear-gradient(160deg,#E2F3EA,#A9D6BE);
+  background-attachment:fixed;
+}
+:root[data-theme="dark"] body{
+  background-color:#0F1613;
+  background-image:
+    radial-gradient(900px 500px at 12% 8%, #16382A 0%, transparent 60%),
+    radial-gradient(800px 600px at 92% 92%, #0C2A1E 0%, transparent 60%),
+    linear-gradient(160deg,#0B1712,#10231A);
+}
+
+/* การ์ดและแผงทุกชนิด: กระจกฝ้า เบลอพื้นหลัง ขอบบาง */
+.card,.now-card,.notification-summary,.filters,.set-nav,.savebar,.set-save,.status,.side,.tabbar{
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  backdrop-filter:blur(18px) saturate(140%);
+  border:1px solid var(--glass-edge);
+  box-shadow:var(--glass-shadow);
+}
+.status{border-bottom:0;border-radius:var(--r-card)}
+.side{border-radius:24px;margin:12px 0 12px 12px;box-shadow:var(--glass-shadow)}
+.card-h{background:transparent}
+
+/* ช่องกรอก ปุ่มรอง และแถวย่อยยังคงทึบ เพื่อให้อ่านง่าย */
+input:not([type="checkbox"]):not([type="radio"]),select,textarea{background:var(--surface-2)}
+.btn.ghost,.btn.secondary{background:var(--surface-2)}
+
+
+/* หน้าเข้าสู่ระบบ: แผงฟอร์มเป็นกระจกฝ้าเช่นเดียวกับการ์ด */
+.login-form{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);border:1px solid var(--glass-edge);border-radius:28px;box-shadow:var(--glass-shadow)}
+
+@media(max-width:900px){
+  .side{margin:0;border-radius:0}
+}
+
+/* ---------- เมนูข้างแบบไอคอน (ตามแบบร่าง: แถบแคบ 64px) · ชื่อเมนูอยู่ใน title และอ่านได้ด้วยโปรแกรมอ่านจอ ---------- */
+@media(min-width:901px){
+  .app{grid-template-columns:88px minmax(0,1fr)}
+  .side{width:64px;align-items:center;padding:14px 0;gap:10px;height:calc(100vh - 24px);top:12px}
+  .brand{padding:0 0 8px;justify-content:center}
+  .brand>div{display:none}
+  .brand-mark{width:44px;height:44px;border-radius:14px}
+  .demo-tag{margin:0;padding:6px;justify-content:center}
+  .nav{align-items:center;gap:8px}
+  .nav a{position:relative;width:44px;min-height:44px;height:44px;padding:0;justify-content:center;border-radius:14px}
+  .nav a:nth-child(4){margin-top:10px}
+  .nav a[aria-current="page"]{background:var(--green);color:var(--on-green)}
+  .nav .count{position:absolute;top:-4px;right:-6px;margin:0}
+  .side-foot{padding:10px 0 0;width:100%;display:flex;flex-direction:column;align-items:center}
+  .side-foot a{width:44px;justify-content:center;border-radius:14px}
+  .nav-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .main{padding-right:12px}
+}
+
+/* ---------- แดชบอร์ดแบบตาราง 3 คอลัมน์ ---------- */
+.gdash{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+.g-cam,.g-chart,.g-stats{grid-column:span 2}
+.gdash .card{border-radius:24px;overflow:hidden;display:flex;flex-direction:column}
+.gdash .card-h{border-bottom:0}
+.g-cam .card-h .act{margin-left:auto}
+.g-cam .cam{border-radius:18px;margin:0 16px}
+.g-mode{padding:14px 16px 16px;display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px;align-items:center}
+.g-mode .seg{min-width:0}
+.g-mode .seg button{min-height:56px}
+.g-mode .mode-help{margin:0;font-size:13px;color:var(--muted)}
+.g-alert{border-radius:16px;padding:14px;border:1px solid var(--line)}
+.g-alert b{display:block;margin-top:6px;font-size:16px}
+.g-alert-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.g-red{background:var(--red-tint);border-color:color-mix(in srgb,var(--red) 30%,transparent)}
+.g-amber{background:var(--amber-tint);border-color:color-mix(in srgb,var(--amber) 30%,transparent)}
+.g-purple{background:var(--purple-tint);border-color:color-mix(in srgb,var(--purple) 30%,transparent)}
+.g-att .now-card{box-shadow:none;border:1px solid var(--line);padding:14px;grid-template-columns:40px minmax(0,1fr);gap:12px}
+.g-att .now-card .now-icon{width:40px;height:40px}
+.g-att .now-card h2{font-size:17px}
+.g-recent{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.g-recent a{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:14px}
+.g-recent li:first-child a{border-top:0}
+.g-recent .dot{width:8px;height:8px;border-radius:50%}
+.g-chart .card-b{flex:1;display:flex;align-items:flex-end}
+.g-chart .chart{width:100%;height:auto;max-height:220px}
+.g-dev .sensors{grid-template-columns:minmax(0,1fr)}
+.gdash .g-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:18px 6px;align-content:center}
+.g-stats>div{padding:0 16px;border-left:1px solid var(--line)}
+.g-stats>div:first-child{border-left:0}
+.g-stats .l{font-size:13px;color:var(--muted)}
+.g-stats .v{font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.3}
+.g-stats .v small{font-size:13px;margin-left:3px;color:var(--muted)}
+.g-vlm-b{flex:1;display:flex;flex-direction:column;gap:8px}
+.g-vlm{margin:0;font-size:14px;line-height:1.75;color:var(--ink)}
+
+@media(max-width:1200px){
+  .gdash{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g-cam,.g-chart,.g-stats{grid-column:span 2}
+}
+@media(max-width:760px){
+  .gdash{grid-template-columns:minmax(0,1fr);gap:14px}
+  .g-cam,.g-chart,.g-stats{grid-column:auto}
+  .g-cam .cam{margin:0}
+  .g-mode{grid-template-columns:minmax(0,1fr)}
+  .gdash .g-stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+  .g-stats>div:nth-child(3){border-left:0}
+}
