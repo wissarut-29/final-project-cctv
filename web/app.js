@@ -105,7 +105,7 @@ const secsLeft = (iso) => Math.max(0, Math.round((Date.parse(iso) - nowMs()) / 1
 /* ---------- สถานะของหน้าเว็บ ---------- */
 let ME = null, S = null, LIST = [], OPEN = [], DETAIL = null, SUMMARY = null, QUALITY = null, HEALTH = null, NOTIFY = null;
 let SCENES = null, RUNNING = null, THEME = "light", DEMO_OPEN = false, DEMO_SEED = true;
-let PLAN_OPEN = false, STATS_OPEN = false, LAST_INC = null;
+let PLAN_OPEN = false, STATS_OPEN = false, LAST_INC = null, RECENT = [], TODAY_HEAT = null, LAST_VLM = null;
 let WS = null, WS_OK = false, LAST_MSG = 0, LAST_STATUS_AT = null, BACKOFF = 1000;
 const F = { level: "", status: "", days: 7 };
 
@@ -230,13 +230,91 @@ function pageDashboard() {
   const front = camByKey("front") || CONFIG?.cameras[0];
   const pending = OPEN.filter((i) => i.status === "open").length;
   const modeNote = S.mode_source === "user" ? `ตั้งเองเวลา ${fHM(S.mode_set_at)}` : S.mode_source === "schedule" ? "ตามตารางเวลา" : `ตั้งโดยระบบเวลา ${fHM(S.mode_set_at)}`;
+  return glassDashboard(front, m, modeNote, pending);
+}
+/* โครงหน้าแดชบอร์ดตามแบบร่าง Claude Design (กระจก สีเขียว) · ข้อมูลและกติกาตามระบบจริง
+   แถว 1: กล้อง (2 ช่อง) + เหตุการณ์ที่ต้องดู · แถว 2: การตรวจจับรายชั่วโมง (2 ช่อง) + อุปกรณ์เตือนภัย · แถว 3: ตัวเลขวันนี้ (2 ช่อง) + คำอธิบาย VLM */
+function glassDashboard(front, m, modeNote, pending) {
+  const t = S.today, camOn = Object.values(S.cameras_online || {}), canAct = ME.role !== "viewer";
+  const top = OPEN.find((i) => i.status === "open") || OPEN[0];
+  const tone = (lv) => (lv === "INTRUDER" ? "red" : lv === "SUSPICIOUS" ? "amber" : lv === "FAIL_SAFE" ? "purple" : "grey");
+  const lineNote = (i) => (i.level === "INTRUDER" && S.siren?.incident_id === i.id ? "ไซเรนกำลังดัง" : i.level === "INTRUDER" && S.pending?.incident_id === i.id && S.pending.siren_deadline ? "ไซเรนกำลังนับถอยหลัง" : ST[i.status]);
+  const attention = top
+    ? `<div class="g-alert g-${tone(top.level)}">
+        <div class="g-alert-h">${lvChip(top.level)}<span class="small muted">${fHM(top.started_at)} · ${esc(SRC[top.source] || top.source)}</span></div>
+        <b>${esc(title(top))}</b>
+        <div class="small muted">${lineNote(top)}${pending > 1 ? ` · ยังไม่รับทราบอีก ${pending - 1} เรื่อง` : ""}</div>
+        <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+          <a class="btn sm" href="#/incidents/${top.id}">${ic("eye", "sm")}ดูหลักฐาน</a>
+          ${canAct && top.status === "open" ? `<button class="btn sm primary" type="button" data-ack-id="${top.id}">${ic("check", "sm")}รับทราบ</button>` : ""}
+        </div></div>`
+    : nowCard();
+  const recent = RECENT.filter((i) => !top || i.id !== top.id).slice(0, 3);
+  const hours = TODAY_HEAT || Array(24).fill(0), max = Math.max(1, ...hours), nowH = +new Date(nowMs()).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }) % 24;
+  const bw = 640 / 24;
+  const bars = hours.map((v, h) => { const hh = Math.max(v ? 8 : 3, (v / max) * 96); return `<rect x="${h * bw + 3}" y="${110 - hh}" width="${bw - 6}" height="${hh}" rx="5" fill="${h === nowH ? "var(--green)" : v ? "var(--line-strong)" : "var(--line)"}"><title>${String(h).padStart(2, "0")}:00 · ${v} เรื่อง</title></rect>`; }).join("")
+    + [0, 6, 12, 18, 23].map((h) => `<text x="${h * bw + bw / 2}" y="128" text-anchor="middle" font-size="11" fill="var(--muted)">${String(h).padStart(2, "0")}</text>`).join("");
+  const vlm = LAST_VLM
+    ? `<p class="g-vlm">${esc(LAST_VLM.ev.vlm_text)}</p>
+       <div class="small muted" style="margin-top:auto">${esc(title(LAST_VLM.inc))} · ${fDay(LAST_VLM.ev.ts)} ${fHM(LAST_VLM.ev.ts)}${LAST_VLM.ev.vlm_latency_ms ? ` · ใช้เวลา ${(LAST_VLM.ev.vlm_latency_ms / 1000).toFixed(1)} วินาที` : ""}</div>
+       <a class="small" href="#/incidents/${LAST_VLM.inc.id}">ดูเหตุการณ์ ${ic("chevron-right", "sm")}</a>`
+    : `<p class="small muted">ยังไม่มีผลวิเคราะห์จาก VLM ใน 30 วันที่ผ่านมา</p>`;
   return `
-  ${OPEN.length ? "" : nowCard()}
-  ${OPEN.length ? `<section class="card open-queue" aria-labelledby="h-open">
-    <div class="card-h"><h2 id="h-open">เหตุการณ์ที่ยังไม่ปิด <span class="small muted">${OPEN.length} เรื่อง</span></h2><a class="act" href="#/incidents">ดูทั้งหมด ${ic("chevron-right", "sm")}</a></div>
-    ${pending ? `<p class="small muted" style="padding:12px 20px 0">ยังไม่ได้รับทราบ ${pending} เรื่อง เปิดรายละเอียดเพื่อตรวจสอบ</p>` : ""}
-    <ul class="inc-list">${OPEN.map(incRow).join("")}</ul>
-  </section>` : ""}
+  <div class="gdash">
+    <section class="card g-cam" aria-labelledby="h-camera">
+      <div class="card-h"><h2 id="h-camera">${esc(front?.name || "กล้องหน้าบ้าน")}</h2>${S.spotlight ? `<span class="chip lv-SUSPICIOUS">${ic("lightbulb", "sm")}ไฟ LED กล้องเปิด</span>` : ""}<a class="act" href="#/cameras">ดูกล้องทั้งหมด ${ic("chevron-right", "sm")}</a></div>
+      ${feed(front)}
+      <div class="g-mode">
+        <div class="seg" role="group" aria-label="เลือกโหมด">
+          ${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}" ${canAct ? "" : "disabled"}>${ic(v.icon)}${v.th}</button>`).join("")}
+        </div>
+        <p class="mode-help"><b>ขณะนี้: ${m.th}</b> · ${modeNote}<br>${S.mode === "home" ? "บันทึกเหตุ แจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน" : "แจ้งเหตุน่าสงสัยและผู้บุกรุก ไซเรนดังหลังนับถอยหลัง 30 วินาที · เปลี่ยนเป็นอยู่บ้านต้องใส่ PIN"}</p>
+      </div>
+    </section>
+
+    <section class="card g-att" aria-labelledby="h-att">
+      <div class="card-h"><h2 id="h-att">เหตุการณ์ที่ต้องดู</h2>${OPEN.length ? `<a class="act" href="#/incidents">ทั้งหมด ${OPEN.length} ${ic("chevron-right", "sm")}</a>` : ""}</div>
+      <div class="card-b stack">
+        ${attention}
+        <div class="small muted">เหตุการณ์ล่าสุด</div>
+        ${recent.length ? `<ul class="g-recent">${recent.map((i) => `<li><a href="#/incidents/${i.id}"><span class="dot" style="background:${EVC[i.level]}"></span><span>${esc(title(i))}</span><time class="small muted">${fDay(i.started_at)} ${fHM(i.started_at)}</time></a></li>`).join("")}</ul>` : `<p class="small muted">ยังไม่มีเหตุการณ์อื่น</p>`}
+      </div>
+    </section>
+
+    <section class="card g-chart" aria-labelledby="h-chart">
+      <div class="card-h"><h2 id="h-chart">การตรวจจับรายชั่วโมง</h2><span class="act small muted">วันนี้ · ${hours.reduce((a, b) => a + b, 0)} เรื่อง</span></div>
+      <div class="card-b"><svg class="chart" viewBox="0 0 640 134" role="img" aria-label="จำนวนเหตุการณ์แต่ละชั่วโมงของวันนี้ แท่งสีเขียวคือชั่วโมงปัจจุบัน">${bars}</svg></div>
+    </section>
+
+    <section class="card sensors-panel g-dev" aria-labelledby="h-plan">
+      <div class="card-h"><h2 id="h-plan">อุปกรณ์เตือนภัย</h2><span class="act small ${S.esp32_online ? "muted" : ""}" style="${S.esp32_online ? "" : "color:var(--amber)"}">ตู้ควบคุม${S.esp32_online ? "ออนไลน์" : "ขาดการติดต่อ"}</span></div>
+      <div class="card-b">
+        <ul class="sensors">
+          ${alertDevices().map(([cls, name, txt]) => {
+            const icon = name.includes("LED") ? "lightbulb" : name.includes("ไซเรน") ? "siren" : name.includes("ตู้ควบคุม") ? "server" : "video";
+            return `<li><span class="device-icon ${cls}">${ic(icon)}<i class="sd ${cls}"></i></span><div class="sensor-copy"><b>${name}</b><span class="${cls === "alert" ? "sensor-state-alert" : ""}">${txt}</span></div></li>`;
+          }).join("")}
+        </ul>
+      </div>
+    </section>
+
+    <section class="card g-stats" aria-label="ตัวเลขวันนี้">
+      <div><div class="l">เหตุการณ์วันนี้</div><div class="v num">${t.incidents}</div><div class="small muted">ผู้บุกรุก ${t.intruders}</div></div>
+      <div><div class="l">กล้องออนไลน์</div><div class="v num">${camOn.filter(Boolean).length}/${camOn.length || 1}</div><div class="small muted">${S.camera_online ? "กล้องหน้าบ้านปกติ" : "กล้องหน้าบ้านหลุด"}</div></div>
+      <div><div class="l">LINE เดือนนี้</div><div class="v num">${S.line_quota.used}/${S.line_quota.limit}</div><div class="small muted"><a href="#/settings/notify">รอบใหม่ใน ${daysToQuotaReset()} วัน</a></div></div>
+      <div><div class="l">แจ้งเตือนเฉลี่ย</div><div class="v num">${t.avg_latency_s ?? "–"}<small>วิ</small></div><div class="small muted">แจ้งผิด ${t.false_alarms} ครั้ง</div></div>
+    </section>
+
+    <section class="card g-vlmc" aria-labelledby="h-vlm">
+      <div class="card-h"><h2 id="h-vlm">คำอธิบายจาก VLM</h2><span class="act small muted">Qwen3-VL</span></div>
+      <div class="card-b g-vlm-b">${vlm}</div>
+    </section>
+  </div>`;
+}
+/* โครงเดิมก่อนย้ายตามแบบร่าง (เก็บไว้เทียบ ไม่ได้เรียกใช้) */
+function classicDashboard(front, m, modeNote, pending) {
+  const t = S.today;
+  return `
   <div class="dash">
     <div class="stack dashboard-view">
       <section class="card camera-panel" aria-labelledby="h-camera">
@@ -524,10 +602,10 @@ function render() {
   <div class="app">
     <aside class="side" aria-label="เมนูหลัก">
       <div class="brand"><span class="brand-mark">${ic("shield-check")}</span><div><b>${APP.name}</b><span>${APP.sub}</span></div></div>
-      ${S.demo ? `<span class="demo-tag">${ic("flask", "sm")}โหมดสาธิต</span>` : ""}
-      <nav class="nav">${NAV.map(([href, tt, icn]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}${tt}${href === "#/incidents" && S.open_count ? `<span class="count">${S.open_count}</span>` : ""}</a>`).join("")}</nav>
+      ${S.demo ? `<span class="demo-tag" title="โหมดสาธิต">${ic("flask", "sm")}<span class="nav-t">โหมดสาธิต</span></span>` : ""}
+      <nav class="nav">${NAV.map(([href, tt, icn]) => `<a href="${href}" title="${tt}" ${isCur(href) ? 'aria-current="page"' : ""}>${ic(icn)}<span class="nav-t">${tt}</span>${href === "#/incidents" && S.open_count ? `<span class="count">${S.open_count}</span>` : ""}</a>`).join("")}</nav>
       <div class="side-foot">
-        <a href="#/settings/notify">${ic("message")}ตั้งค่าการแจ้งเตือน</a>
+        <a href="#/settings/notify" title="ตั้งค่าการแจ้งเตือน">${ic("message")}<span class="nav-t">ตั้งค่าการแจ้งเตือน</span></a>
         <div class="mascot-slot" aria-hidden="true"></div>
       </div>
     </aside>
@@ -575,6 +653,7 @@ function bind(root) {
   root.querySelectorAll("[data-logout]").forEach((b) => (b.onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
   root.querySelectorAll("button[data-f][data-v]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
   const ack = root.querySelector("[data-ack]"); if (ack) ack.onclick = () => act(`/incidents/${DETAIL.id}/ack`);
+  root.querySelectorAll("[data-ack-id]").forEach((b) => (b.onclick = () => api(`/incidents/${b.dataset.ackId}/ack`, { method: "POST", body: {} }).then(load).catch(showErr)));
   const res = root.querySelector("[data-resolve]"); if (res) res.onclick = () => act(`/incidents/${DETAIL.id}/resolve`);
   root.querySelectorAll("[data-verdict]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: b.dataset.verdict, reason: b.dataset.verdict === "false_positive" ? DETAIL.verdict_reason || null : null })));
   root.querySelectorAll("[data-reason]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: "false_positive", reason: b.dataset.reason })));
@@ -662,7 +741,15 @@ async function load() {
   const [p, arg] = route(), seq = ++loadSeq;
   if (!ME) return render();
   try {
-    if (!p) { const [o, l] = await Promise.all([api("/incidents?days=7&status=open"), api("/incidents?days=30&limit=1")]); OPEN = o.items; LAST_INC = l.items[0] || null; }
+    if (!p) {
+      const [o, l, d] = await Promise.all([api("/incidents?days=7&status=open"), api("/incidents?days=30&limit=5"), api("/stats/summary?days=1")]);
+      OPEN = o.items; RECENT = l.items; LAST_INC = RECENT[0] || null; TODAY_HEAT = d.heat.reduce((a, row) => a.map((v, h) => v + row[h]), Array(24).fill(0));
+      // คำอธิบาย VLM ล่าสุด: ดูจากเหตุล่าสุดไม่เกิน 3 เรื่อง (เฉพาะเรื่องที่มีกล้อง)
+      const withCam = RECENT.filter((i) => i.camera_id && i.level !== "FAIL_SAFE").slice(0, 3);
+      const det = await Promise.all(withCam.map((i) => api(`/incidents/${i.id}`).catch(() => null)));
+      LAST_VLM = null;
+      for (const x of det) { const e = x && [...(x.events || [])].reverse().find((ev) => ev.vlm_text); if (e) { LAST_VLM = { inc: x, ev: e }; break; } }
+    }
     else if (p === "incidents" && arg) DETAIL = await api(`/incidents/${arg}`);
     else if (p === "incidents") LIST = (await api(`/incidents?days=${F.days}${F.level ? `&level=${F.level}` : ""}${F.status ? `&status=${F.status}` : ""}`)).items;
     else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
