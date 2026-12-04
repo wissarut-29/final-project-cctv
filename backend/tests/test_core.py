@@ -389,6 +389,11 @@ def test_change_password(c):
     c.post("/api/v1/auth/password", json={"current": "new-pass-12345", "new": "pw-test-1234"})  # คืนค่าให้เทสต์อื่น
 
 
+def test_no_report_export(c):
+    """เล่มกำหนดว่าไม่มีส่งออกรายงาน (PDF/CSV)"""
+    assert c.get("/api/v1/reports/export.csv?days=7").status_code == 404
+
+
 def test_change_pin(c):
     url = "/api/v1/auth/pin"
     assert c.post(url, json={"current": "111111", "new": "730195"}).status_code == 403  # PIN เดิมผิด

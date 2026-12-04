@@ -211,10 +211,7 @@ function tabData() {
         <div class="purge-row"><div><b>ลบข้อมูลที่เกินระยะเก็บตอนนี้</b><p class="small muted">ตามค่าที่บันทึกไว้ด้านบน · เหตุการณ์ ${d.expired.incidents} เรื่อง, แจ้งเตือน ${d.expired.notifications}, บันทึกการแก้ไข ${d.expired.audit}</p></div>
           <button class="btn" type="button" data-purge="expired" ${d.expired.incidents + d.expired.notifications + d.expired.audit ? "" : "disabled"}>${ic("trash", "sm")}ลบที่เกินกำหนด</button></div>
         <div class="purge-row"><div><b>ลบเฉพาะฉากทดสอบ</b><p class="small muted">ล้างเหตุจากแผงนำเสนอ ${d.counts.test_incidents} เรื่อง ไม่แตะเหตุจริง</p></div>
-          <button class="btn ghost-danger" type="button" data-purge="test" ${d.counts.test_incidents ? "" : "disabled"}>${ic("trash", "sm")}ลบฉากทดสอบ</button></div>
-        <div class="purge-row"><div><b>ส่งออกก่อนลบ</b><p class="small muted">ไฟล์ CSV เหตุการณ์ย้อนหลัง 30 วัน เปิดด้วย Excel ได้</p></div>
-          <a class="btn" href="${API}/reports/export.csv?days=30&include_test=true">${ic("download", "sm")}ส่งออก CSV</a></div>
-      </div></section>
+          <button class="btn ghost-danger" type="button" data-purge="test" ${d.counts.test_incidents ? "" : "disabled"}>${ic("trash", "sm")}ลบฉากทดสอบ</button></div>      </div></section>
   </div>`;
 }
 function bindData(root) {
