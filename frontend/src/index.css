@@ -78,3 +78,19 @@
 @keyframes blink { 50% { opacity: .25; } }
 .blink { animation: blink 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+
+/* ผังระบบหน้าสุขภาพ: จุดวิ่งตามเส้น + จุดอุปกรณ์ที่ชี้ได้ */
+@keyframes nm-flow { to { stroke-dashoffset: -280; } }
+@keyframes nm-glow { 50% { stroke-opacity: .08; } }
+@keyframes nm-ping { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(2.2); opacity: 0; } }
+.nm-flow { animation: nm-flow 3.2s linear infinite; }
+.nm-flow.nm-slow { animation-duration: 8s; }
+.nm-flow.nm-fast { animation-duration: 1.2s; }
+.nm-glow { animation: nm-glow 2.4s ease-in-out infinite; }
+.nm-spot { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 9999px; cursor: pointer; }
+.nm-dot { position: relative; width: 14px; height: 14px; border-radius: 9999px; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.nm-dot::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; background: inherit; animation: nm-ping 2s ease-out infinite; z-index: -1; }
+.nm-spot[data-st="ok"] .nm-dot::after { animation-duration: 2.6s; }
+.nm-spot:hover .nm-dot, .nm-spot[aria-pressed="true"] .nm-dot { width: 18px; height: 18px; }
+.nm-siren-on { animation: nm-ping 1s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .nm-flow, .nm-glow, .nm-dot::after, .nm-siren-on { animation: none; } }
