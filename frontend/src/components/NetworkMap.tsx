@@ -8,8 +8,6 @@ export type St = "ok" | "degraded" | "down" | "unknown" | "idle";
 export type Dev = { id: string; name: string; short: string; img: string; x: number; y: number; st: St; chip: string; lines: ReactNode[]; below?: boolean };
 export type Link = { id: string; pts: [number, number][]; st: St; kind: "cable" | "power"; active?: boolean; brk?: [number, number] };
 export type Wifi = { from: [number, number]; to: [number, number]; st: St };
-/* heartbeat 1 ครั้ง: คลื่นวงกลมที่อุปกรณ์ (เรดาร์) + หัวใจดวงเล็กวิ่งไปเครื่องแม่ข่ายตามเส้นทางจริง */
-export type Beat = { id: string; at: number; x: number; y: number; route?: [number, number][] };
 
 const W = 1672, H = 941;
 export const TONE: Record<St, string> = { ok: "#22c55e", degraded: "#f5a524", down: "#ef4444", unknown: "#98a2b3", idle: "#98a2b3" };
@@ -103,33 +101,8 @@ function WifiWaves({ w, still }: { w: Wifi; still: boolean }) {
   );
 }
 
-function BeatFx({ b }: { b: Beat }) {
-  const refs = useRef<(SVGAnimationElement | null)[]>([]);
-  useEffect(() => { if (b.at) refs.current.forEach((a) => a?.beginElement()); }, [b.at]);
-  const r = (i: number) => (el: SVGAnimationElement | null) => { refs.current[i] = el; };
-  const id = `beat-${b.id}`;
-  return (
-    <g>
-      {[0, 1].map((k) => (
-        <circle key={k} cx={b.x} cy={b.y} r={12} fill="none" stroke="#4ade80" strokeWidth={k ? 2 : 4} opacity={0}>
-          <animate ref={r(k * 2)} attributeName="r" from="12" to={k ? 90 : 60} dur={k ? "1.6s" : "1.1s"} begin="indefinite" fill="freeze" />
-          <animate ref={r(k * 2 + 1)} attributeName="opacity" values={k ? ".6;0" : ".95;0"} dur={k ? "1.6s" : "1.1s"} begin="indefinite" fill="freeze" />
-        </circle>
-      ))}
-      {b.route && <>
-        <path id={id} d={rounded(b.route)} fill="none" stroke="none" />
-        <g opacity={0} style={{ filter: "drop-shadow(0 0 6px #22c55e) drop-shadow(0 0 2px #fff)" }}>
-          <path d="M0 5 C -7 -1 -9 -8 -3.5 -9.5 C -1.5 -10 0 -8 0 -6.5 C 0 -8 1.5 -10 3.5 -9.5 C 9 -8 7 -1 0 5 Z" fill="#fff" stroke="#22c55e" strokeWidth={2} transform="scale(1.5)" />
-          <animateMotion ref={r(4)} dur="1.4s" begin="indefinite" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1"><mpath href={`#${id}`} /></animateMotion>
-          <animate ref={r(5)} attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="1.4s" begin="indefinite" fill="freeze" />
-        </g>
-      </>}
-    </g>
-  );
-}
-
-export function NetworkMap({ devs, links, wifi, beats = [], pulse = {}, overlay, sel, onSel, children }:
-  { devs: Dev[]; links: Link[]; wifi: Wifi[]; beats?: Beat[]; pulse?: Record<string, number>; overlay?: ReactNode; sel: string | null; onSel: (id: string | null) => void; children?: ReactNode }) {
+export function NetworkMap({ devs, links, wifi, overlay, sel, onSel, children }:
+  { devs: Dev[]; links: Link[]; wifi: Wifi[]; overlay?: ReactNode; sel: string | null; onSel: (id: string | null) => void; children?: ReactNode }) {
   const still = useReducedMotion();
   const box = useRef<HTMLDivElement>(null);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -149,7 +122,6 @@ export function NetworkMap({ devs, links, wifi, beats = [], pulse = {}, overlay,
           <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 size-full pointer-events-none" aria-hidden>
             {wifi.map((w, i) => <WifiWaves key={i} w={w} still={still} />)}
             {links.map((l) => <Pipe key={l.id} l={l} still={still} />)}
-            {beats.map((b) => <BeatFx key={b.id} b={b} />)}
           </svg>
           {overlay}
           {/* ป้ายสถานะลอยเหนือภาพ (ชั้นหน้าสุดของมุมมอง 3D) */}
@@ -159,7 +131,7 @@ export function NetworkMap({ devs, links, wifi, beats = [], pulse = {}, overlay,
                 className={`nm-badge absolute ${d.below ? "nm-below" : ""}`}
                 style={{ left: `${(d.x / W) * 100}%`, top: `${(d.y / H) * 100}%` }}
                 onClick={() => onSel(sel === d.id ? null : d.id)}>
-                <span key={pulse[d.id] || 0} className="nm-badge-ico nm-lub" style={{ background: TONE[d.st] }}>{ICON[d.st]}</span>
+                <span className="nm-badge-ico" style={{ background: TONE[d.st] }}>{ICON[d.st]}</span>
                 <span className="nm-badge-txt">{d.short}</span>
                 <span className="nm-stem" style={{ background: TONE[d.st] }} />
               </button>
