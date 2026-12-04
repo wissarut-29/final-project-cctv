@@ -6,6 +6,7 @@ import { setSkew } from "./lib/time";
 import { load, save } from "./lib/store";
 import { BEH, LV, type Level } from "./lib/labels";
 import { playAlertSound } from "./lib/sound";
+import { emitHeartbeat } from "./lib/hbbus";
 
 export type Me = { id: number; username: string; display_name: string; role: "owner" | "member" | "viewer" };
 export type Status = any;
@@ -93,6 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       w.onmessage = (m) => {
         setLastMsg(Date.now());
         const { type, data } = JSON.parse(m.data);
+        if (type === "heartbeat") { emitHeartbeat(data); return; }
         if (type === "status") setS(data);
         else if (type === "incident") bump();
         else if (type === "notify") {
