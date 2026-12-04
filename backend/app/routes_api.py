@@ -1,17 +1,13 @@
 """REST API สำหรับหน้าเว็บ (สเปก §3.1) · ทุก route ตรวจสิทธิ์ฝั่ง server"""
-import csv
-import io
 from datetime import timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .auth import COOKIE, check_pin, client_ip, current_user, err, require_role, start_session, user_from_token
 from .config import settings
 from .db import get_db
-from .enums import BEHAVIOR_TH, LEVEL_TH, SOURCE_TH
 from .models import AuthSession, Event, Incident, ModeLog, NotificationLog, User
 from .pipeline_in import push_status
 from .runtime import rt
@@ -249,24 +245,7 @@ def quality(days: int = 7, user: User = Depends(current_user), db: Session = Dep
             "latency_p50_s": pct(0.5), "latency_p95_s": pct(0.95), "latency_n": len(lat)}
 
 
-@router.get("/reports/export.csv")
-def export_csv(days: int = 7, include_test: bool = False, user: User = Depends(require_role("owner")),
-               db: Session = Depends(get_db)):
-    q = select(Incident).where(Incident.started_at >= now() - timedelta(days=days))
-    if not include_test:
-        q = q.where(Incident.is_test.is_(False))
-    buf = io.StringIO()
-    buf.write("﻿")  # ให้ Excel อ่านภาษาไทยได้
-    w = csv.writer(buf)
-    w.writerow(["id", "เริ่ม (เวลาไทย)", "ระดับ", "เรื่อง", "แหล่ง", "สถานะ", "ผลตรวจ", "ฉากทดสอบ"])
-    for i in db.scalars(q.order_by(Incident.started_at)):
-        w.writerow([i.id, i.started_at.replace(tzinfo=timezone.utc).astimezone(BKK).strftime("%Y-%m-%d %H:%M:%S"),
-                    LEVEL_TH[i.max_level], BEHAVIOR_TH.get(i.behavior, i.behavior), SOURCE_TH.get(i.source, i.source),
-                    i.status, i.verdict or "", "ใช่" if i.is_test else ""])
-    audit(db, user.id, "report.export", meta={"days": days})
-    db.commit()
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8",
-                             headers={"Content-Disposition": f'attachment; filename="incidents-{days}d.csv"'})
+# ไม่มีส่งออกรายงาน (PDF/CSV) ตามขอบเขตในเล่ม · ผู้ใช้สั่งเอาออก 4 ธ.ค. 2569
 
 
 @router.get("/health")

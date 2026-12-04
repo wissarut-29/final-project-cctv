@@ -417,7 +417,6 @@ function pageIncidentsTable(fb, glassList) {
     ${fb("level", "", "ทุกระดับ")}${["SUSPICIOUS", "INTRUDER", "FAIL_SAFE"].map((k) => fb("level", k, LV[k].th)).join("")}
     <span class="fsep"></span>${fb("status", "", "ทุกสถานะ")}${fb("status", "open", "ยังไม่ปิด")}${fb("status", "closed", "ปิดแล้ว")}
     <span class="fsep"></span>${fb("days", 1, "วันนี้")}${fb("days", 7, "7 วัน")}${fb("days", 30, "30 วัน")}
-    ${ME.role === "owner" ? `<a class="btn" href="${API}/reports/export.csv?days=${F.days}" style="margin-left:auto">${ic("download")}ส่งออก CSV</a>` : ""}
   </div>
   ${glassList}
   <details class="card g-table" ${LIST.length ? "" : "open"}><summary>ดูแบบตาราง · ผลตรวจของเจ้าของบ้าน</summary>
@@ -533,16 +532,7 @@ function pageReports() {
       <thead><tr><th>ตัวชี้วัด</th><th class="hide-m">วิธีวัด</th><th>ค่าเป้าหมาย</th><th>ผล 7 วัน</th><th>สถานะ</th></tr></thead>
       <tbody>${K.map((k) => `<tr><td class="t">${k[0]}</td><td class="hide-m muted">${k[1]}</td><td>${k[2]}</td><td class="num">${k[3]}</td><td>${k[4] === true ? `<span class="pass">${ic("circle-check", "sm")}ผ่าน</span>` : k[4] === false ? `<span class="chip lv-INTRUDER">${ic("x")}ยังไม่ผ่าน</span>` : `<span class="pending">${ic("clock", "sm")}รอข้อมูล</span>`}</td></tr>`).join("")}</tbody>
     </table></div>
-  </section>
-  ${ME.role === "owner" ? `<section class="card"><div class="card-h"><h2>ส่งออกรายงาน</h2></div>
-    <form class="card-b stack" id="export-form">
-      <div class="row" style="gap:12px;flex-wrap:wrap">
-        <div class="field" style="flex:1;min-width:160px"><label for="r-days">ช่วงเวลา</label><select id="r-days" class="input"><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="1">วันนี้</option></select></div>
-        <div class="field" style="flex:1;min-width:160px"><label for="r-fmt">รูปแบบไฟล์</label><select id="r-fmt" class="input"><option>CSV (เปิดด้วย Excel)</option></select></div>
-      </div>
-      <label class="row small"><input type="checkbox" id="r-test" checked> รวมฉากทดสอบ</label>
-      <button class="btn primary" type="submit">${ic("download")}ส่งออกรายงาน</button>
-    </form></section>` : ""}`;
+  </section>`;
 }
 
 function pageHealth() {
@@ -635,7 +625,7 @@ function render() {
   else if (p === "cameras") body = pageCameras();
   else if (p === "settings") body = pageSettingsV2(arg);
   const isCur = (href) => (href === "#/" ? !p : !!p && href.startsWith("#/" + p));
-  const descriptions = { "": "ภาพรวมการเฝ้าระวังและอุปกรณ์รอบบ้าน", cameras: "เลือกกล้องและรูปแบบการแสดงภาพ", incidents: "ตรวจสอบหลักฐานและจัดการเหตุการณ์", summary: "ดูแนวโน้มและสถิติการตรวจจับ", reports: "ทบทวนผลการทำงานและส่งออกรายงาน", health: "ตรวจการเชื่อมต่อของแต่ละส่วน", settings: "จัดการอุปกรณ์และการเฝ้าระวัง" };
+  const descriptions = { "": "ภาพรวมการเฝ้าระวังและอุปกรณ์รอบบ้าน", cameras: "เลือกกล้องและรูปแบบการแสดงภาพ", incidents: "ตรวจสอบหลักฐานและจัดการเหตุการณ์", summary: "ดูแนวโน้มและสถิติการตรวจจับ", reports: "ตัวชี้วัดผลการทำงานเทียบกับเกณฑ์ในเล่ม", health: "ตรวจการเชื่อมต่อของแต่ละส่วน", settings: "จัดการอุปกรณ์และการเฝ้าระวัง" };
   root.innerHTML = `
   <a class="skip-link" href="#content" data-skip>ข้ามไปเนื้อหา</a>
   <div class="app">
@@ -706,7 +696,6 @@ function bind(root) {
     const go = (pin) => api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin } }).then((r) => { NOTIFY = r; render(); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "จะไม่มีการแจ้งเตือนเข้ามือถือจนกว่าจะเปิดอีกครั้ง" }); });
     on ? go(null).catch(showErr) : pinModal("ปิดส่ง LINE", "LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีการแจ้งเตือนเข้ามือถือเลย ต้องใส่ PIN", go);
   };
-  const ex = root.querySelector("#export-form"); if (ex) ex.onsubmit = (e) => { e.preventDefault(); location.href = `${API}/reports/export.csv?days=${root.querySelector("#r-days").value}&include_test=${root.querySelector("#r-test").checked}`; };
   bindDemo();
   bindConfig(root);
   bindTopbar(root);
