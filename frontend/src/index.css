@@ -79,18 +79,22 @@
 .blink { animation: blink 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
 
-/* ผังระบบหน้าสุขภาพ: จุดวิ่งตามเส้น + จุดอุปกรณ์ที่ชี้ได้ */
-@keyframes nm-flow { to { stroke-dashoffset: -280; } }
-@keyframes nm-glow { 50% { stroke-opacity: .08; } }
+/* ผังระบบหน้าสุขภาพ (2.5D): เวทีมีมุมมอง · ภาพเอียงตามเมาส์ · ป้ายลอยหน้าภาพ */
+.nm-stage { perspective: 1400px; }
+.nm-tilt { transform-style: preserve-3d; transition: transform .35s cubic-bezier(.2,.7,.2,1); will-change: transform; }
+.nm-float { transform: translateZ(60px); transform-style: preserve-3d; }
+@keyframes nm-bob { 50% { transform: translate(-50%, calc(-100% - 5px)); } }
 @keyframes nm-ping { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(2.2); opacity: 0; } }
-.nm-flow { animation: nm-flow 3.2s linear infinite; }
-.nm-flow.nm-slow { animation-duration: 8s; }
-.nm-flow.nm-fast { animation-duration: 1.2s; }
-.nm-glow { animation: nm-glow 2.4s ease-in-out infinite; }
-.nm-spot { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 9999px; cursor: pointer; }
-.nm-dot { position: relative; width: 14px; height: 14px; border-radius: 9999px; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-.nm-dot::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; background: inherit; animation: nm-ping 2s ease-out infinite; z-index: -1; }
-.nm-spot[data-st="ok"] .nm-dot::after { animation-duration: 2.6s; }
-.nm-spot:hover .nm-dot, .nm-spot[aria-pressed="true"] .nm-dot { width: 18px; height: 18px; }
+.nm-badge { transform: translate(-50%, -100%); display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 9999px; background: rgba(255,255,255,.92);
+  color: #121417; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 18px rgba(15,23,42,.18), 0 1px 2px rgba(15,23,42,.12);
+  backdrop-filter: blur(6px); cursor: pointer; animation: nm-bob 3.2s ease-in-out infinite; transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; }
+.nm-badge:nth-child(2n) { animation-delay: -1.6s; }
+.nm-badge:hover, .nm-badge[aria-pressed="true"] { outline-color: currentColor; box-shadow: 0 10px 26px rgba(15,23,42,.28); }
+.nm-badge[aria-pressed="true"] { background: #121417; color: #fff; }
+.nm-badge-ico { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 9999px; color: #fff; }
+.nm-badge[data-st="down"] .nm-badge-ico { box-shadow: 0 0 0 0 rgba(239,68,68,.6); animation: nm-alarm 1.4s ease-out infinite; }
+@keyframes nm-alarm { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.6); } 100% { box-shadow: 0 0 0 12px rgba(239,68,68,0); } }
+.nm-stem { position: absolute; left: 50%; top: 100%; width: 2px; height: 14px; transform: translateX(-50%); opacity: .7; border-radius: 2px; }
 .nm-siren-on { animation: nm-ping 1s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .nm-flow, .nm-glow, .nm-dot::after, .nm-siren-on { animation: none; } }
+@media (max-width: 639px) { .nm-badge { font-size: 0; gap: 0; padding: 3px; } .nm-badge-ico { width: 18px; height: 18px; } .nm-stem { height: 8px; } }
+@media (prefers-reduced-motion: reduce) { .nm-tilt { transition: none; } .nm-badge { animation: none !important; } }
