@@ -185,6 +185,3 @@ async def handle_heartbeat(db: Session, hb: HeartbeatIn):
     after = build_status(db)
     if after["status"] != before:
         await hub.broadcast("status", after)
-    # ส่งทุกครั้งให้หน้าเว็บเต้นตามจังหวะจริง (หน้าสุขภาพ/แดชบอร์ด) · ข้อความเล็ก ไม่มีข้อมูล incident
-    await hub.broadcast("heartbeat", {"component": hb.component, "status": hb.status, "metrics": hb.metrics,
-                                      "seen": iso(rt.heartbeats[hb.component]["ts"])})

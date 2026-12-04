@@ -112,12 +112,4 @@
   .nm-badge { --s: 20px; font-size: 0; gap: 0; padding: 2px; }
   .nm-summary { display: none; }
 }
-/* จังหวะหัวใจบนป้าย (เล่นครั้งเดียวต่อ heartbeat) · เส้น ECG เลื่อนนุ่มระหว่างวินาที */
-@keyframes nm-lubdub { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.35); } 30% { transform: scale(.95); } 45% { transform: scale(1.2); } }
-.nm-lub { animation: nm-lubdub .7s ease-out 1; }
-.nm-badge[data-st="down"] .nm-lub { animation: nm-alarm 1.4s ease-out infinite; }
-@keyframes ecg-scroll { from { transform: translateX(0); } to { transform: translateX(-10px); } }
-.ecg-scroll { animation: ecg-scroll 1s linear forwards; }
-@keyframes ecg-dot { 0% { r: 8; opacity: 1; } 100% { r: 5; opacity: .85; } }
-.ecg-dot { animation: ecg-dot .6s ease-out; }
-@media (prefers-reduced-motion: reduce) { .nm-tilt { transition: none; } .nm-badge { animation: none !important; } .ecg-scroll { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .nm-tilt { transition: none; } .nm-badge { animation: none !important; } }
