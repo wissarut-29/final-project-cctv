@@ -183,7 +183,16 @@ function pageCameras() {
       ${feed(c, { badge: n <= 4 })}
     </section>`; }).join("")}
   </div>
+  ${camZonesCard()}
   ${cams.length < n ? `<p class="note">${ic("info", "sm")}มีกล้องที่เปิดใช้ ${cams.length} ตัว ช่องที่เหลือว่างไว้ · เพิ่มกล้องได้ที่ ตั้งค่า → กล้อง</p>` : ""}`;
+}
+/* การ์ด "โซนตรวจจับ" ตามแบบร่าง Cameras · แสดงอย่างเดียว แก้ได้ที่ ตั้งค่า → รั้วเสมือนและพื้นที่ (ต้องใส่ PIN) */
+function camZonesCard() {
+  const KIND = { fence_line: "แนวรั้ว", watch: "พื้นที่เฝ้าระวัง", ignore: "พื้นที่ยกเว้น", privacy_mask: "บังความเป็นส่วนตัว" };
+  const zones = (CONFIG.cameras || []).flatMap((c) => (c.zones || []).map((z) => ({ ...z, cam: c.name })));
+  if (!zones.length) return "";
+  return `<section class="card g-zones" aria-labelledby="h-zones"><div class="card-h"><h2 id="h-zones">โซนตรวจจับ</h2>${ME.role === "owner" ? `<a class="act" href="#/settings/zones">แก้โซน ${ic("chevron-right", "sm")}</a>` : ""}</div>
+    <div class="card-b"><ul class="g-rows">${zones.map((z) => `<li><span><b>${esc(z.name)}</b><span class="small muted"> · ${KIND[z.kind] || z.kind} · ${esc(z.cam)}${z.kind === "privacy_mask" ? " · บังตลอดเวลา" : ` · ใช้ในโหมด ${(z.active_modes || []).map((m) => MODES[m]?.th || m).join(", ")}`}</span></span><span class="chip ${z.enabled ? "lv-OK" : "lv-NORMAL"}">${z.enabled ? "เปิด" : "ปิด"}</span></li>`).join("")}</ul></div></section>`;
 }
 function bindCameras(root) {
   root.querySelectorAll("[data-layout]").forEach((b) => (b.onclick = () => { store.set("layout", +b.dataset.layout); render(); }));
@@ -614,8 +623,11 @@ function bindSchedule(root) {
 /* --- การแจ้งเตือน --- */
 function tabNotify() {
   const n = NOTIFY; if (!n) return `<div class="loading">กำลังโหลด…</div>`;
-  const own = owner();
-  return `<div class="grid-2">
+  const own = owner(), det = CONFIG?.detection || {};
+  return `${gTiles([["LINE", n.line_enabled ? "เปิดอยู่" : "ปิดอยู่", n.line_configured ? "ตั้งค่า token แล้ว" : "ตอนนี้จำลองการส่ง", n.line_enabled ? "ok" : "red"],
+      ["โควตาเดือนนี้", `${n.line_quota.used}/${n.line_quota.limit}`, `กันส่งรัวไม่เกิน ${n.line_max_per_hour ?? 10} ข้อความ/ชม.`, n.line_quota.used >= n.line_quota.limit ? "red" : ""],
+      ["ไซเรนอัตโนมัติ", `${det.siren_delay_sec ?? 30} วิ`, "เฉพาะผู้บุกรุก · โหมดไม่อยู่บ้าน · ยกเลิกได้ด้วย PIN"]])}
+  <div class="grid-2">
     <section class="card"><div class="card-h">${ic("message")}<h2>แจ้งเตือน LINE</h2><span class="act chip ${n.line_configured ? "lv-OK" : "lv-NORMAL"}">${n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span></div>
       <div class="card-b">
         <div class="sw-row"><div class="txt"><b>ส่งเข้า LINE</b><span>LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีแจ้งเตือนเข้ามือถือ · ปิดต้องใส่ PIN</span></div><label class="switch"><input type="checkbox" id="sw-line" ${n.line_enabled ? "checked" : ""} ${own ? "" : "disabled"} aria-label="ส่งเข้า LINE"><span></span></label></div>

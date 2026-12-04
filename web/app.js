@@ -385,8 +385,33 @@ const incRow = (i) => `<li><a class="inc" href="#/incidents/${i.id}">${thumb(i)}
   <div class="m"><span>${sourceLabel(i.source)}</span><time>${fDay(i.started_at)} ${fT(i.started_at)}</time><span>${i.event_count} เหตุย่อย</span><span>${ST[i.status]}</span>${i.is_test ? `<span class="tag test">${ic("flask", "sm")}ฉากทดสอบ</span>` : ""}</div></div>
   <span class="go btn">ดู ${ic("chevron-right", "sm")}</span></a></li>`;
 
+/* แผ่นตัวเลขแบบกระจก (ตามแบบร่าง Summary / Health / Notifications) · [ป้าย, ค่า, คำอธิบาย, โทน] */
+const gTiles = (items) => `<div class="g-tiles">${items.map(([l, v, sub, tone]) => `<div class="card g-tile ${tone ? "t-" + tone : ""}"><div class="l">${l}</div><div class="v num">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ""}</div>`).join("")}</div>`;
+let PREVIEW = null;
 function pageIncidents() {
   const fb = (key, val, label) => `<button class="fbtn" type="button" data-f="${key}" data-v="${val}" aria-pressed="${String(F[key]) === String(val)}">${label}</button>`;
+  const sel = PREVIEW && LIST.find((i) => i.id === PREVIEW.id) ? PREVIEW : null, canAct = ME.role !== "viewer";
+  const tone = (lv) => (lv === "INTRUDER" ? "red" : lv === "SUSPICIOUS" ? "amber" : lv === "FAIL_SAFE" ? "purple" : "grey");
+  const vlmEv = sel && [...(sel.events || [])].reverse().find((e) => e.vlm_text);
+  const preview = sel ? `<section class="card g-prev" aria-labelledby="h-prev">
+      <div class="card-h"><h2 id="h-prev">${esc(title(sel))}</h2>${lvChip(sel.level)}</div>
+      <div class="card-b stack">
+        ${thumb(sel)}
+        <div class="small muted">${fDay(sel.started_at)} ${fT(sel.started_at)} · ${esc(SRC[sel.source] || sel.source)} · ${ST[sel.status]} · ${sel.event_count} เหตุย่อย${sel.is_test ? " · ฉากทดสอบ" : ""}</div>
+        ${vlmEv ? `<div class="g-note"><b>คำอธิบายจาก VLM</b><p>${esc(vlmEv.vlm_text)}</p></div>` : `<div class="g-note"><b>คำอธิบายจาก VLM</b><p class="muted">ไม่มีผล VLM ในเหตุนี้</p></div>`}
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          ${canAct && sel.status === "open" ? `<button class="btn primary" type="button" data-ack-id="${sel.id}">${ic("check", "sm")}รับทราบเหตุการณ์</button>` : ""}
+          <a class="btn" href="#/incidents/${sel.id}">${ic("eye", "sm")}ดูหลักฐานและไทม์ไลน์</a>
+        </div>
+      </div></section>` : `<section class="card g-prev"><div class="card-b"><p class="muted">เลือกเหตุการณ์ทางซ้ายเพื่อดูรายละเอียด</p></div></section>`;
+  const glassList = LIST.length ? `<div class="g-events">
+    <section class="card g-evlist" aria-label="รายการเหตุการณ์"><ul>${LIST.map((i) => `<li><a class="g-ev g-${tone(i.level)}${sel && sel.id === i.id ? " on" : ""}" href="#/incidents/${i.id}" data-preview="${i.id}">
+      <div><b>${esc(title(i))}</b><div class="small muted">${fDay(i.started_at)} ${fHM(i.started_at)} · ${ST[i.status]}${i.is_test ? " · ทดสอบ" : ""}</div></div>${lvChip(i.level)}</a></li>`).join("")}</ul></section>
+    ${preview}</div>` : "";
+  return `${gTiles([["เหตุการณ์ตามตัวกรอง", LIST.length, `${F.days === 1 ? "วันนี้" : F.days + " วัน"}`], ["ยังไม่ปิด", LIST.filter((i) => i.status !== "closed").length, "ต้องตรวจสอบ", LIST.some((i) => i.status === "open" && i.level === "INTRUDER") ? "red" : ""], ["ผู้บุกรุก", LIST.filter((i) => i.level === "INTRUDER").length, "ปีนหรือข้ามรั้ว"], ["ระบบขัดข้อง", LIST.filter((i) => i.level === "FAIL_SAFE").length, "กล้องหลุด / ถูกบัง"]])}
+  ${pageIncidentsTable(fb, glassList)}`;
+}
+function pageIncidentsTable(fb, glassList) {
   return `
   <div class="filters" role="toolbar" aria-label="ตัวกรอง">
     ${fb("level", "", "ทุกระดับ")}${["SUSPICIOUS", "INTRUDER", "FAIL_SAFE"].map((k) => fb("level", k, LV[k].th)).join("")}
@@ -394,8 +419,9 @@ function pageIncidents() {
     <span class="fsep"></span>${fb("days", 1, "วันนี้")}${fb("days", 7, "7 วัน")}${fb("days", 30, "30 วัน")}
     ${ME.role === "owner" ? `<a class="btn" href="${API}/reports/export.csv?days=${F.days}" style="margin-left:auto">${ic("download")}ส่งออก CSV</a>` : ""}
   </div>
-  <section class="card">
-    ${LIST.length ? `<ul class="inc-list only-sm">${LIST.map(incRow).join("")}</ul><div class="tbl-wrap hide-sm"><table class="tbl">
+  ${glassList}
+  <details class="card g-table" ${LIST.length ? "" : "open"}><summary>ดูแบบตาราง · ผลตรวจของเจ้าของบ้าน</summary>
+    ${LIST.length ? `<div class="tbl-wrap"><table class="tbl">
       <thead><tr><th>ภาพ</th><th>เรื่อง</th><th>ระดับ</th><th class="hide-m">แหล่ง</th><th>เริ่ม</th><th class="hide-m">เหตุย่อย</th><th>สถานะ</th><th class="hide-m">ผลตรวจของเจ้าของบ้าน</th></tr></thead>
       <tbody>${LIST.map((i) => `<tr>
         <td>${thumb(i)}</td>
@@ -406,7 +432,7 @@ function pageIncidents() {
         <td class="hide-m">${i.verdict ? VERDICT[i.verdict] + (i.verdict_reason ? ` · ${REASON[i.verdict_reason]}` : "") : i.resolution === "known_person" ? "ผู้อยู่อาศัย" : `<span class="muted">รอติดป้าย</span>`}</td></tr>`).join("")}</tbody>
     </table></div>` : `<div class="empty empty-art-state"><img src="assets/empty-safe.webp" alt=""><span>ไม่มีเหตุการณ์ตามตัวกรองนี้</span></div>`}
     <div class="card-b small muted" style="border-top:1px solid var(--line)">แสดง ${LIST.length} เรื่อง · เหตุระดับปกติไม่สร้างเรื่องในรายการนี้ (นับไว้ในหน้าสรุปผล)</div>
-  </section>`;
+  </details>`;
 }
 
 const EVC = { SUSPICIOUS: "var(--amber)", INTRUDER: "var(--red)", FAIL_SAFE: "var(--purple)", NORMAL: "var(--grey)" };
@@ -469,7 +495,13 @@ function pageSummary() {
   const s = SUMMARY; if (!s) return `<div class="loading">กำลังโหลด…</div>`;
   const n = (ch, st) => s.notifications.filter((x) => x.channel === ch && (!st || st.includes(x.status))).reduce((a, x) => a + x.count, 0);
   const behColor = (b) => (["fence_cross", "climbing"].includes(b) ? "var(--red)" : ["camera_offline", "camera_blocked", "pipeline_down", "vlm_down", "device_offline", "disk_low"].includes(b) ? "var(--purple)" : "var(--amber)");
+  const sum = (k) => s.days.reduce((a, d) => a + d[k], 0), total = sum("SUSPICIOUS") + sum("INTRUDER") + sum("FAIL_SAFE");
+  const sent = n("line", ["sent", "dry_run"]), tried = sent + n("line", ["failed"]);
   return `
+  ${gTiles([["เหตุการณ์ทั้งหมด", total, "7 วันที่ผ่านมา"], ["ผู้บุกรุก", sum("INTRUDER"), "ปีนหรือข้ามรั้ว", sum("INTRUDER") ? "red" : ""],
+    ["ส่ง LINE สำเร็จ", tried ? `${Math.round((sent / tried) * 100)}%` : "–", `${sent} จาก ${tried} ข้อความ`], ["ระบบขัดข้อง", sum("FAIL_SAFE"), "กล้องหลุด / ถูกบัง", sum("FAIL_SAFE") ? "purple" : ""]])}
+  <section class="card g-types"><div class="card-h"><h2>เหตุการณ์ตามระดับ</h2><span class="act small muted">ระดับปกติบันทึกไว้ ${s.normal_events} ครั้ง ไม่สร้างเรื่อง</span></div>
+    <div class="card-b"><ul class="g-rows">${[["SUSPICIOUS", "น่าสงสัย · วนเวียน, หมวก/ปิดหน้า"], ["INTRUDER", "ผู้บุกรุก · ปีน/ข้ามรั้ว"], ["FAIL_SAFE", "ระบบขัดข้อง · กล้องหลุด/ถูกบัง"]].map(([k, t]) => `<li><span>${t}</span>${lvChip(k).replace(LV[k].th, String(sum(k)))}</li>`).join("")}</ul></div></section>
   <div class="filters"><span class="small muted">7 วันล่าสุด · ข้อมูลจากฐานข้อมูลจริง${S.demo ? " (มีข้อมูลสาธิตย้อนหลัง)" : ""}</span></div>
   <div class="grid-2">
     <section class="card"><div class="card-h"><h2>เหตุการณ์ต่อวัน</h2><span class="act small muted">รวม ${s.days.reduce((a, d) => a + d.SUSPICIOUS + d.INTRUDER + d.FAIL_SAFE, 0)} เรื่อง</span></div>
@@ -522,7 +554,14 @@ function pageHealth() {
   const row = (n, max) => { const c = by(n); return `<tr><td class="t">${COMP[n]}</td><td>${chip(stale(c, max))}</td><td class="num">${esc(met(c))}</td><td class="num muted">${c.age_s != null ? `${c.age_s} วินาทีที่แล้ว` : "–"}</td></tr>`; };
   const grp = (t, icon, rows, desc) => `<section class="card"><div class="card-h">${ic(icon)}<h2>${t}</h2><span class="act small muted">${desc}</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>ส่วนประกอบ</th><th>สถานะ</th><th>ค่าที่วัดได้</th><th>เห็นล่าสุด</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   const ext = (name, ok, txt) => `<tr><td class="t">${name}</td><td>${ok ? `<span class="chip lv-OK">${ic("circle-check")}พร้อม</span>` : `<span class="chip lv-NORMAL">${ic("info")}ยังไม่ตั้งค่า</span>`}</td><td colspan="2">${txt}</td></tr>`;
-  return `<div class="grid-2">
+  const st = (n, max) => stale(by(n), max), okTxt = (x) => (x === "ok" ? "ปกติ" : x === "unknown" ? "ยังไม่เคยรายงาน" : x === "degraded" ? "ช้ากว่าปกติ" : "ขาดการติดต่อ");
+  const tile = (name, x, sub) => [name, okTxt(x), sub, x === "ok" ? "ok" : x === "unknown" ? "" : x === "degraded" ? "amber" : "red"];
+  const cam = by("cam:front");
+  return `${gTiles([tile("กล้องหน้าบ้าน", st("cam:front", 30), cam.age_s != null ? `ล่าสุด ${cam.age_s} วินาทีที่แล้ว` : "รอสัญญาณ"),
+      tile("ตัวตรวจจับ + VLM", st("pipeline", 30) === "ok" && st("vlm", 60) === "ok" ? "ok" : st("pipeline", 30) === "ok" ? "degraded" : st("pipeline", 30), "YOLO + Qwen3-VL"),
+      tile("ตู้ควบคุมไซเรน", st("esp32", 15), h.siren_box_ok ? "ไซเรนภายนอกพร้อม" : "ใช้ไซเรนกล้องสำรอง"),
+      ["LINE", h.line_configured ? "พร้อมส่ง" : "จำลอง", `โควตา ${h.line_quota.used}/${h.line_quota.limit}`, h.line_configured ? "ok" : ""]])}
+  <div class="grid-2">
     ${grp("ทางภาพ", "video", row("cam:front", 30) + row("pipeline", 30) + row("vlm", 60), h.vision_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
     ${grp("ตู้ควบคุมไซเรน", "radio", row("esp32", 15), h.siren_box_ok ? "ใช้ได้" : "ใช้ไม่ได้")}
     ${grp("เครื่องแม่ข่าย", "server", row("disk", 120) + row("db", 120), "")}
@@ -653,6 +692,11 @@ function bind(root) {
   root.querySelectorAll("[data-logout]").forEach((b) => (b.onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
   root.querySelectorAll("button[data-f][data-v]").forEach((b) => (b.onclick = () => { F[b.dataset.f] = b.dataset.f === "days" ? +b.dataset.v : b.dataset.v; load(); }));
   const ack = root.querySelector("[data-ack]"); if (ack) ack.onclick = () => act(`/incidents/${DETAIL.id}/ack`);
+  root.querySelectorAll("[data-preview]").forEach((a) => (a.onclick = (e) => {
+    if (innerWidth <= 900) return; // จอเล็กไปหน้ารายละเอียดเลย
+    e.preventDefault();
+    api(`/incidents/${a.dataset.preview}`).then((d) => { PREVIEW = d; render(); }).catch(showErr);
+  }));
   root.querySelectorAll("[data-ack-id]").forEach((b) => (b.onclick = () => api(`/incidents/${b.dataset.ackId}/ack`, { method: "POST", body: {} }).then(load).catch(showErr)));
   const res = root.querySelector("[data-resolve]"); if (res) res.onclick = () => act(`/incidents/${DETAIL.id}/resolve`);
   root.querySelectorAll("[data-verdict]").forEach((b) => (b.onclick = () => act(`/incidents/${DETAIL.id}/feedback`, { verdict: b.dataset.verdict, reason: b.dataset.verdict === "false_positive" ? DETAIL.verdict_reason || null : null })));
@@ -751,7 +795,11 @@ async function load() {
       for (const x of det) { const e = x && [...(x.events || [])].reverse().find((ev) => ev.vlm_text); if (e) { LAST_VLM = { inc: x, ev: e }; break; } }
     }
     else if (p === "incidents" && arg) DETAIL = await api(`/incidents/${arg}`);
-    else if (p === "incidents") LIST = (await api(`/incidents?days=${F.days}${F.level ? `&level=${F.level}` : ""}${F.status ? `&status=${F.status}` : ""}`)).items;
+    else if (p === "incidents") {
+      LIST = (await api(`/incidents?days=${F.days}${F.level ? `&level=${F.level}` : ""}${F.status ? `&status=${F.status}` : ""}`)).items;
+      const want = LIST.find((i) => i.id === PREVIEW?.id) || LIST.find((i) => i.status === "open") || LIST[0];
+      PREVIEW = want ? await api(`/incidents/${want.id}`).catch(() => null) : null;
+    }
     else if (p === "summary") SUMMARY = await api("/stats/summary?days=7");
     else if (p === "reports") { [QUALITY, HEALTH] = await Promise.all([api("/stats/quality?days=7"), api("/health")]); }
     else if (p === "health") HEALTH = await api("/health");
