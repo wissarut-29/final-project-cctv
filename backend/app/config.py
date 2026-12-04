@@ -27,7 +27,10 @@ class Settings:
     demo_mode = _bool("DEMO_MODE", "1")
     demo_password = os.getenv("DEMO_PASSWORD", "demo1234")
     demo_pin = os.getenv("DEMO_PIN", "246810")
-    web_dir = Path(os.getenv("WEB_DIR", str(ROOT / "web")))
+    web_dir = Path(os.getenv("WEB_DIR", str(ROOT / "web")))            # หน้าเว็บ JS เดิม (เก็บไว้ที่ /classic/ และเป็นที่อยู่ของ web/samples)
+    # หน้าเว็บ React (frontend/dist) · ถ้ายังไม่ได้ build หรือตั้ง UI=classic จะใช้หน้าเว็บเดิมที่ /
+    ui_dist = Path(os.getenv("UI_DIST", str(ROOT / "frontend" / "dist")))
+    ui = os.getenv("UI", "react")
 
 
 settings = Settings()

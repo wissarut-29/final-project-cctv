@@ -184,5 +184,11 @@ async def ws_endpoint(ws: WebSocket):
 
 
 # ต้องลงทะเบียนท้ายสุด: path อื่นที่ไม่ใช่ /api, /internal, /ws ส่งหน้าเว็บ
-if settings.web_dir.exists():
+if (settings.web_dir / "samples").exists():
+    app.mount("/samples", StaticFiles(directory=settings.web_dir / "samples"), name="samples")  # ไฟล์ตัวอย่างใช้ทั้งสองหน้าเว็บ
+if settings.ui == "react" and (settings.ui_dist / "index.html").exists():
+    if settings.web_dir.exists():
+        app.mount("/classic", StaticFiles(directory=settings.web_dir, html=True), name="classic")  # หน้าเว็บเดิมไว้เทียบ
+    app.mount("/", StaticFiles(directory=settings.ui_dist, html=True), name="web")
+elif settings.web_dir.exists():
     app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
