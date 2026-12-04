@@ -47,7 +47,7 @@
 }
 
 @layer components {
-  .card { @apply bg-card rounded-[28px]; }
+  .card { @apply bg-card rounded-[28px] min-w-0; }
   .card-pad { @apply p-5; }
   .btn { @apply inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-full font-medium bg-canvas text-ink border border-line cursor-pointer transition-colors hover:bg-card2 no-underline whitespace-nowrap; }
   .btn-solid { @apply bg-solid text-solid-ink border-solid hover:opacity-90 hover:bg-solid; }

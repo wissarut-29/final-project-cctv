@@ -209,7 +209,7 @@ export function Shell({ route, children }: { route: string; children: ReactNode 
             <BellMenu />
             <div className="lg:hidden"><UserMenu /></div>
           </header>
-          <main id="content" tabIndex={-1} className="flex flex-col gap-4 outline-none">{children}</main>
+          <main id="content" tabIndex={-1} className="flex flex-col gap-4 outline-none min-w-0">{children}</main>
         </div>
       </div>
       <nav className="lg:hidden fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-[28px] bg-canvas/95 backdrop-blur p-2 shadow-xl border border-line" aria-label="เมนูหลัก">
