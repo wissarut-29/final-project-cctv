@@ -1,8 +1,11 @@
 /* แดชบอร์ดตามภาพอ้างอิง smart home: ภาพกล้องใหญ่ + ป้ายลอย | รายการเหตุที่ต้องดู
    แถวการ์ดอุปกรณ์ (ไซเรน, ตู้ควบคุม, โหมด) | กราฟรายชั่วโมง + VLM | ตัวเลขวันนี้ · ข้อมูลทั้งหมดจากระบบจริง */
+import { useEffect } from "react";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { ChevronRight, DoorOpen, House, Lightbulb, Lock } from "lucide-react";
 import { api } from "../lib/api";
+import { buildDevices } from "../lib/devices";
+import { TONE } from "../components/NetworkMap";
 import { MODES, SRC, ST, title } from "../lib/labels";
 import { daysToQuotaReset, fDay, fHM, hourNow, mmss, secsLeft } from "../lib/time";
 import { useData } from "../lib/useData";
@@ -31,6 +34,8 @@ export function Dashboard() {
     const go = async (p: string | null) => setS(await api("/mode", { method: "PUT", body: { mode: k, pin: p } }));
     if (k === "home") pin("เปลี่ยนเป็นโหมดอยู่บ้าน", "ลดการป้องกัน: ไม่เปิดไซเรน แจ้งเฉพาะผู้บุกรุก · ต้องใส่ PIN", go); else go(null).catch(showErr);
   };
+  const [hd, reloadH] = useData(() => api("/health"));
+  useEffect(() => { const t = setInterval(reloadH, 10_000); return () => clearInterval(t); }, [reloadH]);
   const ack = (id: number) => api(`/incidents/${id}/ack`, { method: "POST", body: {} }).catch(showErr);
   const top = d?.open.find((i) => i.status === "open") || d?.open[0];
   const t = S.today, nowH = hourNow();
@@ -41,7 +46,8 @@ export function Dashboard() {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       {/* ภาพกล้องใหญ่ */}
-      <section className="lg:col-span-2 relative" aria-label={front?.name || "กล้องหน้าบ้าน"}>
+      <section className="lg:col-span-2 flex flex-col gap-4" aria-label={front?.name || "กล้องหน้าบ้าน"}>
+        <div className="relative">
         <CameraFeed cam={front} o={{ rounded: "rounded-[28px]", pills: <>
           <span className="pill-glass">{front?.name || "กล้องหน้าบ้าน"}</span>
           <span className="pill-glass"><Lightbulb size={14} />LED {S.spotlight ? "เปิด" : "ปิด"}</span>
@@ -49,6 +55,8 @@ export function Dashboard() {
           {pend && <span className="pill-glass text-[#9a5b00] num">ไซเรนใน {mmss(secsLeft(pend))}</span>}
         </> }} />
         <a href="#/cameras" className="pill-glass absolute right-3 bottom-3 z-20 no-underline">ดูกล้องทั้งหมด <ChevronRight size={14} /></a>
+        </div>
+        {hd && <DeviceStrip h={hd} S={S} />}
       </section>
 
       {/* เหตุการณ์ที่ต้องดู (แบบรายการ Rooms) */}
@@ -141,5 +149,27 @@ export function Dashboard() {
         <div className="card p-5"><QuotaBar used={S.line_quota.used} limit={S.line_quota.limit} /><p className="text-[12px] text-muted mt-2">เริ่มรอบใหม่ใน {daysToQuotaReset()} วัน · <a href="#/settings/notify">ตั้งค่า</a></p></div>
       </Tiles></div>
     </div>
+  );
+}
+
+/* แถบอุปกรณ์: สถานะย่อของทุกอุปกรณ์ (ชุดเดียวกับผังหน้าสุขภาพ) · กดแล้วไปหน้าสุขภาพพร้อมเลือกอุปกรณ์นั้น */
+function DeviceStrip({ h, S }: { h: any; S: any }) {
+  const { devs } = buildDevices(h, S);
+  const bad = devs.filter((d) => d.st === "down" || d.st === "degraded");
+  const open = (id: string) => { sessionStorage.setItem("health.sel", id); location.hash = "#/health"; };
+  return (
+    <section className="card p-5" aria-label="สถานะอุปกรณ์">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <b className="text-[17px]">{bad.length ? `อุปกรณ์มีปัญหา ${bad.length} ชิ้น` : "ทุกอุปกรณ์ทำงานปกติ"}</b>
+        <a href="#/health" className="text-[13px] text-muted no-underline hover:underline inline-flex items-center">ดูผังระบบ <ChevronRight size={14} /></a>
+      </div>
+      <div className="flex flex-wrap gap-2">{devs.map((d) => (
+        <button key={d.id} type="button" onClick={() => open(d.id)} title={d.chip} aria-label={`${d.name}: ${d.chip}`}
+          className={`row-item !py-2 !px-3 flex items-center gap-2 hover:bg-card2 ${d.st === "down" ? "ring-2 ring-red/60" : ""}`}>
+          <img src={d.img} alt="" className={`size-8 object-contain ${d.st === "down" && d.id !== "siren" ? "grayscale opacity-60" : ""}`} />
+          <span className="text-sm font-medium">{d.short}</span>
+          <span className="size-2 rounded-full" style={{ background: TONE[d.st] }} />
+        </button>))}</div>
+    </section>
   );
 }
