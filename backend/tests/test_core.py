@@ -389,6 +389,25 @@ def test_change_password(c):
     c.post("/api/v1/auth/password", json={"current": "new-pass-12345", "new": "pw-test-1234"})  # คืนค่าให้เทสต์อื่น
 
 
+def test_change_pin(c):
+    url = "/api/v1/auth/pin"
+    assert c.post(url, json={"current": "111111", "new": "730195"}).status_code == 403  # PIN เดิมผิด
+    assert c.post(url, json={"current": "246810", "new": "123456"}).status_code == 422  # เรียงต่อกัน
+    assert c.post(url, json={"current": "246810", "new": "999999"}).status_code == 422  # ซ้ำกันทั้งหมด
+    assert c.post(url, json={"current": "246810", "new": "246810"}).status_code == 422  # ซ้ำ PIN เดิม
+    assert c.post(url, json={"current": "246810", "new": "730195"}).status_code == 200
+    set_mode(c, "away")
+    assert set_mode(c, "home", pin="246810").status_code == 403  # PIN เดิมใช้ไม่ได้แล้ว
+    assert set_mode(c, "home", pin="730195").status_code == 200
+    assert c.post(url, json={"current": "730195", "new": "246810"}).status_code == 200  # คืนค่าให้เทสต์อื่น
+    from app.db import SessionLocal
+    from app.models import User
+    with SessionLocal() as db:  # ล้างตัวนับ PIN ผิดที่เกิดในเทสต์นี้
+        u = db.query(User).filter_by(username="owner").one()
+        u.failed_pin_count, u.pin_locked_until = 0, None
+        db.commit()
+
+
 class _FakeWS:
     def __init__(self):
         self.sent, self.closed = [], None
