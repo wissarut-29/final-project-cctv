@@ -1,4 +1,5 @@
 /* สุขภาพระบบ: ผังบ้านมีเส้นเคลื่อนไหว + แผ่นสถานะ 4 ช่อง + ตารางส่วนประกอบจาก heartbeat */
+import { useEffect } from "react";
 import { api } from "../lib/api";
 import { COMP } from "../lib/labels";
 import { useData } from "../lib/useData";
@@ -10,7 +11,9 @@ const ST_TH: Record<string, [string, string]> = { ok: ["ปกติ", "bg-acc-t
 
 export function Health() {
   const { S } = useApp();
-  const [h] = useData(() => api("/health"));
+  const [h, reload] = useData(() => api("/health"));
+  // heartbeat หายเงียบไม่มีเหตุการณ์สดมาเตือน จึงโหลดใหม่ทุก 10 วิ ให้ผังเปลี่ยนสีทันอุปกรณ์หลุด
+  useEffect(() => { const t = setInterval(reload, 10_000); return () => clearInterval(t); }, [reload]);
   if (!h) return <Loading />;
   const by = (n: string) => h.components.find((c: any) => c.component === n) || {};
   const stale = (c: any, max: number) => (c.status === "ok" && c.age_s != null && c.age_s > max ? "down" : c.status || "unknown");
