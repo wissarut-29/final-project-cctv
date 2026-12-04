@@ -39,7 +39,7 @@ function tbMenu() {
   if (MENU === "user") {
     return `<div class="tb-menu tb-user-menu" role="menu" aria-label="เมนูผู้ใช้">
       <div class="tb-menu-h"><span class="avatar" aria-hidden="true">${esc(initial(ME.display_name))}</span><span><b>${esc(ME.display_name)}</b><br><span class="small muted">${esc(ME.username)} · ${{ owner: "เจ้าของ", member: "สมาชิก", viewer: "ผู้ชม" }[ME.role]}</span></span></div>
-      ${ME.role !== "viewer" ? `<button class="tb-item" role="menuitem" type="button" data-pw>${ic("key", "sm")}เปลี่ยนรหัสผ่าน</button>` : ""}
+      ${ME.role !== "viewer" ? `<button class="tb-item" role="menuitem" type="button" data-pw>${ic("key", "sm")}เปลี่ยนรหัสผ่าน</button><button class="tb-item" role="menuitem" type="button" data-pin-change>${ic("lock", "sm")}เปลี่ยน PIN</button>` : ""}
       ${ME.role === "owner" ? `<a class="tb-item" role="menuitem" href="#/settings/users">${ic("settings", "sm")}จัดการผู้ใช้</a>` : ""}
       <button class="tb-item" role="menuitem" type="button" data-theme-toggle>${ic(THEME === "dark" ? "sun" : "moon", "sm")}${THEME === "dark" ? "ใช้ธีมสว่าง" : "ใช้ธีมมืด"}</button>
       <button class="tb-item danger-txt" role="menuitem" type="button" data-logout>${ic("log-out", "sm")}ออกจากระบบ</button></div>`;
@@ -72,6 +72,7 @@ function bindTopbar(root) {
   root.querySelectorAll("[data-theme-toggle]").forEach((b) => (b.onclick = () => setTheme(THEME === "dark" ? "light" : "dark")));
   root.querySelectorAll(".tb-menu a").forEach((a) => a.addEventListener("click", () => { MENU = null; }));
   const pw = root.querySelector("[data-pw]"); if (pw) pw.onclick = () => { MENU = null; redrawTools(); passwordModal(); };
+  const pc = root.querySelector("[data-pin-change]"); if (pc) pc.onclick = () => { MENU = null; redrawTools(); pinChangeModal(); };
   root.querySelectorAll(".tb-menu [data-logout]").forEach((b) => (b.onclick = async () => { MENU = null; await api("/auth/logout", { method: "POST" }).catch(() => {}); ME = null; WS?.close(); location.hash = "#/login"; render(); }));
 }
 document.addEventListener("click", (e) => { if (MENU && !e.target.closest(".menu-wrap")) { MENU = null; redrawTools(); } });
@@ -81,6 +82,29 @@ setInterval(() => {
   const iso = new Date(nowMs()).toISOString();
   document.querySelectorAll("[data-tb-time]").forEach((e) => (e.textContent = fT(iso)));
 }, 1000);
+
+/* เปลี่ยน PIN ตัวเอง · ใส่ PIN เดิม (ผิดนับรวมการล็อก 5 ครั้ง) · PIN ใหม่ 6 หลัก ห้ามเรียง/ซ้ำ (ตรวจซ้ำที่เซิร์ฟเวอร์) */
+function pinChangeModal() {
+  const m = document.getElementById("modal");
+  const pinInput = (id, label, ac) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="input num" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="${ac}" required></div>`;
+  m.innerHTML = `<div class="modal-bg"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pc-h" id="pc-form">
+    <h2 id="pc-h">เปลี่ยน PIN</h2>
+    ${pinInput("pc-cur", "PIN เดิม", "current-password")}${pinInput("pc-new", "PIN ใหม่ (ตัวเลข 6 หลัก)", "new-password")}${pinInput("pc-new2", "ยืนยัน PIN ใหม่", "new-password")}
+    <p class="err-msg" role="alert"></p>
+    <p class="small muted">PIN ใช้ยืนยันก่อนเปลี่ยนเป็นโหมดอยู่บ้าน ยกเลิกหรือปิดไซเรน และแก้ค่าที่ลดการป้องกัน · ห้ามเลขเรียงหรือเลขซ้ำ · ใส่ PIN เดิมผิด 5 ครั้งจะล็อก 15 นาที</p>
+    <div class="row"><button class="btn" type="button" data-pc-cancel style="flex:1">ยกเลิก</button><button class="btn primary" type="submit" style="flex:1">เปลี่ยน PIN</button></div>
+  </form></div>`;
+  const f = m.querySelector("#pc-form"), msg = f.querySelector(".err-msg");
+  f.querySelector("#pc-cur").focus();
+  f.querySelector("[data-pc-cancel]").onclick = () => (m.innerHTML = "");
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const cur = f.querySelector("#pc-cur").value, n1 = f.querySelector("#pc-new").value, n2 = f.querySelector("#pc-new2").value;
+    if (n1 !== n2) { msg.textContent = "PIN ใหม่ทั้งสองช่องไม่ตรงกัน"; return; }
+    try { await api("/auth/pin", { method: "POST", body: { current: cur, new: n1 } }); m.innerHTML = ""; toast({ app: "sys", title: "เปลี่ยน PIN แล้ว", body: "ครั้งถัดไปให้ใช้ PIN ใหม่" }); }
+    catch (err) { msg.textContent = err.message; }
+  };
+}
 
 function passwordModal() {
   const m = document.getElementById("modal");

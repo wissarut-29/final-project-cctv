@@ -15,8 +15,8 @@ from .enums import BEHAVIOR_TH, LEVEL_TH, SOURCE_TH
 from .models import AuthSession, Event, Incident, ModeLog, NotificationLog, User
 from .pipeline_in import push_status
 from .runtime import rt
-from .schemas import FeedbackIn, LoginIn, ModeIn, NotifySettingsIn, PasswordIn, PinIn
-from .security import LOCK_AFTER, hash_secret, lock_time, token_id, verify_secret
+from .schemas import FeedbackIn, LoginIn, ModeIn, NotifySettingsIn, PasswordIn, PinChangeIn, PinIn
+from .security import LOCK_AFTER, hash_secret, lock_time, token_id, verify_secret, weak_pin
 from .services import (audit, build_status, current_mode, get_setting, incident_dict, line_quota_used, paths_ok,
                        set_setting, siren_off)
 from .timeutil import BKK, bkk_day_start, iso, now
@@ -72,6 +72,22 @@ def change_password(body: PasswordIn, request: Request, user: User = Depends(cur
         if s.id != keep:
             s.revoked_at = now()
     audit(db, user.id, "auth.password_change", ip=client_ip(request))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/auth/pin")
+def change_pin(body: PinChangeIn, request: Request, user: User = Depends(require_role("owner", "member")),
+               db: Session = Depends(get_db)):
+    """เปลี่ยน PIN ตัวเอง · ต้องใส่ PIN เดิม (ผิดนับรวมกับการล็อก 5 ครั้ง / 15 นาที) · ห้าม PIN ง่าย · ไม่เก็บค่า PIN ลง log"""
+    check_pin(db, user, body.current, request, "auth.pin_change")
+    bad = weak_pin(body.new)
+    if bad:
+        raise err(422, "WEAK_PIN", bad)
+    if body.new == body.current:
+        raise err(422, "SAME_PIN", "PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม")
+    user.pin_hash = hash_secret(body.new)
+    audit(db, user.id, "auth.pin_change", ip=client_ip(request))
     db.commit()
     return {"ok": True}
 
