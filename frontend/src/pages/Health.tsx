@@ -50,9 +50,9 @@ export function Health() {
       lines: [met(by("esp32")), ago(by("esp32")), "รับคำสั่งทาง Wi-Fi (MQTT)", "ไฟบนฝา: ไฟเลี้ยง · Wi-Fi · MQTT · ไซเรน"] },
     { id: "siren", name: "ไซเรน 12V", short: S.siren ? "ไซเรนดัง!" : "ไซเรน", img: "health/siren.webp", x: 1176, y: 440, st: sirenS, chip: S.siren ? "กำลังดัง" : espS === "ok" ? "พร้อม" : "ไม่ทราบ",
       lines: [S.siren ? "ไซเรนกำลังทำงาน" : "เงียบ รอคำสั่ง", "ต่อสายไฟจากรีเลย์ในตู้ควบคุม", h.siren_box_ok ? "" : "ตู้ขาดการติดต่อ: ใช้ไซเรนกล้องสำรอง"].filter(Boolean) },
-    { id: "cloud", name: "อินเทอร์เน็ต", short: "อินเทอร์เน็ต", img: "health/cloud.webp", x: 1275, y: 66, st: lineS, chip: h.line_configured ? "ใช้ส่ง LINE" : "จำลองการส่ง",
+    { id: "cloud", name: "อินเทอร์เน็ต", short: "อินเทอร์เน็ต", img: "health/cloud.webp", x: 1280, y: 176, below: true, st: lineS, chip: h.line_configured ? "ใช้ส่ง LINE" : "จำลองการส่ง",
       lines: ["ทางออกไปบริการ LINE", "ระบบยังไม่ได้วัดสถานะเน็ตโดยตรง"] },
-    { id: "phone", name: "มือถือเจ้าของบ้าน (LINE)", short: "LINE", img: "health/phone.webp", x: 1440, y: 92, st: lineS, chip: h.line_configured ? "พร้อมส่ง" : "จำลองการส่ง",
+    { id: "phone", name: "มือถือเจ้าของบ้าน (LINE)", short: "LINE", img: "health/phone.webp", x: 1515, y: 290, below: true, st: lineS, chip: h.line_configured ? "พร้อมส่ง" : "จำลองการส่ง",
       lines: [`โควตาเดือนนี้ ${h.line_quota.used}/${h.line_quota.limit}`, "รับแจ้งเตือนน่าสงสัยและผู้บุกรุก"] },
   ];
   // ทิศของเส้น = ทิศข้อมูล: ภาพ กล้อง→เราเตอร์→แม่ข่าย · แจ้งเตือน เราเตอร์→เน็ต→มือถือ · คำสั่ง ตู้→ไซเรน
@@ -82,9 +82,9 @@ export function Health() {
   return (
     <>
       <NetworkMap devs={devs} links={links} wifi={wifi} overlay={overlay} sel={cur?.id ?? null} onSel={setSel}>
-        <div className="absolute left-3 top-3 sm:left-5 sm:top-5 max-w-[60%] rounded-2xl bg-white/85 text-[#121417] backdrop-blur px-3 py-2 sm:px-4 sm:py-3 shadow-sm pointer-events-none">
-          <b className="flex items-center gap-2 text-[15px] sm:text-lg"><span className="size-2.5 rounded-full" style={{ background: allOk ? TONE.ok : TONE.down }} />{allOk ? "ระบบทำงานครบทุกส่วน" : "มีบางส่วนต้องตรวจ"}</b>
-          <span className="hidden sm:inline text-[13px] text-[#4b5563]">คลิกป้ายบนอุปกรณ์เพื่อดูรายละเอียดด้านล่าง</span>
+        <div className="nm-summary absolute left-[2%] bottom-[3%] max-w-[46%] rounded-2xl bg-white/88 text-[#121417] backdrop-blur px-[1.1em] py-[.7em] shadow-sm pointer-events-none">
+          <b className="flex items-center gap-2 text-[1.2em]"><span className="size-2.5 rounded-full" style={{ background: allOk ? TONE.ok : TONE.down }} />{allOk ? "ระบบทำงานครบทุกส่วน" : "มีบางส่วนต้องตรวจ"}</b>
+          <span className="text-[.9em] text-[#4b5563]">คลิกป้ายบนอุปกรณ์เพื่อดูรายละเอียดด้านล่าง</span>
         </div>
       </NetworkMap>
 

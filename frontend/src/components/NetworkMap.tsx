@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Minus, TriangleAlert, X } from "lucide-react";
 
 export type St = "ok" | "degraded" | "down" | "unknown" | "idle";
-export type Dev = { id: string; name: string; short: string; img: string; x: number; y: number; st: St; chip: string; lines: ReactNode[] };
+export type Dev = { id: string; name: string; short: string; img: string; x: number; y: number; st: St; chip: string; lines: ReactNode[]; below?: boolean };
 export type Link = { id: string; pts: [number, number][]; st: St; kind: "cable" | "power"; active?: boolean; brk?: [number, number] };
 export type Wifi = { from: [number, number]; to: [number, number]; st: St };
 
@@ -114,7 +114,9 @@ export function NetworkMap({ devs, links, wifi, overlay, sel, onSel, children }:
   };
   return (
     <section className="card overflow-hidden p-0 nm-stage" aria-label="ผังอุปกรณ์ในระบบ">
-      <div ref={box} className="relative w-full select-none" style={{ aspectRatio: `${W}/${H}` }} onMouseMove={move} onMouseLeave={() => setTilt({ x: 0, y: 0 })}>
+      {/* nm-box = กรอบที่เห็น · nm-canvas = ภาพเต็มอัตราส่วนเดิม (จอแคบจะขยายและเลื่อนให้บ้านเต็มกรอบ ทุกชั้นขยายไปด้วยกัน) */}
+      <div ref={box} className="nm-box relative w-full select-none overflow-hidden" onMouseMove={move} onMouseLeave={() => setTilt({ x: 0, y: 0 })}>
+        <div className="nm-canvas">
         <div className="nm-tilt absolute inset-0" style={{ transform: `rotateX(${-tilt.y * 5}deg) rotateY(${tilt.x * 6}deg) scale(1.02)` }}>
           <img src="health/house.webp" alt="ภาพบ้านแสดงตำแหน่งกล้อง เครื่องแม่ข่าย เราเตอร์ ตู้ควบคุม ไซเรน และมือถือ" className="absolute inset-0 size-full object-cover pointer-events-none" draggable={false} />
           <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 size-full pointer-events-none" aria-hidden>
@@ -126,7 +128,7 @@ export function NetworkMap({ devs, links, wifi, overlay, sel, onSel, children }:
           <div className="absolute inset-0 nm-float" onClick={(e) => { if (e.target === e.currentTarget) onSel(null); }}>
             {devs.map((d) => (
               <button key={d.id} type="button" aria-label={`${d.name}: ${d.chip}`} aria-pressed={sel === d.id} data-st={d.st}
-                className="nm-badge absolute"
+                className={`nm-badge absolute ${d.below ? "nm-below" : ""}`}
                 style={{ left: `${(d.x / W) * 100}%`, top: `${(d.y / H) * 100}%` }}
                 onClick={() => onSel(sel === d.id ? null : d.id)}>
                 <span className="nm-badge-ico" style={{ background: TONE[d.st] }}>{ICON[d.st]}</span>
@@ -135,6 +137,7 @@ export function NetworkMap({ devs, links, wifi, overlay, sel, onSel, children }:
               </button>
             ))}
           </div>
+        </div>
         </div>
         {children}
       </div>
