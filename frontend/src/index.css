@@ -15,6 +15,7 @@
   --acc: #13794b; --acc-ink: #ffffff; --acc-tint: #e1f1e8;
   --amber: #9a5b00; --amber-tint: #fff1d9; --red: #c22b2b; --red-tint: #fde5e5;
   --purple: #6941c6; --purple-tint: #eee8fb; --grey: #626872; --grey-tint: #e8eaed;
+  --ch-amber: #9a5b00; --ch-purple: #6941c6; --ch-red: #c22b2b; /* สีกราฟ: ซ้อนลำดับ น่าสงสัย → ขัดข้อง → ผู้บุกรุก (แดงไม่ติดส้ม) */
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -23,6 +24,8 @@
   --acc: #4fc38c; --acc-ink: #05140c; --acc-tint: #15301f;
   --amber: #eaa23c; --amber-tint: #33270f; --red: #f27373; --red-tint: #3a1b1b;
   --purple: #ab8ff2; --purple-tint: #271d3d; --grey: #a0a6b0; --grey-tint: #23272d;
+  /* สีกราฟโหมดมืด: เข้มกว่าสีข้อความหนึ่งขั้น ให้อยู่ในช่วงความสว่างที่อ่านแยกได้ (ตรวจด้วย validate_palette แล้ว) */
+  --ch-amber: #d48a22; --ch-purple: #9a7be6; --ch-red: #e35d5d;
   color-scheme: dark;
 }
 
