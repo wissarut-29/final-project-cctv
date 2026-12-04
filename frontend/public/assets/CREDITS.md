@@ -31,3 +31,9 @@
 - `mode-home-room.webp` — ห้องนั่งเล่นโทนเทา (ภาพเรนเดอร์ 3 มิติ) · Prydumano Design · [Unsplash](https://unsplash.com/photos/vIbxvHj9m9g) · ใช้ที่ปุ่มโหมด "อยู่บ้าน"
 - `mode-away-door.webp` — ประตูไม้สีเข้มกับต้นไม้ · Zac Gudakov · [Unsplash](https://unsplash.com/photos/2mQLRLqN2vA) · ใช้ที่ปุ่มโหมด "ไม่อยู่บ้าน"
 - `health-house-wall.webp` — กำแพงบ้านสีขาวกับต้นไม้ (Mint House, Kashan) · Mahdi Naserinejad · [Unsplash](https://unsplash.com/photos/mddMlWsDuWs) · ใช้เป็นภาพหัวหน้าสุขภาพระบบ
+
+## ภาพผังระบบหน้าสุขภาพ (เพิ่ม 4 ธันวาคม 2569)
+
+- โฟลเดอร์ `public/health/`: `house.webp` (บ้านตัดหลังคา) และภาพอุปกรณ์แยก `camera`, `server`, `router`, `controlbox`, `siren`, `cloud`, `phone`
+- ที่มา: ผู้ใช้สร้างด้วยเครื่องมือสร้างภาพ AI จาก prompt ที่ร่างร่วมกัน แล้วส่งมาในแชต · ไม่มีโลโก้หรือข้อความ
+- ดัดแปลง: ตัดขอบโปร่งใส ย่อภาพอุปกรณ์เหลือด้านยาว 320 px และบันทึกเป็น WebP ด้วย Pillow
