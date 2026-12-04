@@ -15,3 +15,7 @@ web/samples/*
 
 # รายงาน critique ของ impeccable (เก็บในเครื่อง)
 .impeccable/
+
+# หน้าเว็บ React: build ใหม่ด้วย npm run build ใน frontend/
+frontend/dist/
+frontend/node_modules/
