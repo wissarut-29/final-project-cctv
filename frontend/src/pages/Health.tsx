@@ -1,24 +1,33 @@
-/* สุขภาพระบบ: ผังบ้าน 2.5D เป็นตัวเด่น (ป้ายสถานะบนภาพ) → คลิกอุปกรณ์ดูรายละเอียดใต้ภาพ · ปุ่ม "ดูทุกส่วน" เปิดตาราง heartbeat เต็ม */
-import { useEffect, useState } from "react";
+/* สุขภาพระบบ: ผังบ้าน 2.5D เป็นตัวเด่น · heartbeat สดเต้นบนผัง (คลื่นเรดาร์ + หัวใจวิ่งไปแม่ข่าย)
+   ใต้ภาพ: รายละเอียดอุปกรณ์ที่เลือก + จอคลื่นหัวใจทุกส่วน · ปุ่ม "ดูทุกส่วน" เปิดตารางเต็ม
+   สถานะทั้งหมดมาจาก useHealth() ชุดเดียวกับแดชบอร์ด ไม่คำนวณซ้ำ */
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { api } from "../lib/api";
 import { COMP } from "../lib/labels";
-import { useData } from "../lib/useData";
+import { useHealth } from "../lib/health";
 import { useApp } from "../state";
 import { Card, Loading, Note } from "../components/ui";
-import { NetworkMap, TONE, type Link, type Wifi } from "../components/NetworkMap";
-import { buildDevices, ST_TH } from "../lib/devices";
+import { NetworkMap, TONE, type Beat, type Link, type St, type Wifi } from "../components/NetworkMap";
+import { Ecg } from "../components/Ecg";
+import { ST_TH } from "../lib/devices";
+
+/* ส่วนประกอบที่ส่ง heartbeat → อุปกรณ์บนผัง + เส้นทางที่สัญญาณวิ่งไปเครื่องแม่ข่าย */
+const TO_SERVER: [number, number][] = [[612, 226], [548, 206]];
+const HB_DEV: Record<string, { dev: string; route?: [number, number][] }> = {
+  "cam:front": { dev: "cam", route: [[672, 528], [735, 508], [735, 330], [640, 292], [640, 238], ...TO_SERVER] },
+  esp32: { dev: "box", route: [[1060, 300], [650, 222], ...TO_SERVER] },
+  pipeline: { dev: "server" }, vlm: { dev: "server" }, disk: { dev: "server" }, db: { dev: "server" },
+};
+const MAX_AGE: Record<string, number> = { "cam:front": 30, pipeline: 30, vlm: 60, esp32: 15, disk: 120, db: 120 };
 
 
 export function Health() {
   const { S } = useApp();
-  const [h, reload] = useData(() => api("/health"));
+  const { health: h, dev, beats } = useHealth();
   const [sel, setSel] = useState<string | null>(() => { const v = sessionStorage.getItem("health.sel"); sessionStorage.removeItem("health.sel"); return v; });
   const [all, setAll] = useState(false);
-  // heartbeat หายเงียบไม่มีเหตุการณ์สดมาเตือน จึงโหลดใหม่ทุก 10 วิ ให้ผังเปลี่ยนสีทันอุปกรณ์หลุด
-  useEffect(() => { const t = setInterval(reload, 10_000); return () => clearInterval(t); }, [reload]);
-  if (!h) return <Loading />;
-  const { devs, by, stale, met, camS, espS, serverS, lineS } = buildDevices(h, S);
+  if (!h || !dev) return <Loading />;
+  const { devs, by, stale, met, camS, espS, serverS, lineS } = dev;
   const chip = (s: string) => <span className={`chip ${ST_TH[s]?.[1]}`}>{ST_TH[s]?.[0] || s}</span>;
   const group = (t: string, rows: [string, number][], ok?: boolean) => (
     <Card title={t} action={ok != null ? <span className={ok ? "text-acc" : "text-red"}>{ok ? "ใช้ได้" : "ใช้ไม่ได้"}</span> : null}>
@@ -37,6 +46,13 @@ export function Health() {
     { id: "pwr", pts: [[1085, 372], [1085, 420], [1150, 446], [1150, 465]], st: "ok", kind: "power", active: !!S.siren },
   ];
   const wifi: Wifi[] = [{ from: [650, 222], to: [1060, 300], st: espS }];
+  const pos = Object.fromEntries(devs.map((d) => [d.id, d]));
+  const mapBeats: Beat[] = Object.entries(HB_DEV).map(([comp, m]) => {
+    const at = (beats[comp] || []).at(-1) || 0, d = pos[m.dev];
+    return { id: comp, at, x: d.x, y: d.y + (d.below ? -40 : 40), route: m.route };
+  });
+  // ป้ายเต้นตามจังหวะล่าสุดของอุปกรณ์นั้น (แม่ข่ายรวมหลายส่วน)
+  const pulse = Object.fromEntries(devs.map((d) => [d.id, Math.max(0, ...Object.entries(HB_DEV).filter(([, m]) => m.dev === d.id).map(([c]) => (beats[c] || []).at(-1) || 0))]));
   const led = (on: boolean) => (on ? "#3ddc84" : "#ef4444");
   const overlay = (
     <svg viewBox="0 0 1672 941" className="absolute inset-0 size-full pointer-events-none" aria-hidden>
@@ -54,15 +70,15 @@ export function Health() {
 
   return (
     <>
-      <NetworkMap devs={devs} links={links} wifi={wifi} overlay={overlay} sel={cur?.id ?? null} onSel={setSel}>
+      <NetworkMap devs={devs} links={links} wifi={wifi} beats={mapBeats.filter((b) => b.route || b.id === "pipeline")} pulse={pulse} overlay={overlay} sel={cur?.id ?? null} onSel={setSel}>
         <div className="nm-summary absolute left-[2%] bottom-[3%] max-w-[46%] rounded-2xl bg-white/88 text-[#121417] backdrop-blur px-[1.1em] py-[.7em] shadow-sm pointer-events-none">
           <b className="flex items-center gap-2 text-[1.2em]"><span className="size-2.5 rounded-full" style={{ background: allOk ? TONE.ok : TONE.down }} />{allOk ? "ระบบทำงานครบทุกส่วน" : "มีบางส่วนต้องตรวจ"}</b>
           <span className="text-[.9em] text-[#4b5563]">คลิกป้ายบนอุปกรณ์เพื่อดูรายละเอียดด้านล่าง</span>
         </div>
       </NetworkMap>
 
-      <section className="card p-5" aria-live="polite" aria-label="รายละเอียดอุปกรณ์">
-        {cur ? (
+      {cur && (
+        <section className="card p-5" aria-live="polite" aria-label="รายละเอียดอุปกรณ์">
           <div className="flex flex-col sm:flex-row gap-5 sm:items-center">
             <img src={cur.img} alt="" className={`size-28 object-contain shrink-0 self-center ${cur.st === "down" && cur.id !== "siren" ? "grayscale opacity-60" : ""}`} />
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
@@ -73,15 +89,22 @@ export function Health() {
             </div>
             {sel && <button type="button" className="btn self-start" onClick={() => setSel(null)}>ปิด</button>}
           </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <b className="text-lg">ทุกอุปกรณ์ทำงานปกติ</b>
-            <div className="flex flex-wrap gap-2">{devs.map((d) => (
-              <button key={d.id} type="button" className="row-item !py-2 !px-3 flex items-center gap-2" onClick={() => setSel(d.id)}>
-                <img src={d.img} alt="" className="size-8 object-contain" /><span className="text-sm font-medium">{d.short}</span>
-                <span className="size-2 rounded-full" style={{ background: TONE[d.st] }} /></button>))}</div>
-          </div>
-        )}
+        </section>
+      )}
+
+      {/* จอคลื่นหัวใจ: 1 ยอด = heartbeat 1 ครั้งที่มาถึงจริง · เงียบเกินกำหนด = เส้นแบนแดง */}
+      <section className="card p-5" aria-label="สัญญาณชีพของระบบ">
+        <div className="flex items-center justify-between gap-2 mb-3"><b className="text-[17px]">สัญญาณชีพของระบบ</b>
+          <span className="text-[12px] text-muted">ยอดคลื่น = heartbeat ที่อุปกรณ์ส่งมา · ย้อนหลัง 60 วินาที</span></div>
+        <ul className="flex flex-col gap-1">{Object.keys(HB_DEV).map((comp) => {
+          const c = by(comp), st = stale(c, MAX_AGE[comp]) as St, mine = cur && HB_DEV[comp].dev === cur.id;
+          return (
+            <li key={comp} className={`grid grid-cols-[minmax(0,9.5rem)_1fr_auto] items-center gap-3 rounded-2xl px-3 py-1 ${mine ? "bg-card2 ring-1 ring-line" : ""}`} style={{ color: TONE[st] }}>
+              <button type="button" className="text-left text-sm font-medium text-ink truncate hover:underline" onClick={() => setSel(HB_DEV[comp].dev)}>{COMP[comp]}</button>
+              <Ecg beats={beats[comp] || []} st={st} id={comp.replace(":", "-")} />
+              <span className="text-[12px] num text-right w-24 shrink-0" style={{ color: st === "ok" ? "var(--muted)" : TONE[st] }}>
+                {st === "down" ? `ขาดสัญญาณ${c.age_s != null ? ` ${c.age_s} วิ` : ""}` : c.age_s != null ? `${c.age_s} วิที่แล้ว` : "รอสัญญาณ"}</span>
+            </li>); })}</ul>
       </section>
 
       <button type="button" className="btn self-start flex items-center gap-2" aria-expanded={all} onClick={() => setAll(!all)}>

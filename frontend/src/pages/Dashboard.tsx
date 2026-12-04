@@ -1,10 +1,9 @@
 /* แดชบอร์ดตามภาพอ้างอิง smart home: ภาพกล้องใหญ่ + ป้ายลอย | รายการเหตุที่ต้องดู
    แถวการ์ดอุปกรณ์ (ไซเรน, ตู้ควบคุม, โหมด) | กราฟรายชั่วโมง + VLM | ตัวเลขวันนี้ · ข้อมูลทั้งหมดจากระบบจริง */
-import { useEffect } from "react";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { ChevronRight, DoorOpen, House, Lightbulb, Lock } from "lucide-react";
 import { api } from "../lib/api";
-import { buildDevices } from "../lib/devices";
+import { useHealth } from "../lib/health";
 import { TONE } from "../components/NetworkMap";
 import { MODES, SRC, ST, title } from "../lib/labels";
 import { daysToQuotaReset, fDay, fHM, hourNow, mmss, secsLeft } from "../lib/time";
@@ -34,8 +33,6 @@ export function Dashboard() {
     const go = async (p: string | null) => setS(await api("/mode", { method: "PUT", body: { mode: k, pin: p } }));
     if (k === "home") pin("เปลี่ยนเป็นโหมดอยู่บ้าน", "ลดการป้องกัน: ไม่เปิดไซเรน แจ้งเฉพาะผู้บุกรุก · ต้องใส่ PIN", go); else go(null).catch(showErr);
   };
-  const [hd, reloadH] = useData(() => api("/health"));
-  useEffect(() => { const t = setInterval(reloadH, 10_000); return () => clearInterval(t); }, [reloadH]);
   const ack = (id: number) => api(`/incidents/${id}/ack`, { method: "POST", body: {} }).catch(showErr);
   const top = d?.open.find((i) => i.status === "open") || d?.open[0];
   const t = S.today, nowH = hourNow();
@@ -56,7 +53,7 @@ export function Dashboard() {
         </> }} />
         <a href="#/cameras" className="pill-glass absolute right-3 bottom-3 z-20 no-underline">ดูกล้องทั้งหมด <ChevronRight size={14} /></a>
         </div>
-        {hd && <DeviceStrip h={hd} S={S} />}
+        <DeviceStrip />
       </section>
 
       {/* เหตุการณ์ที่ต้องดู (แบบรายการ Rooms) */}
@@ -152,9 +149,15 @@ export function Dashboard() {
   );
 }
 
+const HBMAP: Record<string, string> = { "cam:front": "cam", esp32: "box", pipeline: "server", vlm: "server", disk: "server", db: "server" };
+
 /* แถบอุปกรณ์: สถานะย่อของทุกอุปกรณ์ (ชุดเดียวกับผังหน้าสุขภาพ) · กดแล้วไปหน้าสุขภาพพร้อมเลือกอุปกรณ์นั้น */
-function DeviceStrip({ h, S }: { h: any; S: any }) {
-  const { devs } = buildDevices(h, S);
+function DeviceStrip() {
+  const { dev, beats } = useHealth();
+  if (!dev) return null;
+  const { devs } = dev;
+  // จุดสถานะเต้นตาม heartbeat ล่าสุดของอุปกรณ์ (ชุดเดียวกับหน้าสุขภาพ)
+  const last = (id: string) => Math.max(0, ...Object.entries(HBMAP).filter(([, v]) => v === id).map(([c]) => (beats[c] || []).at(-1) || 0));
   const bad = devs.filter((d) => d.st === "down" || d.st === "degraded");
   const open = (id: string) => { sessionStorage.setItem("health.sel", id); location.hash = "#/health"; };
   return (
@@ -168,7 +171,7 @@ function DeviceStrip({ h, S }: { h: any; S: any }) {
           className={`row-item !py-2 !px-3 flex items-center gap-2 hover:bg-card2 ${d.st === "down" ? "ring-2 ring-red/60" : ""}`}>
           <img src={d.img} alt="" className={`size-8 object-contain ${d.st === "down" && d.id !== "siren" ? "grayscale opacity-60" : ""}`} />
           <span className="text-sm font-medium">{d.short}</span>
-          <span className="size-2 rounded-full" style={{ background: TONE[d.st] }} />
+          <span key={last(d.id)} className="size-2 rounded-full nm-lub" style={{ background: TONE[d.st] }} />
         </button>))}</div>
     </section>
   );
