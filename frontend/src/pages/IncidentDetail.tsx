@@ -16,7 +16,8 @@ export function IncidentDetail({ id }: { id: number }) {
   const vlmEv = [...evs].reverse().find((e) => e.vlm_text);
   const ruleEv = [...evs].reverse().find((e) => e.policy_rule && e.level === i.level) || [...evs].reverse().find((e) => e.policy_rule);
   const canAct = me?.role !== "viewer";
-  const act = (path: string, body: any = {}) => api(path, { method: "POST", body }).then(setI).then(reload).catch(showErr);
+  // ack/resolve/feedback ตอบกลับแค่ส่วนหัวเหตุการณ์ (ไม่มี events/alarms/notifications) → ผสานกับของเดิม ห้ามแทนทั้งก้อน ไม่งั้นหน้าพัง
+  const act = (path: string, body: any = {}) => api(path, { method: "POST", body }).then((r: any) => setI((p: any) => ({ ...p, ...r }))).then(reload).catch(showErr);
   const blocked = i.behavior === "camera_blocked" || evs.some((e) => e.behavior === "camera_blocked");
   const ALARM: Record<string, (a: any) => string> = {
     siren_on: () => "ไซเรนภายนอกเปิด", siren_off: (a) => (a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : "ไซเรนดับเอง/ปิดโดยระบบ"), light_on: () => "เปิดไฟ LED ในตัวกล้อง",
