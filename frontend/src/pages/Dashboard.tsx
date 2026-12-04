@@ -102,9 +102,11 @@ export function Dashboard() {
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="เลือกโหมด">
           {([["home", House], ["away", DoorOpen]] as const).map(([k, Ic]) => (
             <button key={k} type="button" aria-pressed={S.mode === k} disabled={!canAct} onClick={() => changeMode(k)}
-              className={`rounded-3xl p-4 text-left cursor-pointer min-h-28 flex flex-col justify-between ${S.mode === k ? "bg-solid text-solid-ink" : "bg-canvas"}`}>
-              <Ic size={22} /><span><b className="block">{MODES[k].th}</b><span className="text-[12px] opacity-75">{k === "home" ? "ไม่เปิดไซเรน" : "ไซเรนหลัง 30 วิ"}</span></span>
-              {k === "home" && S.mode !== "home" && <Lock size={14} className="opacity-60" />}
+              style={{ backgroundImage: `linear-gradient(to top, rgba(10,12,14,.82), rgba(10,12,14,${S.mode === k ? ".25" : ".45"})), url('assets/${k === "home" ? "mode-home-room" : "mode-away-door"}.webp')` }}
+              className={`relative overflow-hidden rounded-3xl p-4 text-left text-white cursor-pointer min-h-32 flex flex-col justify-between bg-cover bg-center transition ${S.mode === k ? "ring-[3px] ring-acc ring-offset-2 ring-offset-card" : "grayscale-[.6] opacity-85 hover:opacity-100"}`}>
+              <span className="flex items-center justify-between"><span className="pill-glass size-9 grid place-items-center !p-0"><Ic size={18} /></span>
+                {S.mode === k ? <span className="chip bg-acc text-acc-ink">ใช้อยู่</span> : k === "home" && <Lock size={14} className="opacity-80" />}</span>
+              <span><b className="block">{MODES[k].th}</b><span className="text-[12px] opacity-85">{k === "home" ? "ไม่เปิดไซเรน" : "ไซเรนหลัง 30 วิ"}</span></span>
             </button>))}
         </div>
         <p className="text-[13px] text-muted mt-3"><b className="text-ink">ขณะนี้: {MODES[S.mode]?.th}</b> · {modeNote}<br />{S.mode === "home" ? "บันทึกเหตุ แจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน" : "แจ้งเหตุน่าสงสัยและผู้บุกรุก · เปลี่ยนเป็นอยู่บ้านต้องใส่ PIN"}</p>

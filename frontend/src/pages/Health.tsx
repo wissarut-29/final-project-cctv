@@ -27,6 +27,16 @@ export function Health() {
   );
   return (
     <>
+      <section className="card relative overflow-hidden min-h-44 bg-cover bg-center text-white flex items-end" aria-label="สรุปสุขภาพระบบ"
+        style={{ backgroundImage: "linear-gradient(100deg, rgba(10,12,14,.78) 0%, rgba(10,12,14,.35) 55%, rgba(10,12,14,.05) 100%), url('assets/health-house-wall.webp')", backgroundPosition: "center 42%" }}>
+        <div className="p-6 flex flex-col gap-3">
+          <div><b className="text-[22px] block">{h.vision_ok && h.siren_box_ok ? "ระบบทำงานครบทุกส่วน" : "มีบางส่วนต้องตรวจ"}</b>
+            <span className="text-sm opacity-85">{h.vision_ok ? "ทางภาพใช้ได้" : "ทางภาพใช้ไม่ได้"} · {h.siren_box_ok ? "ไซเรนภายนอกพร้อม" : "ตู้ควบคุมขาดการติดต่อ"}</span></div>
+          <div className="flex flex-wrap gap-2">
+            <span className="pill-glass">กล้อง {ST_TH[camS]?.[0]}</span><span className="pill-glass">AI {ST_TH[ai]?.[0]}</span><span className="pill-glass">ตู้ควบคุม {ST_TH[espS]?.[0]}</span>
+          </div>
+        </div>
+      </section>
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <div className="card p-5 flex flex-col items-center text-center"><CameraArt online={camS === "ok"} led={S.spotlight} size={92} /><b className="mt-2">กล้องหน้าบ้าน</b>{chip(camS)}<span className="text-[12px] text-muted mt-1">{cam.age_s != null ? `ล่าสุด ${cam.age_s} วินาทีที่แล้ว` : "รอสัญญาณ"}</span></div>
         <div className="card p-5 flex flex-col items-center text-center"><div className="size-[92px] grid place-items-center rounded-3xl bg-canvas text-3xl font-bold">AI</div><b className="mt-2">ตัวตรวจจับ + VLM</b>{chip(ai)}<span className="text-[12px] text-muted mt-1">YOLO + Qwen3-VL</span></div>

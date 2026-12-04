@@ -22,3 +22,12 @@
 ## สร้างภาพด้วย API
 
 วันที่ 2 ธันวาคม 2569 ตรวจพบคีย์ใน environment แต่ Image API ตอบ `credit_balance_exhausted` ว่าเครดิตคงเหลือเป็นศูนย์ จึงไม่ได้รับไฟล์ภาพจาก AI; ภาพประกอบต้นฉบับด้านบนวาดด้วย Pillow แทน และภาพหน้าเข้าสู่ระบบยังใช้ภาพ Unsplash ที่มีสิทธิ์ใช้งานตามรายการข้างต้น
+
+## ภาพจาก Unsplash (เพิ่ม 4 ธันวาคม 2569)
+
+ทุกภาพตรวจที่หน้าภาพแล้วขึ้นว่า "Free to use under the Unsplash License" (ไม่ใช่ Unsplash+) · ดัดแปลง: ย่อขนาดและบันทึกเป็น WebP คุณภาพ 78 ด้วย Pillow
+
+- `login-house.webp` — ภาพเดียวกับ `login-house-day.webp` (Pixasquare · [Unsplash](https://unsplash.com/photos/4ojhpgKpS68)) ใช้เป็นพื้นหลังหน้าเข้าสู่ระบบ
+- `mode-home-room.webp` — ห้องนั่งเล่นโทนเทา (ภาพเรนเดอร์ 3 มิติ) · Prydumano Design · [Unsplash](https://unsplash.com/photos/vIbxvHj9m9g) · ใช้ที่ปุ่มโหมด "อยู่บ้าน"
+- `mode-away-door.webp` — ประตูไม้สีเข้มกับต้นไม้ · Zac Gudakov · [Unsplash](https://unsplash.com/photos/2mQLRLqN2vA) · ใช้ที่ปุ่มโหมด "ไม่อยู่บ้าน"
+- `health-house-wall.webp` — กำแพงบ้านสีขาวกับต้นไม้ (Mint House, Kashan) · Mahdi Naserinejad · [Unsplash](https://unsplash.com/photos/mddMlWsDuWs) · ใช้เป็นภาพหัวหน้าสุขภาพระบบ
