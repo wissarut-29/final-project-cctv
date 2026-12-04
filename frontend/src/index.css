@@ -79,22 +79,37 @@
 .blink { animation: blink 1s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
 
-/* ผังระบบหน้าสุขภาพ (2.5D): เวทีมีมุมมอง · ภาพเอียงตามเมาส์ · ป้ายลอยหน้าภาพ */
-.nm-stage { perspective: 1400px; }
+/* ผังระบบหน้าสุขภาพ (2.5D): เวทีมีมุมมอง · ภาพเอียงตามเมาส์ · ป้ายลอยหน้าภาพ
+   ขนาดป้ายอิงความกว้างกรอบ (cqw) จึงไม่ล้นขอบเมื่อกรอบเล็ก */
+.nm-stage { perspective: 1400px; container-type: inline-size; }
+.nm-box { aspect-ratio: 1672 / 941; }
+.nm-canvas { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1672 / 941; }
 .nm-tilt { transform-style: preserve-3d; transition: transform .35s cubic-bezier(.2,.7,.2,1); will-change: transform; }
 .nm-float { transform: translateZ(60px); transform-style: preserve-3d; }
-@keyframes nm-bob { 50% { transform: translate(-50%, calc(-100% - 5px)); } }
+@keyframes nm-bob { 50% { translate: 0 -4px; } }
 @keyframes nm-ping { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(2.2); opacity: 0; } }
-.nm-badge { transform: translate(-50%, -100%); display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 9999px; background: rgba(255,255,255,.92);
-  color: #121417; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 18px rgba(15,23,42,.18), 0 1px 2px rgba(15,23,42,.12);
-  backdrop-filter: blur(6px); cursor: pointer; animation: nm-bob 3.2s ease-in-out infinite; transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; }
+.nm-badge { --s: clamp(15px, 1.55cqw, 22px); transform: translate(-50%, calc(-100% - .6 * var(--s))); display: inline-flex; align-items: center;
+  gap: calc(var(--s) * .3); padding: calc(var(--s) * .18) calc(var(--s) * .5) calc(var(--s) * .18) calc(var(--s) * .18); border-radius: 9999px;
+  background: rgba(255,255,255,.93); color: #121417; font-size: clamp(10px, 1cqw, 13px); line-height: 1.2; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15,23,42,.18), 0 1px 2px rgba(15,23,42,.12); backdrop-filter: blur(6px); cursor: pointer;
+  animation: nm-bob 3.2s ease-in-out infinite; transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; }
+.nm-badge.nm-below { transform: translate(-50%, calc(.6 * var(--s))); }
 .nm-badge:nth-child(2n) { animation-delay: -1.6s; }
-.nm-badge:hover, .nm-badge[aria-pressed="true"] { outline-color: currentColor; box-shadow: 0 10px 26px rgba(15,23,42,.28); }
+.nm-badge:hover, .nm-badge[aria-pressed="true"] { outline-color: currentColor; box-shadow: 0 8px 22px rgba(15,23,42,.28); }
 .nm-badge[aria-pressed="true"] { background: #121417; color: #fff; }
-.nm-badge-ico { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 9999px; color: #fff; }
-.nm-badge[data-st="down"] .nm-badge-ico { box-shadow: 0 0 0 0 rgba(239,68,68,.6); animation: nm-alarm 1.4s ease-out infinite; }
-@keyframes nm-alarm { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.6); } 100% { box-shadow: 0 0 0 12px rgba(239,68,68,0); } }
-.nm-stem { position: absolute; left: 50%; top: 100%; width: 2px; height: 14px; transform: translateX(-50%); opacity: .7; border-radius: 2px; }
+.nm-badge-ico { display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 9999px; color: #fff; flex-shrink: 0; }
+.nm-badge-ico svg { width: 62%; height: 62%; }
+.nm-badge[data-st="down"] .nm-badge-ico { animation: nm-alarm 1.4s ease-out infinite; }
+@keyframes nm-alarm { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.6); } 100% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
+.nm-stem { position: absolute; left: 50%; top: 100%; width: 2px; height: calc(.6 * var(--s)); transform: translateX(-50%); opacity: .7; border-radius: 2px; }
+.nm-below .nm-stem { top: auto; bottom: 100%; }
+.nm-summary { font-size: clamp(11px, 1.05cqw, 14px); }
 .nm-siren-on { animation: nm-ping 1s ease-out infinite; }
-@media (max-width: 639px) { .nm-badge { font-size: 0; gap: 0; padding: 3px; } .nm-badge-ico { width: 18px; height: 18px; } .nm-stem { height: 8px; } }
+/* กรอบแคบ (มือถือ): ขยายภาพ 118% เลื่อนซ้าย เว้นขอบบนให้ป้าย ตัดสนามด้านซ้ายบางส่วน ให้บ้านเด่น · ป้ายเหลือแค่ไอคอน */
+@container (max-width: 560px) {
+  .nm-box { aspect-ratio: 100 / 73; background: #eceef1; }
+  .nm-canvas { width: 118%; left: -15%; top: 9%; }
+  .nm-badge { --s: 20px; font-size: 0; gap: 0; padding: 2px; }
+  .nm-summary { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .nm-tilt { transition: none; } .nm-badge { animation: none !important; } }
