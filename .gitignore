@@ -19,3 +19,7 @@ web/samples/*
 # หน้าเว็บ React: build ใหม่ด้วย npm run build ใน frontend/
 frontend/dist/
 frontend/node_modules/
+
+# รหัส MQTT (สร้างด้วย mosquitto_passwd ดู firmware/esp32/README.md) และรหัส Wi-Fi/LINE ของ ESP32
+mosquitto/passwd
+firmware/esp32/aiids_box/secrets.h

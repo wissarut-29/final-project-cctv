@@ -35,7 +35,7 @@ export const ZK: Record<string, { th: string; min: number; color: string }> = {
 };
 export const DAYS = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
 export const SRC_TYPE: Record<string, string> = { url: "URL (ภาพหรือวิดีโอ)", sample: "ไฟล์ในเครื่อง (web/samples)", go2rtc: "สตรีมจาก go2rtc", demo: "ภาพจำลอง (ไม่มีกล้องจริง)" };
-export const ACT_TH: Record<string, string> = { siren_on: "ไซเรนเปิด", siren_off: "ไซเรนปิด", light_on: "ไฟ LED กล้องเปิด", siren_pending: "เริ่มนับถอยหลังไซเรน", siren_cancel: "ยกเลิกไซเรน", vlm_timeout: "VLM ไม่ตอบ" };
+export const ACT_TH: Record<string, string> = { siren_on: "ไซเรนเปิด", siren_off: "ไซเรนปิด", light_on: "ไฟ LED กล้องเปิด", siren_pending: "เริ่มนับถอยหลังไซเรน", siren_cancel: "ยกเลิกไซเรน", vlm_timeout: "VLM ไม่ตอบ", siren_noack: "ตู้ควบคุมไม่ตอบคำสั่งไซเรน" };
 export const SRC_TH2: Record<string, string> = { policy: "ระบบตัดสิน", user: "ผู้ใช้", system: "ระบบ", test: "ทดสอบ", vlm: "VLM", mode: "เปลี่ยนโหมด" };
 export const title = (i: { behavior: string }) => BEH[i.behavior] || i.behavior;
 export const BOXC: Record<string, string> = { INTRUDER: "#FF5A5A", SUSPICIOUS: "#F4B740", NORMAL: "#C9D3CE" };
