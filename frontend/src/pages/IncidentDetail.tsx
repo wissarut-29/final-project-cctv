@@ -20,8 +20,9 @@ export function IncidentDetail({ id }: { id: number }) {
   const act = (path: string, body: any = {}) => api(path, { method: "POST", body }).then((r: any) => setI((p: any) => ({ ...p, ...r }))).then(reload).catch(showErr);
   const blocked = i.behavior === "camera_blocked" || evs.some((e) => e.behavior === "camera_blocked");
   const ALARM: Record<string, (a: any) => string> = {
-    siren_on: () => "ไซเรนภายนอกเปิด", siren_off: (a) => (a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : "ไซเรนดับเอง/ปิดโดยระบบ"), light_on: () => "เปิดไฟ LED ในตัวกล้อง",
+    siren_on: () => "ไซเรนภายนอกเปิด", siren_off: (a) => (a.source === "user" ? "ปิดไซเรนโดยผู้ใช้ (ใส่ PIN)" : a.source === "local" ? "ปิดไซเรนด้วยปุ่มในตู้ควบคุม" : "ไซเรนดับเอง/ปิดโดยระบบ"), light_on: () => "เปิดไฟ LED ในตัวกล้อง",
     siren_pending: () => "เริ่มนับถอยหลังไซเรน 30 วินาที", vlm_timeout: () => "VLM ไม่ตอบในเวลาที่กำหนด",
+    siren_noack: () => "ตู้ควบคุมไม่ตอบคำสั่งไซเรน (ส่งซ้ำครบแล้ว)",
     siren_cancel: (a) => (a.source === "vlm" ? "ยกเลิกไซเรน: VLM ว่าไม่ใช่การบุกรุก" : a.source === "mode" ? "ยกเลิกไซเรน: เปลี่ยนเป็นโหมดอยู่บ้าน" : "ยกเลิกไซเรนโดยผู้ใช้ (ใส่ PIN)"),
   };
   const acts = [

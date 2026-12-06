@@ -1,5 +1,5 @@
 # ระบบจริงแบบย่อ: PostgreSQL + Backend (FastAPI ส่งหน้าเว็บเอง)
-# ส่วนที่ยังไม่อยู่ในไฟล์นี้ (สเปก §16): mqtt, go2rtc, pipeline, hook, caddy, janitor, cloudflared
+# ส่วนที่ยังไม่อยู่ในไฟล์นี้ (สเปก §16): go2rtc, pipeline, hook, caddy, janitor, cloudflared
 name: smarthome
 
 networks:
@@ -19,8 +19,21 @@ services:
     env_file: ./env/api.env
     networks: [core]
     ports: ["127.0.0.1:8000:8000"]   # เปิดเฉพาะในเครื่อง · ภายนอกเข้าผ่าน Caddy / tailscale serve / cloudflared
-    depends_on: { db: { condition: service_healthy } }
+    depends_on: { db: { condition: service_healthy }, mqtt: { condition: service_started } }
+    restart: unless-stopped
+
+  # MQTT broker ของตู้ควบคุม ESP32 · เปิดพอร์ต 1883 ให้ ESP32 ใน LAN · ต้องสร้าง mosquitto/passwd ก่อน (firmware/esp32/README.md)
+  mqtt:
+    image: eclipse-mosquitto:2
+    networks: [core]
+    ports: ["1883:1883"]
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ./mosquitto/passwd:/mosquitto/config/passwd:ro
+      - mqttdata:/mosquitto/data
     restart: unless-stopped
 
 volumes:
   pgdata: {}
+  mqttdata: {}

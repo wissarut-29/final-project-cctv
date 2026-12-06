@@ -31,6 +31,10 @@ class Settings:
     # หน้าเว็บ React (frontend/dist) · ถ้ายังไม่ได้ build หรือตั้ง UI=classic จะใช้หน้าเว็บเดิมที่ /
     ui_dist = Path(os.getenv("UI_DIST", str(ROOT / "frontend" / "dist")))
     ui = os.getenv("UI", "react")
+    # ตู้ควบคุม ESP32 ผ่าน MQTT (esp32_link.py) · ว่าง = ปิด
+    mqtt_url = os.getenv("MQTT_URL", "")
+    esp32_ack_timeout_sec = float(os.getenv("ESP32_ACK_TIMEOUT_SEC", "2"))
+    esp32_max_retry = int(os.getenv("ESP32_MAX_RETRY", "3"))
 
 
 settings = Settings()

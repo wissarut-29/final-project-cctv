@@ -109,6 +109,9 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(notify_system(back)))
     if settings.demo_mode:
         tasks.append(asyncio.create_task(virtual_devices()))
+    if settings.mqtt_url:
+        from . import esp32_link
+        tasks.append(asyncio.create_task(esp32_link.run()))
     yield
     for t in tasks:
         t.cancel()
