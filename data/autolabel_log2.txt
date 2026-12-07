@@ -1,0 +1,41 @@
+﻿[skip broken] helmet_0142.jpg: cannot identify image file 'C:\\Users\\Admin\\Desktop\\ระบบตรวจจับผู้บุกรุกด้วยปัญญาประดิษฐ์\\Helmet\\helmet_0142.jpg'
+[skip broken] helmet_0145.jpg: cannot identify image file 'C:\\Users\\Admin\\Desktop\\ระบบตรวจจับผู้บุกรุกด้วยปัญญาประดิษฐ์\\Helmet\\helmet_0145.jpg'
+[Helmet] 97/1200  4.21s/img  boxes={'person': 58, 'helmet': 52, 'masked_face': 11, 'parcel_foodbag': 1, 'motorcycle': 43}
+[Helmet] 147/1200  4.11s/img  boxes={'person': 129, 'helmet': 90, 'masked_face': 26, 'parcel_foodbag': 1, 'motorcycle': 94}
+[Helmet] 197/1200  4.07s/img  boxes={'person': 228, 'helmet': 129, 'masked_face': 30, 'parcel_foodbag': 1, 'motorcycle': 164}
+[Helmet] 247/1200  4.04s/img  boxes={'person': 319, 'helmet': 162, 'masked_face': 32, 'parcel_foodbag': 1, 'motorcycle': 223}
+[Helmet] 297/1200  3.97s/img  boxes={'person': 405, 'helmet': 172, 'masked_face': 34, 'parcel_foodbag': 1, 'motorcycle': 261}
+[Helmet] 347/1200  3.98s/img  boxes={'person': 490, 'helmet': 206, 'masked_face': 39, 'parcel_foodbag': 1, 'motorcycle': 311}
+[Helmet] 397/1200  4.01s/img  boxes={'person': 549, 'helmet': 255, 'masked_face': 47, 'parcel_foodbag': 2, 'motorcycle': 369}
+[Helmet] 447/1200  4.02s/img  boxes={'person': 626, 'helmet': 282, 'masked_face': 62, 'parcel_foodbag': 4, 'motorcycle': 429}
+[warn] helmet_1451.jpg: Expecting ',' delimiter: line 1 column 5024 (char 5023)
+[Helmet] 498/1200  4.15s/img  boxes={'person': 699, 'helmet': 325, 'masked_face': 66, 'parcel_foodbag': 5, 'motorcycle': 479}
+[warn] helmet_1648.jpg: Expecting ',' delimiter: line 1 column 5047 (char 5046)
+[Helmet] 549/1200  4.45s/img  boxes={'person': 822, 'helmet': 402, 'masked_face': 91, 'parcel_foodbag': 10, 'motorcycle': 608}
+[warn] helmet_1839.jpg: Expecting ',' delimiter: line 1 column 4647 (char 4646)
+[warn] helmet_1864.jpg: Expecting ',' delimiter: line 1 column 4994 (char 4993)
+[Helmet] 601/1200  4.60s/img  boxes={'person': 899, 'helmet': 441, 'masked_face': 101, 'parcel_foodbag': 14, 'motorcycle': 682}
+[warn] helmet_1970.jpg: Expecting ',' delimiter: line 294 column 6 (char 5546)
+[warn] helmet_2036.jpg: Expecting ',' delimiter: line 1 column 4646 (char 4645)
+[Helmet] 653/1200  4.79s/img  boxes={'person': 1046, 'helmet': 528, 'masked_face': 145, 'parcel_foodbag': 20, 'motorcycle': 778}
+[warn] helmet_2136.jpg: Expecting ',' delimiter: line 1 column 4616 (char 4615)
+[Helmet] 704/1200  4.83s/img  boxes={'person': 1136, 'helmet': 600, 'masked_face': 169, 'parcel_foodbag': 20, 'motorcycle': 815}
+[warn] helmet_2264.jpg: Expecting ',' delimiter: line 1 column 5026 (char 5025)
+[Helmet] 755/1200  4.90s/img  boxes={'person': 1229, 'helmet': 684, 'masked_face': 202, 'parcel_foodbag': 23, 'motorcycle': 877}
+[warn] helmet_2427.jpg: Expecting ',' delimiter: line 1 column 5066 (char 5065)
+[Helmet] 806/1200  4.94s/img  boxes={'person': 1317, 'helmet': 746, 'masked_face': 228, 'parcel_foodbag': 25, 'motorcycle': 917}
+[warn] helmet_2602.jpg: Expecting ',' delimiter: line 1 column 5193 (char 5192)
+[Helmet] 857/1200  4.99s/img  boxes={'person': 1410, 'helmet': 837, 'masked_face': 274, 'parcel_foodbag': 36, 'motorcycle': 982}
+[warn] helmet_2686.jpg: Expecting ',' delimiter: line 1 column 4774 (char 4773)
+[warn] helmet_2736.jpg: Expecting ',' delimiter: line 1 column 4677 (char 4676)
+[Helmet] 909/1200  5.07s/img  boxes={'person': 1504, 'helmet': 900, 'masked_face': 283, 'parcel_foodbag': 38, 'motorcycle': 1037}
+[Helmet] 959/1200  5.08s/img  boxes={'person': 1587, 'helmet': 971, 'masked_face': 296, 'parcel_foodbag': 40, 'motorcycle': 1090}
+[Helmet] 1009/1200  5.04s/img  boxes={'person': 1669, 'helmet': 1036, 'masked_face': 313, 'parcel_foodbag': 42, 'motorcycle': 1138}
+[Helmet] 1059/1200  5.07s/img  boxes={'person': 1788, 'helmet': 1159, 'masked_face': 381, 'parcel_foodbag': 46, 'motorcycle': 1192}
+[warn] helmet_3405.jpg: Expecting ',' delimiter: line 1 column 5023 (char 5022)
+[warn] helmet_3440.jpg: Expecting ',' delimiter: line 1 column 4650 (char 4649)
+[Helmet] 1111/1200  5.21s/img  boxes={'person': 1904, 'helmet': 1283, 'masked_face': 466, 'parcel_foodbag': 66, 'motorcycle': 1242}
+[warn] helmet_3502.jpg: Expecting ',' delimiter: line 1 column 4820 (char 4819)
+[warn] helmet_3627.jpg: Expecting ',' delimiter: line 1 column 4651 (char 4650)
+[Helmet] 1163/1200  5.29s/img  boxes={'person': 2025, 'helmet': 1385, 'masked_face': 520, 'parcel_foodbag': 77, 'motorcycle': 1274}
+[Helmet] done 1137 images in 6010s  boxes={'person': 2076, 'helmet': 1466, 'masked_face': 566, 'parcel_foodbag': 81, 'motorcycle': 1305}

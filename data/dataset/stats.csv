@@ -1,0 +1,11 @@
+﻿split,images,person,helmet,masked_face,parcel_foodbag,motorcycle
+train,5258,12482,1015,659,139,4819
+val,1127,2552,225,122,31,1013
+test,1127,2616,302,181,40,1080
+
+source_folder,total,train,val,test
+Person,3000,2100,450,450
+Helmet,1184,829,178,177
+face_covered,199,139,30,30
+parcel_foodbag,202,141,30,31
+Motorcycle,2927,2049,439,439

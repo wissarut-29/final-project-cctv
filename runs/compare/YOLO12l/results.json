@@ -1,0 +1,50 @@
+{
+  "model": "YOLO12l",
+  "weights": "yolo12l.pt",
+  "train_seconds": 8717.9,
+  "epochs": 50,
+  "max_precision": 0.75572,
+  "max_recall": 0.58214,
+  "max_map50": 0.64736,
+  "max_map50_95": 0.44585,
+  "min_box_loss": 0.79309,
+  "min_val_box_loss": 1.00725,
+  "test_precision": 0.7140309616328055,
+  "test_recall": 0.5892200984423829,
+  "test_map50": 0.6769094569969966,
+  "test_map50_95": 0.4808821281714162,
+  "test_map50_95_per_class": {
+    "person": 0.5969,
+    "helmet": 0.5012,
+    "masked_face": 0.3173,
+    "parcel_foodbag": 0.4081,
+    "motorcycle": 0.5809
+  },
+  "test_ms_per_image": 11.71,
+  "test_inference_ms": 9.68,
+  "test_fps": 85.4,
+  "hyp": {
+    "epochs": 50,
+    "imgsz": 640,
+    "batch": 8,
+    "optimizer": "AdamW",
+    "lr0": 0.001,
+    "cos_lr": true,
+    "patience": 100,
+    "workers": 4,
+    "seed": 42,
+    "deterministic": false,
+    "amp": true
+  },
+  "aug": {
+    "scale": 0.5,
+    "fliplr": 0.5,
+    "degrees": 0.0,
+    "translate": 0.1,
+    "hsv_h": 0.015,
+    "hsv_s": 0.7,
+    "hsv_v": 0.4,
+    "mosaic": 1.0,
+    "close_mosaic": 10
+  }
+}

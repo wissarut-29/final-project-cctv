@@ -1,0 +1,13 @@
+# Python 3.11 + NVIDIA GPU (CUDA 12.4)
+# ติดตั้ง torch ก่อน:  pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+ultralytics==8.4.215
+opencv-python==5.0.0.93
+numpy==2.4.6
+pandas==3.0.5
+pillow==12.3.0
+openpyxl==3.1.5
+python-docx==1.2.0
+lap==0.5.14
+# ใช้เฉพาะตอนสร้างชุดข้อมูลใหม่ (scripts/prepare_dataset.py)
+# roboflow
+# pyyaml

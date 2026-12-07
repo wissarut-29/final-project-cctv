@@ -1,0 +1,50 @@
+{
+  "model": "YOLOv8l",
+  "weights": "yolov8l.pt",
+  "train_seconds": 6275.3,
+  "epochs": 50,
+  "max_precision": 0.79183,
+  "max_recall": 0.61773,
+  "max_map50": 0.68207,
+  "max_map50_95": 0.46929,
+  "min_box_loss": 0.68763,
+  "min_val_box_loss": 0.99505,
+  "test_precision": 0.7118448102101008,
+  "test_recall": 0.5930879745670341,
+  "test_map50": 0.6853465112465835,
+  "test_map50_95": 0.4827712182243378,
+  "test_map50_95_per_class": {
+    "person": 0.6048,
+    "helmet": 0.5086,
+    "masked_face": 0.3325,
+    "parcel_foodbag": 0.3887,
+    "motorcycle": 0.5793
+  },
+  "test_ms_per_image": 10.64,
+  "test_inference_ms": 8.55,
+  "test_fps": 94.0,
+  "hyp": {
+    "epochs": 50,
+    "imgsz": 640,
+    "batch": 8,
+    "optimizer": "AdamW",
+    "lr0": 0.001,
+    "cos_lr": true,
+    "patience": 100,
+    "workers": 4,
+    "seed": 42,
+    "deterministic": false,
+    "amp": true
+  },
+  "aug": {
+    "scale": 0.5,
+    "fliplr": 0.5,
+    "degrees": 0.0,
+    "translate": 0.1,
+    "hsv_h": 0.015,
+    "hsv_s": 0.7,
+    "hsv_v": 0.4,
+    "mosaic": 1.0,
+    "close_mosaic": 10
+  }
+}

@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------
+# GitHub เก็บเฉพาะโค้ด เอกสาร และผลการทดลองที่เป็นตัวเลข (json/csv)
+# ภาพ วิดีโอ และน้ำหนักโมเดล เก็บเป็น zip ใน Google Drive (ดู README.md)
+# ---------------------------------------------------------------
+
+# Python / ระบบ
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.env
+.claude/
+Thumbs.db
+desktop.ini
+~$*
+
+# ไฟล์ใหญ่ทุกที่
+*.pt
+*.zip
+*.mp4
+*.avi
+
+# ภาพดิบแยกตามแหล่ง -> raw_sources.zip
+/Motorcycle/
+/Person/
+/Helmet/
+/parcel_foodbag/
+/face_covered/
+
+# โมเดลตั้งต้น (ดาวน์โหลดใหม่จาก Ultralytics ได้)
+/weights/
+
+# data: เก็บเฉพาะ config + สถิติ + log
+/data/*
+!/data/dataset/
+/data/dataset/*
+!/data/dataset/data.yaml
+!/data/dataset/stats.csv
+!/data/*.txt
+/data/run_experiments_log.txt
+
+# runs: เก็บเฉพาะตัวเลขผลการเทรน (ภาพกราฟ + น้ำหนัก -> Drive)
+/runs/*
+!/runs/compare/
+/runs/compare/*/*
+!/runs/compare/*/results.json
+!/runs/compare/*/results.csv
+!/runs/compare/*/args.yaml
+!/runs/compare/*/train_seconds.txt
+
+# results: เก็บเฉพาะ summary*.json (วิดีโอ/ภาพผลลัพธ์ -> Drive)
+/results/**
+!/results/**/
+!/results/**/summary*.json
