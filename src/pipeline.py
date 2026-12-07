@@ -182,6 +182,25 @@ class Pipeline:
     def _assoc(self, pbox, objects):
         return {cn for b, cn, s, _ in objects if overlap(b, pbox) > 0.5}
 
+    def observe(self, tracks: dict, persons, objects, frame, vt: float):
+        """อัปเดต track ของทุกคนในเฟรมนี้ (ใช้ร่วมกันทั้งการทดลองและโหมดรันสด src/live.py)"""
+        for b, _, s, tid in persons:
+            if tid is None:
+                continue
+            tr = tracks.setdefault(tid, Track(tid, vt))
+            tr.last_t, tr.n = vt, tr.n + 1
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            bh = b[3] - b[1]
+            # ปีน = ทั้งตัวเลื่อนขึ้น (ขอบบนและขอบล่างขึ้นพร้อมกัน) โดยที่ความสูงคนไม่หดลง
+            # - คนเดินห่างกล้อง: ขอบล่างขึ้นแต่กรอบเล็กลง
+            # - คนนั่งขยับขา: ขอบล่างกระพือขึ้นลงแต่ขอบบนแทบไม่ขยับ
+            rises = [min(c[1] - b[3], c[3] - b[1]) for c in tr.centers if bh >= 0.75 * c[2]]
+            if rises:
+                tr.max_rise = max(tr.max_rise, max(rises))
+            tr.centers.append((cx, b[3], bh, b[1]))
+            tr.objs |= self._assoc(b, objects)
+            tr.frames.append((frame.copy(), b))
+
     def _vlm_call(self, tr, H):
         frames = [f for f, _ in tr.frames]
         boxes = [b for _, b in tr.frames]
@@ -228,22 +247,7 @@ class Pipeline:
             t1 = time.perf_counter()
             t_yolo += t1 - T0
             persons, objects = self._split(r)
-            for b, _, s, tid in persons:
-                if tid is None:
-                    continue
-                tr = tracks.setdefault(tid, Track(tid, vt))
-                tr.last_t, tr.n = vt, tr.n + 1
-                cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-                bh = b[3] - b[1]
-                # ปีน = ทั้งตัวเลื่อนขึ้น (ขอบบนและขอบล่างขึ้นพร้อมกัน) โดยที่ความสูงคนไม่หดลง
-                # - คนเดินห่างกล้อง: ขอบล่างขึ้นแต่กรอบเล็กลง
-                # - คนนั่งขยับขา: ขอบล่างกระพือขึ้นลงแต่ขอบบนแทบไม่ขยับ
-                rises = [min(c[1] - b[3], c[3] - b[1]) for c in tr.centers if bh >= 0.75 * c[2]]
-                if rises:
-                    tr.max_rise = max(tr.max_rise, max(rises))
-                tr.centers.append((cx, b[3], bh, b[1]))
-                tr.objs |= self._assoc(b, objects)
-                tr.frames.append((frame.copy(), b))
+            self.observe(tracks, persons, objects, frame, vt)
             # เรียก VLM เฉพาะคนที่ใหญ่สุด max_vlm_tracks คน
             big = sorted([p for p in persons if p[3] is not None],
                          key=lambda p: -(p[0][2] - p[0][0]) * (p[0][3] - p[0][1]))[: self.max_vlm_tracks]
