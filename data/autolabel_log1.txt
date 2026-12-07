@@ -1,0 +1,10 @@
+﻿[face_covered] 50/200  4.07s/img  boxes={'person': 63, 'helmet': 2, 'masked_face': 58, 'parcel_foodbag': 0, 'motorcycle': 1}
+[face_covered] 100/200  4.35s/img  boxes={'person': 158, 'helmet': 7, 'masked_face': 167, 'parcel_foodbag': 1, 'motorcycle': 1}
+[warn] face_covered_130.jpg: Expecting ',' delimiter: line 1 column 5077 (char 5076)
+[face_covered] 151/200  4.90s/img  boxes={'person': 285, 'helmet': 22, 'masked_face': 314, 'parcel_foodbag': 1, 'motorcycle': 1}
+[face_covered] done 199 images in 928s  boxes={'person': 335, 'helmet': 23, 'masked_face': 367, 'parcel_foodbag': 1, 'motorcycle': 1}
+[parcel_foodbag] 50/202  4.02s/img  boxes={'person': 49, 'helmet': 22, 'masked_face': 7, 'parcel_foodbag': 24, 'motorcycle': 0}
+[parcel_foodbag] 100/202  4.18s/img  boxes={'person': 109, 'helmet': 31, 'masked_face': 21, 'parcel_foodbag': 68, 'motorcycle': 0}
+[parcel_foodbag] 150/202  4.25s/img  boxes={'person': 126, 'helmet': 37, 'masked_face': 25, 'parcel_foodbag': 110, 'motorcycle': 0}
+[parcel_foodbag] 200/202  4.21s/img  boxes={'person': 173, 'helmet': 47, 'masked_face': 29, 'parcel_foodbag': 127, 'motorcycle': 0}
+[parcel_foodbag] done 202 images in 852s  boxes={'person': 176, 'helmet': 49, 'masked_face': 29, 'parcel_foodbag': 128, 'motorcycle': 0}
