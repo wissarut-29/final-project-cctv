@@ -58,6 +58,11 @@ HOLDOUT_VIDEOS = [
     ("walk/walk_340.avi", "passing"),            # เดินข้ามถนน
     ("walk/walk_468.avi", "passing"),            # เดินผ่านหน้าบ้านที่มีรั้ว
 ]
+# ชุดทดสอบระดับผู้บุกรุกเพิ่ม (fence) — คัดด้วยตาจากภาพตัวอย่างเฟรม ไม่ได้ใช้ระบบช่วยคัด
+# รายละเอียดแต่ละคลิป: data/videos/fence_climbing_candidates.csv (verdict = yes)
+FENCE_VIDEOS = [(f"jump/jump_{i:03d}.avi", "fence_climbing") for i in
+                (5, 6, 19, 20, 21, 49, 50, 51, 60, 63, 68, 71, 72, 73, 75, 85, 135, 136, 137)]
+
 HOLDOUT_IMAGE_GROUPS = [("face_covered_", "face_covered", 10), ("parcel_foodbag_", "delivery", 10),
                         ("person_", "passing", 10)]
 
@@ -177,6 +182,25 @@ class Pipeline:
     def _assoc(self, pbox, objects):
         return {cn for b, cn, s, _ in objects if overlap(b, pbox) > 0.5}
 
+    def observe(self, tracks: dict, persons, objects, frame, vt: float):
+        """อัปเดต track ของทุกคนในเฟรมนี้ (ใช้ร่วมกันทั้งการทดลองและโหมดรันสด src/live.py)"""
+        for b, _, s, tid in persons:
+            if tid is None:
+                continue
+            tr = tracks.setdefault(tid, Track(tid, vt))
+            tr.last_t, tr.n = vt, tr.n + 1
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            bh = b[3] - b[1]
+            # ปีน = ทั้งตัวเลื่อนขึ้น (ขอบบนและขอบล่างขึ้นพร้อมกัน) โดยที่ความสูงคนไม่หดลง
+            # - คนเดินห่างกล้อง: ขอบล่างขึ้นแต่กรอบเล็กลง
+            # - คนนั่งขยับขา: ขอบล่างกระพือขึ้นลงแต่ขอบบนแทบไม่ขยับ
+            rises = [min(c[1] - b[3], c[3] - b[1]) for c in tr.centers if bh >= 0.75 * c[2]]
+            if rises:
+                tr.max_rise = max(tr.max_rise, max(rises))
+            tr.centers.append((cx, b[3], bh, b[1]))
+            tr.objs |= self._assoc(b, objects)
+            tr.frames.append((frame.copy(), b))
+
     def _vlm_call(self, tr, H):
         frames = [f for f, _ in tr.frames]
         boxes = [b for _, b in tr.frames]
@@ -223,22 +247,7 @@ class Pipeline:
             t1 = time.perf_counter()
             t_yolo += t1 - T0
             persons, objects = self._split(r)
-            for b, _, s, tid in persons:
-                if tid is None:
-                    continue
-                tr = tracks.setdefault(tid, Track(tid, vt))
-                tr.last_t, tr.n = vt, tr.n + 1
-                cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-                bh = b[3] - b[1]
-                # ปีน = ทั้งตัวเลื่อนขึ้น (ขอบบนและขอบล่างขึ้นพร้อมกัน) โดยที่ความสูงคนไม่หดลง
-                # - คนเดินห่างกล้อง: ขอบล่างขึ้นแต่กรอบเล็กลง
-                # - คนนั่งขยับขา: ขอบล่างกระพือขึ้นลงแต่ขอบบนแทบไม่ขยับ
-                rises = [min(c[1] - b[3], c[3] - b[1]) for c in tr.centers if bh >= 0.75 * c[2]]
-                if rises:
-                    tr.max_rise = max(tr.max_rise, max(rises))
-                tr.centers.append((cx, b[3], bh, b[1]))
-                tr.objs |= self._assoc(b, objects)
-                tr.frames.append((frame.copy(), b))
+            self.observe(tracks, persons, objects, frame, vt)
             # เรียก VLM เฉพาะคนที่ใหญ่สุด max_vlm_tracks คน
             big = sorted([p for p in persons if p[3] is not None],
                          key=lambda p: -(p[0][2] - p[0][0]) * (p[0][3] - p[0][1]))[: self.max_vlm_tracks]
@@ -401,7 +410,7 @@ def main():
     ap.add_argument("--weights", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--vlm-model", default="qwen3-vl:8b-instruct")
-    ap.add_argument("--set", choices=["original", "holdout"], default="original")
+    ap.add_argument("--set", choices=["original", "holdout", "fence"], default="original")
     ap.add_argument("--allow-vlm-errors", action="store_true",
                     help="รันต่อแม้ Qwen3-VL ล้มเหลวติดกัน (ผลจะมาจากกฎ ต้องดู vlm_errors ใน summary)")
     a = ap.parse_args()
@@ -409,6 +418,9 @@ def main():
     if a.set == "holdout":
         out_dir = out_dir / "holdout"
         videos, images = HOLDOUT_VIDEOS, pick_holdout_images()
+    elif a.set == "fence":
+        out_dir = out_dir / "fence"
+        videos, images = FENCE_VIDEOS, []
     else:
         videos, images = TEST_VIDEOS, pick_test_images()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -432,12 +444,14 @@ def main():
     imgs = [r for r in rows if r["type"] == "image"]
     summary = {
         "model": a.name, "weights": a.weights, "vlm": a.vlm_model, "test_set": a.set,
-        "behavior_all": metrics(rows), "behavior_video": metrics(vids), "behavior_image": metrics(imgs),
-        "video_yolo_fps_mean": round(float(np.mean([r["yolo_track_fps"] for r in vids])), 2),
-        "video_e2e_fps_mean": round(float(np.mean([r["end_to_end_fps"] for r in vids])), 2),
-        "image_yolo_fps_mean": round(float(np.mean([r["yolo_fps"] for r in imgs])), 2),
+        "behavior_all": metrics(rows),
+        "behavior_video": metrics(vids) if vids else None,
+        "behavior_image": metrics(imgs) if imgs else None,
+        "video_yolo_fps_mean": round(float(np.mean([r["yolo_track_fps"] for r in vids])), 2) if vids else None,
+        "video_e2e_fps_mean": round(float(np.mean([r["end_to_end_fps"] for r in vids])), 2) if vids else None,
+        "image_yolo_fps_mean": round(float(np.mean([r["yolo_fps"] for r in imgs])), 2) if imgs else None,
         # จำนวนภาพ / เวลารวม (ค่าเฉลี่ยของ FPS รายภาพจะสูงเกินจริงเมื่อมีภาพที่ไม่พบคนและไม่ได้เรียก Qwen)
-        "image_e2e_fps_mean": round(len(imgs) / sum(r["end_to_end_s"] for r in imgs), 3),
+        "image_e2e_fps_mean": round(len(imgs) / sum(r["end_to_end_s"] for r in imgs), 3) if imgs else None,
         "vlm_latency_mean_s": round(float(np.mean([r["vlm_mean_latency_s"] for r in vids if r["vlm_calls"]] +
                                                   [r["vlm_latency_s"] / r["vlm_calls"] for r in imgs if r["vlm_calls"]])), 2),
         "vlm_calls_total": pipe.vlm_calls, "vlm_errors_total": pipe.vlm_errors,
