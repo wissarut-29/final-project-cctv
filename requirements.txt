@@ -8,6 +8,8 @@ pillow==12.3.0
 openpyxl==3.1.5
 python-docx==1.2.0
 lap==0.5.14
+# โหมดรันสด (src/live.py) ส่งเหตุการณ์ทาง MQTT
+paho-mqtt==2.2.0
 # ใช้เฉพาะตอนสร้างชุดข้อมูลใหม่ (scripts/prepare_dataset.py)
 # roboflow
 # pyyaml
