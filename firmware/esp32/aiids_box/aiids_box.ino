@@ -27,7 +27,7 @@ const int PIN_RELAY2  = 27;  // รีเลย์ตัวที่ 2 (สป�
 const int LED_POWER   = 16;  // ไฟเลี้ยง: ติดเมื่อเฟิร์มแวร์ทำงาน
 const int LED_WIFI    = 17;
 const int LED_MQTT    = 18;
-const int LED_SIREN   = 32;  // กะพริบขณะไซเรนดัง
+const int LED_SIREN   = 19;  // กะพริบขณะไซเรนดัง (ย้ายจาก 32 · 8 ธ.ค.)
 const int PIN_BUTTON  = 25;  // ปุ่มปิดไซเรนในตู้ (แบบ B) INPUT_PULLUP กด = LOW
 
 // ยังไม่ได้ติดปุ่ม → 0 = ไม่อ่านขา 25 เลย (กันสัญญาณรบกวนปิดไซเรน) · ติดปุ่มแล้วเปลี่ยนเป็น 1
@@ -291,7 +291,7 @@ void ledTest() {
   const int leds[] = {LED_POWER, LED_WIFI, LED_MQTT, LED_SIREN};
   for (int l : leds) { digitalWrite(l, HIGH); delay(400); digitalWrite(l, LOW); }
   digitalWrite(LED_POWER, HIGH);
-  Serial.println("[led] ทดสอบครบ 4 ดวง (16 → 17 → 18 → 32)");
+  Serial.println("[led] ทดสอบครบ 4 ดวง (16 → 17 → 18 → 19)");
 }
 
 void serialLoop() {
