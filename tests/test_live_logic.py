@@ -1,4 +1,4 @@
-"""เทสต์ตรรกะยืนยันเหตุการณ์และนโยบายไซเรนของโหมดรันสด (src/live.py) ไม่ต้องใช้ GPU กล้อง หรือ Ollama
+"""เทสต์ตรรกะยืนยันเหตุการณ์และการตรวจกล้องถูกบังของโหมดรันสด (src/live.py) ไม่ต้องใช้ GPU กล้อง หรือ Ollama
 
     python -m unittest discover -s tests -v
 """
@@ -6,8 +6,11 @@ import sys
 import unittest
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from live import AlertState, alarm_for, mask_url, parse_points, vlm_bump_for  # noqa: E402
+from live import AlertState, TamperDetector, mask_url, parse_points, update_key, vlm_bump_for  # noqa: E402
 from pipeline import Track  # noqa: E402
 from vlm_client import BehaviorResult  # noqa: E402
 
@@ -65,26 +68,62 @@ class AlertStateTest(unittest.TestCase):
         self.assertIsNone(a.step("intruder", 61.0))
 
 
-class AlarmPolicyTest(unittest.TestCase):
-    """ตรงกับตารางนโยบายไซเรน: ผู้บุกรุกดังทันที / น่าสงสัยดังเฉพาะ away และ VLM ยืนยัน / ปกติไม่ดัง"""
+class UpdateKeyTest(unittest.TestCase):
+    """ส่ง update ซ้ำเมื่อ VLM ยืนยันหรือสลับโหมด ไม่ใช่เมื่อผลจากกฎแกว่ง"""
 
-    def test_intruder_always(self):
-        for mode in ("home", "away"):
-            for by in ("VLM", "rule", "-"):
-                self.assertTrue(alarm_for("intruder", by, mode))
+    def test_rule_results_do_not_change_key(self):
+        self.assertEqual(update_key(("loitering", "rule"), "away"), update_key(("face_covered", "rule"), "away"))
+        self.assertEqual(update_key(None, "away"), update_key(("loitering", "rule"), "away"))
 
-    def test_suspicious(self):
-        self.assertTrue(alarm_for("suspicious", "VLM", "away"))
-        self.assertFalse(alarm_for("suspicious", "rule", "away"))
-        self.assertTrue(alarm_for("suspicious", "rule", "away", vlm_on=False))
-        self.assertFalse(alarm_for("suspicious", "VLM", "home"))
+    def test_vlm_confirm_and_mode_change_key(self):
+        rule = update_key(("loitering", "rule"), "away")
+        self.assertNotEqual(update_key(("loitering", "VLM"), "away"), rule)
+        self.assertNotEqual(update_key(("loitering", "rule"), "home"), rule)
 
-    def test_normal_never(self):
-        self.assertFalse(alarm_for("normal", "VLM", "away"))
+
+class TamperDetectorTest(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        blocks = rng.integers(40, 216, (9, 16, 3), np.uint8)
+        self.scene = np.repeat(np.repeat(blocks, 40, 0), 40, 1)
+        self.covered = np.full_like(self.scene, 15)
+
+    def run_for(self, d, frame, t0, seconds):
+        for i in range(int(seconds * 10) + 1):
+            d.step(frame, t0 + i / 10)
+        return d.blocked
+
+    def test_cover_then_recover(self):
+        d = TamperDetector(hold_s=5, recover_s=3)
+        self.assertFalse(self.run_for(d, self.scene, 0, 10))
+        self.assertFalse(self.run_for(d, self.covered, 10.1, 4))    # ยังไม่ครบ 5 วินาที
+        self.assertTrue(self.run_for(d, self.covered, 14.2, 2))
+        self.assertFalse(self.run_for(d, self.scene, 16.3, 4))
+
+    def test_brief_pass_is_ignored(self):
+        d = TamperDetector(hold_s=5)
+        self.run_for(d, self.scene, 0, 5)
+        self.run_for(d, self.covered, 5.1, 2)
+        self.assertFalse(self.run_for(d, self.scene, 7.2, 1))
+        self.assertFalse(self.run_for(d, self.covered, 8.3, 4))     # ตัวจับเวลาเริ่มนับใหม่
+
+    def test_lighting_change_is_not_blocked(self):
+        d = TamperDetector(hold_s=5)
+        self.run_for(d, self.scene, 0, 5)
+        self.assertFalse(self.run_for(d, (self.scene * 0.5).astype(np.uint8), 5.1, 20))
+
+    def test_blurred_lens_is_blocked(self):
+        d = TamperDetector(hold_s=5)
+        self.run_for(d, self.scene, 0, 5)
+        smear = cv2.GaussianBlur(self.scene, (0, 0), 60) // 3
+        self.assertTrue(self.run_for(d, smear, 5.1, 7))
+
+    def test_covered_from_start(self):
+        self.assertTrue(self.run_for(TamperDetector(hold_s=5), self.covered, 0, 6))
 
 
 class VLMBumpTest(unittest.TestCase):
-    """ผล VLM ที่ล้มเหลวหรือ unclear ต้องไม่ถูกนับเป็นการยืนยันของ VLM (กฎ loitering/face_covered ห้ามเปิดไซเรนแทน)"""
+    """ผล VLM ที่ล้มเหลวหรือ unclear ต้องไม่ถูกนับเป็นการยืนยันของ VLM (ผลจากกฎ loitering/face_covered ห้ามอ้างว่าเป็นของ VLM)"""
 
     def test_error_result_gives_no_bump(self):
         tr = track_with(BehaviorResult("unclear", 0.0, "", 1.0, error="Ollama: CUDA error"), objs={"helmet"})
@@ -144,10 +183,6 @@ class MiscTest(unittest.TestCase):
         self.assertEqual(tr.rule_behavior(H), "fence_climbing")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FrameKeepTest(unittest.TestCase):
     """ภาพที่เก็บไว้ส่ง VLM: ย่อแล้วกรอบต้องย่อตาม ใช้ภาพร่วมกันทุกคนในเฟรม"""
 
@@ -202,3 +237,7 @@ class PurgeSnapshotsTest(unittest.TestCase):
             self.assertFalse(old.exists())
             self.assertTrue(new.exists() and other.exists())
             self.assertEqual(purge_snapshots(d, 0, now=t), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
