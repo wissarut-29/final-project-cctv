@@ -62,6 +62,12 @@ docker run --rm -v "${PWD}\mosquitto:/m" eclipse-mosquitto:2 mosquitto_passwd -c
 docker run --rm -v "${PWD}\mosquitto:/m" eclipse-mosquitto:2 mosquitto_passwd -b /m/passwd backend <รหัสของ-backend>
 ```
 
+บัญชีของโมเดล `src/live.py` (ใส่เป็น `MQTT_USER=cctv_live` / `MQTT_PASS` ใน `.env` ของเครื่องที่รันโมเดล):
+
+```powershell
+docker run --rm -v "${PWD}\mosquitto:/m" eclipse-mosquitto:2 mosquitto_passwd -b /m/passwd cctv_live <รหัสของ-cctv_live>
+```
+
 ใน `env/api.env`:
 
 ```

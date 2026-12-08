@@ -16,6 +16,7 @@ export const STATUS: Record<string, { title: string; tone: string }> = {
 export const BEH: Record<string, string> = {
   delivery: "พนักงานส่งพัสดุหรือส่งอาหาร", person_passing: "บุคคลเดินผ่าน", person_left: "บุคคลออกจากพื้นที่", camera_online: "กล้องกลับมาใช้งานได้",
   loitering: "บุคคลเดินวนเวียนหน้าบ้าน", face_covered_in_zone: "บุคคลสวมหมวกนิรภัยหรือปิดบังใบหน้า",
+  unclear: "ไม่สามารถระบุพฤติกรรมได้ชัดเจน",
   vlm_not_intrusion: "ข้ามแนวรั้ว แต่ VLM วิเคราะห์ว่าไม่ใช่การบุกรุก",
   fence_cross: "บุคคลเดินข้ามแนวรั้วเข้ามาในบ้าน", climbing: "บุคคลปีนรั้ว",
   camera_offline: "กล้องขาดการเชื่อมต่อ", camera_blocked: "มีสิ่งบดบังหน้ากล้อง", pipeline_down: "ตัวตรวจจับหยุดทำงาน",
