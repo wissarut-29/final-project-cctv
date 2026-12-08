@@ -12,3 +12,14 @@ user backend
 topic write aiids/cmd/siren
 topic write aiids/backend/alive
 topic read aiids/esp32/#
+topic read cctv/+/event
+topic read cctv/+/status
+topic write cctv/mode
+
+# โมเดล src/live.py (MQTT_USER ใน .env ของเครื่องที่รันโมเดล) · ส่งเหตุการณ์/สถานะ อ่านโหมดจาก Backend
+# status ต้องเขียนได้ เพราะ broker ตรวจสิทธิ์ของ LWT (offline) ตอนต่อ
+user cctv_live
+topic write cctv/+/event
+topic write cctv/+/snapshot
+topic write cctv/+/status
+topic read cctv/mode
