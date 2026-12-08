@@ -1,0 +1,2 @@
+web/vendor/** -text
+mosquitto/* text eol=lf
