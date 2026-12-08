@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import io
 import json
 import re
@@ -187,15 +188,26 @@ class BehaviorVLM:
     def _post(self, path: str, payload: dict) -> dict:
         req = urllib.request.Request(self.host + path, data=json.dumps(payload).encode("utf-8"),
                                      headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.loads(r.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                data = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            # Ollama ส่งสาเหตุจริงมาในเนื้อความ (เช่น CUDA error ตอนโมเดลล่ม) ข้อความ "HTTP Error 500" เฉย ๆ ไม่พอ debug
+            try:
+                body = e.read().decode("utf-8", "replace").strip()[:300]
+            except Exception:  # noqa: BLE001
+                body = ""
+            raise RuntimeError(f"HTTP {e.code}: {body or e.reason}") from e
+        if isinstance(data, dict) and data.get("error"):
+            raise RuntimeError(f"Ollama error: {data['error']}")
+        return data
 
     def is_ready(self) -> bool:
         """เช็กว่า Ollama ทำงานและมีโมเดลนี้แล้ว"""
         try:
             with urllib.request.urlopen(self.host + "/api/tags", timeout=5) as r:
                 tags = json.loads(r.read().decode("utf-8"))
-        except (urllib.error.URLError, OSError):
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
             return False
         names = {m.get("name") for m in tags.get("models", [])}
         return self.model in names
@@ -237,10 +249,14 @@ class BehaviorVLM:
         t0 = time.perf_counter()
         try:
             resp = self._post("/api/chat", payload)
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
+            raw = resp.get("message", {}).get("content", "")
+        # ทุกแบบของการล้มเหลวต้องกลายเป็น error (ไม่ใช่ exception หลุด) ตัวนับ error ใน pipeline/live จะได้นับครบ
+        # HTTPException = Ollama ตัดการเชื่อมต่อกลางทาง, ValueError = เนื้อความไม่ใช่ JSON,
+        # RuntimeError = HTTP error / {"error": ...} จาก _post, AttributeError = JSON ผิดโครงสร้าง
+        except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException,
+                ValueError, RuntimeError, AttributeError) as e:
             return BehaviorResult("unclear", 0.0, "", time.perf_counter() - t0, error=f"Ollama: {e}")
         latency = time.perf_counter() - t0
-        raw = resp.get("message", {}).get("content", "")
         return self._parse(raw, latency)
 
     @staticmethod
@@ -253,7 +269,9 @@ class BehaviorVLM:
                 data = json.loads(m.group(0)) if m else {}
             except json.JSONDecodeError:
                 data = {}
-        beh = str(data.get("behavior", "unclear")).strip().lower()
+        if not isinstance(data, dict):  # เช่น โมเดลตอบเป็นข้อความหรือ list ล้วน
+            data = {}
+        beh =str(data.get("behavior", "unclear")).strip().lower()
         if beh not in BEHAVIORS:
             beh = "unclear"
         try:
