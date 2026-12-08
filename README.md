@@ -69,6 +69,7 @@ powershell -ExecutionPolicy Bypass -File scripts\sync_server.ps1 status   # ห�
 | `test_videos.zip` | `data/videos` (HMDB51) | รัน `src/pipeline.py` |
 | `runs_plots.zip` | กราฟ/ภาพจากการเทรน `runs/` (ไม่รวม .pt) | ทำรูปในเล่ม |
 | `results_media.zip` | วิดีโอ/ภาพผลลัพธ์ `results/` | ทำรูปในเล่ม/สไลด์ |
+| `fence_results_media.zip` | วิดีโอ/ภาพผลการทดสอบปีนรั้ว `results/YOLO11l/fence/` (รวมภาพที่ส่งให้ VLM ใน `diag/`) | ทำรูปในเล่ม/สไลด์ |
 | `raw_sources.zip` | ภาพดิบแยกแหล่ง (Person, Motorcycle, Helmet, ...) + `data/autolabel_preview` | สร้างชุดข้อมูลใหม่เท่านั้น |
 
 โมเดลตั้งต้น (`weights/*.pt`) ไม่ได้เก็บไว้ ดาวน์โหลดใหม่ได้จาก Ultralytics (เช่น `yolo11l.pt`) แล้ววางใน `weights/`
