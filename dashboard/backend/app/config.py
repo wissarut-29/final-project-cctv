@@ -35,6 +35,10 @@ class Settings:
     mqtt_url = os.getenv("MQTT_URL", "")
     esp32_ack_timeout_sec = float(os.getenv("ESP32_ACK_TIMEOUT_SEC", "2"))
     esp32_max_retry = int(os.getenv("ESP32_MAX_RETRY", "3"))
+    # ตัวแปลงข้อความจากโมเดล src/live.py (model_bridge.py) ใช้ MQTT_URL เดียวกัน · 0 = ปิด
+    model_bridge = _bool("MODEL_BRIDGE", "1")
+    model_mqtt_prefix = os.getenv("MODEL_MQTT_PREFIX", "cctv").strip().rstrip("/") or "cctv"
+    model_cam_map = os.getenv("MODEL_CAM_MAP", "")    # ชื่อกล้องของโมเดล:key ใน Backend เช่น tapo1:front
 
 
 settings = Settings()

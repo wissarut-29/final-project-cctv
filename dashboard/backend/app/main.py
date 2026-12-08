@@ -112,6 +112,9 @@ async def lifespan(app: FastAPI):
     if settings.mqtt_url:
         from . import esp32_link
         tasks.append(asyncio.create_task(esp32_link.run()))
+        if settings.model_bridge:
+            from . import model_bridge
+            tasks.append(asyncio.create_task(model_bridge.run()))
     yield
     for t in tasks:
         t.cancel()

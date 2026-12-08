@@ -54,7 +54,7 @@ python -m venv .venv
 
 ## 3. รวมกับโมเดล (`src/live.py`) ยังไงดี
 
-### ภาพรวมที่เสนอ
+### ภาพรวม
 
 ```
 กล้อง Tapo ──RTSP──▶ src/live.py (YOLO + ByteTrack + Qwen3-VL)
@@ -63,7 +63,7 @@ python -m venv .venv
                  Mosquitto (dashboard/docker-compose)
                          │
                          ▼
-        ตัวแปลง (ยังไม่ได้เขียน) ──HTTP──▶ Backend /internal/*  ──▶ ตัดสินตามตารางข้อ 1
+   backend/app/model_bridge.py ──▶ handle_event / handle_vlm (เหมือน /internal/*) ──▶ ตัดสินตามตารางข้อ 1
                                                 │
                        ┌────────────────────────┼─────────────────────┐
                        ▼                        ▼                     ▼
@@ -74,41 +74,36 @@ python -m venv .venv
 **หลักการ: โมเดลบอกว่า "เห็นอะไร" · Backend ตัดสินว่า "ทำอะไร"** (ไซเรน/LINE/LED) ที่เดียว
 เหตุผล: ตารางระดับ×โหมด, หน่วง 30 วิ, ปุ่มยกเลิก และ PIN อยู่ที่ Backend ถ้าโมเดลสั่งไซเรนเองจะมีสองที่ตัดสินแล้วขัดกัน
 
-### ⚠️ จุดที่ตอนนี้ยังไม่ตรงกัน (ต้องตกลงกันก่อนรวม)
+### สถานะการรวม (อัปเดต 8 ธ.ค. 2569)
 
-| เรื่อง | โมเดล (`src/live.py` / `docs/live_setup.md`) | Dashboard / เล่มบทที่ 1 | เสนอ |
-|---|---|---|---|
-| ใครสั่งไซเรน | ESP32 ทำตามฟิลด์ `alarm` ใน `cctv/<cam>/event` | ESP32 ฟังแค่ `aiids/cmd/siren` จาก Backend | ESP32 **ไม่ฟัง** `cctv/...` · ฟิลด์ `alarm` เก็บไว้ดูเฉยๆ |
-| ผู้บุกรุก | `alarm_for()` เปิดไซเรน **ทันที** ทุกโหมด | หน่วง 30 วิ (ยกเลิกได้) · โหมด home ไม่เปิดไซเรน | ใช้ของ Backend |
-| น่าสงสัย + away | เปิดไซเรนเมื่อ VLM ยืนยัน | LINE + LED เท่านั้น **ไม่เปิดไซเรน** | ใช้ของ Backend (ตามเล่ม) |
-| ชื่อพฤติกรรม | `passing`, `face_covered`, `fence_climbing`, `unclear` | `person_passing`, `face_covered_in_zone`, `climbing`/`fence_cross` (ไม่มี `unclear`) | แปลงในตัวแปลง (ตารางด้านล่าง) + เพิ่ม `unclear` ใน `backend/app/enums.py` |
-| ระดับ | ตัวเล็ก `normal/suspicious/intruder` | ตัวใหญ่ `NORMAL/SUSPICIOUS/INTRUDER/FAIL_SAFE` | แปลงในตัวแปลง |
-| ผล VLM | อยู่ในข้อความ `update` (`decided_by: "VLM"`) | ส่งแยก `POST /internal/events/{uid}/vlm` | `update` ที่ `decided_by=VLM` → เรียก `/vlm` |
-| โหมด | รับ `cctv/mode` | Backend ถือโหมด ยังไม่ได้ publish `cctv/mode` | Backend publish `cctv/mode` แบบ retained ทุกครั้งที่เปลี่ยนโหมด |
-| สถานะกล้อง/VLM | `cctv/<cam>/status` = `online/offline/camera_lost/vlm_error` | `POST /internal/heartbeat` (`cam:<id>`, `vlm`, `pipeline`) | แปลงเป็น heartbeat · `camera_lost` → LINE ตามเล่ม |
-| กล้องถูกบัง | ยังไม่มี | เล่มกำหนดให้แจ้ง LINE | โมเดลต้องเพิ่มการตรวจ (เช่น ภาพมืด/ความแปรปรวนต่ำ) ส่ง status `camera_blocked` |
+ตกลงกันแล้ว: **Backend เป็นผู้ตัดสินไซเรน/LINE/LED คนเดียว** · `src/live.py` เอาฟิลด์ `alarm` ออกแล้ว และส่ง status `camera_blocked` แล้ว (PR #9)
+ตัวแปลง `dashboard/backend/app/model_bridge.py` เขียนแล้ว เริ่มเองพร้อม Backend เมื่อตั้ง `MQTT_URL` (ปิดด้วย `MODEL_BRIDGE=0`)
+
+| ข้อความจากโมเดล | ตัวแปลงทำอะไร |
+|---|---|
+| `cctv/<cam>/event` state `start`/`update` | `handle_event` ระดับตัวใหญ่ + พฤติกรรมตามตารางด้านล่าง · `event_uid` = `event_id` + hash ของข้อความ (ทุกข้อความไม่ซ้ำ แต่ข้อความที่ broker ส่งซ้ำถูกทิ้ง) |
+| … ที่ `decided_by: "VLM"` | ส่งผล VLM ต่อ (`handle_vlm`) ป้าย `climbing` = ยืนยันบุกรุก ป้ายอื่น = ไม่ใช่การบุกรุก (ยกเลิกไซเรน) |
+| `cctv/<cam>/event` state `clear` | NORMAL `person_left` (ล้างกรอบบนหน้าเว็บ · incident ปิดเองเมื่อเงียบครบ `INCIDENT_GAP_SEC`) |
+| status `camera_lost` / `camera_blocked` / `offline` | FAIL_SAFE `camera_offline` / `camera_blocked` / `pipeline_down` → LINE |
+| status `online` หลังขัดข้อง | NORMAL `camera_online` ปิดเรื่องระบบขัดข้องของกล้องนั้น |
+| ทุก status | heartbeat `cam:<key>`, `pipeline`, `vlm` และส่งซ้ำทุก 10 วินาทีจนกว่าจะได้ `offline` (live.py ส่ง status เฉพาะตอนเปลี่ยน) |
+| — | Backend publish `cctv/mode` (retained) ตอนต่อ broker และทุกครั้งที่โหมดเปลี่ยน (ผู้ใช้/ตารางเวลา/สาธิต) |
 
 ตารางแปลงพฤติกรรม (โมเดล → Backend):
 
-| โมเดล | Backend `behavior` | `level` |
-|---|---|---|
-| `delivery` | `delivery` | NORMAL |
-| `passing` | `person_passing` | NORMAL |
-| `loitering` | `loitering` | SUSPICIOUS |
-| `face_covered` | `face_covered_in_zone` | SUSPICIOUS |
-| `fence_climbing` | `climbing` | INTRUDER |
-| `unclear` | `unclear` (ต้องเพิ่ม) | SUSPICIOUS |
+| โมเดล | Backend `behavior` |
+|---|---|
+| `delivery` | `delivery` |
+| `passing` | `person_passing` |
+| `loitering` | `loitering` |
+| `face_covered` | `face_covered_in_zone` |
+| `fence_climbing` | `climbing` |
+| `unclear` / `unknown` | `unclear` (เพิ่มใน `enums.py` และหน้าเว็บแล้ว) |
 
-### งานที่ต้องทำเพื่อรวม (เรียงตามลำดับ)
+ตั้งค่า (`env/api.env`): `MQTT_URL=mqtt://backend:<รหัส>@mqtt:1883` · `MODEL_CAM_MAP=tapo1:front` (CAM_ID ของ live.py : key ของกล้องใน Backend ต้องเป็น `front` เพราะสถานะระบบดู heartbeat ของ `cam:front`)
+บัญชี MQTT ของโมเดล: `cctv_live` (ACL ใน `dashboard/mosquitto/acl` · สร้างรหัสตาม `firmware/esp32/README.md`)
 
-1. **ตกลงข้อ ⚠️ ด้านบนกับ wissarut-29** โดยเฉพาะ "Backend เป็นผู้สั่งไซเรนคนเดียว"
-2. ฝั่ง dashboard: เขียนตัวแปลง `dashboard/backend/app/model_bridge.py` subscribe `cctv/+/event`, `cctv/+/status`, `cctv/+/snapshot` → เรียกฟังก์ชันเดียวกับ `/internal/*` (`handle_event`, `handle_vlm`, `handle_heartbeat`) · `event_uid` ใช้ `event_id` ของโมเดล · เก็บ snapshot เป็นภาพของเหตุการณ์
-3. ฝั่ง dashboard: publish `cctv/mode` (retained) ตอนบูตและทุกครั้งที่เปลี่ยนโหมด
-4. ฝั่งโมเดล (แก้ใน `src/live.py`): ลบหรือปล่อย `alarm` ไว้แต่ไม่ใช้, เพิ่มการตรวจกล้องถูกบัง, ส่ง `event_id` เดิมตลอดเหตุการณ์ (ทำอยู่แล้ว)
-5. ใช้ broker ตัวเดียว: Mosquitto ใน `dashboard/docker-compose.yml` · ตั้ง user/password แยกให้ `live.py` (ใน `.env` ของเซิร์ฟเวอร์ ไม่ commit)
-6. ทดสอบตาม checklist ใน `docs/live_setup.md` ข้อ 7 โดยดูผลบน Dashboard + ไซเรนจริง
-
-ระหว่างที่ยังไม่ได้รวม: ทดสอบหน้าเว็บด้วย `simulator/simulate.py` · ทดสอบโมเดลโดยเว้น `MQTT_HOST` ว่าง (พิมพ์ออกจอ)
+ยังไม่ได้ทำ: รับภาพ `cctv/<cam>/snapshot` (Backend ยังไม่มีตาราง media) · ทดสอบกับ broker และกล้องจริงตาม checklist ใน `docs/live_setup.md` ข้อ 7
 
 ---
 
@@ -133,7 +128,7 @@ git push -u origin sosick/<เรื่องที่แก้>
 
 ## 5. ค้างอยู่
 
-- ตัวแปลง MQTT ↔ Backend (ข้อ 3) ยังไม่ได้เขียน
-- LINE แนบภาพ/วิดีโอ · ไซเรนกล้องสำรอง (pytapo) · ตรวจกล้องถูกบัง
+- ตัวแปลงรับภาพ snapshot จากโมเดล (ข้อ 3)
+- LINE แนบภาพ/วิดีโอ · ไซเรนกล้องสำรอง (pytapo)
 - อัปโหลดเฟิร์มแวร์ลง ESP32 (กด BOOT ค้างตอนอัปโหลด)
 - ทดสอบ YOLO + Qwen3-VL-4B บน GPU 8 GB พร้อมกัน

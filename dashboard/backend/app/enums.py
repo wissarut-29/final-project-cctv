@@ -21,7 +21,7 @@ BEHAVIORS = {
     # ปกติ: บันทึกอย่างเดียว
     "delivery", "person_passing", "person_left", "camera_online",
     # น่าสงสัย
-    "loitering", "face_covered_in_zone", "vlm_not_intrusion",
+    "loitering", "face_covered_in_zone", "vlm_not_intrusion", "unclear",
     # ผู้บุกรุก
     "fence_cross", "climbing",
     # ระบบขัดข้อง
@@ -38,6 +38,7 @@ BEHAVIOR_TH = {
     "person_passing": "บุคคลเดินผ่าน",
     "loitering": "บุคคลเดินวนเวียนหน้าบ้าน",
     "face_covered_in_zone": "บุคคลสวมหมวกนิรภัยหรือปิดบังใบหน้า",
+    "unclear": "ไม่สามารถระบุพฤติกรรมได้ชัดเจน",
     "vlm_not_intrusion": "ข้ามแนวรั้ว แต่ VLM วิเคราะห์ว่าไม่ใช่การบุกรุก",
     "fence_cross": "บุคคลเดินข้ามแนวรั้วเข้ามาในบ้าน",
     "climbing": "บุคคลปีนรั้ว",
