@@ -59,9 +59,21 @@ def load_env(path: Path):
 
 
 def parse_points(s: str | None):
-    if not s:
+    """แปลง "x1,y1;x2,y2;..." เป็นลิสต์จุด ต้องมีอย่างน้อย 2 จุด (แนวรั้ว)"""
+    if not s or not s.strip():
         return None
-    return [tuple(map(float, p.split(","))) for p in s.split(";")]
+    pts = []
+    for p in s.strip().split(";"):
+        parts = p.strip().split(",")
+        if len(parts) != 2:
+            raise ValueError(f"รูปแบบจุดผิด: '{p}' (ต้องเป็น x,y คั่นด้วย ;)")
+        try:
+            pts.append((float(parts[0]), float(parts[1])))
+        except ValueError:
+            raise ValueError(f"พิกัดต้องเป็นตัวเลข: '{p}'") from None
+    if len(pts) < 2:
+        raise ValueError("แนวรั้วต้องมีอย่างน้อย 2 จุด")
+    return pts
 
 
 def mask_url(url: str) -> str:
@@ -302,6 +314,23 @@ def alarm_for(level: str, decided_by: str, mode: str, vlm_on: bool = True) -> bo
     return False
 
 
+def vlm_bump_for(tr, H: int, alert_level: str, current=None):
+    """ผล VLM ที่เพิ่งได้ของ track นี้ควรใช้ยกระดับ/ยืนยันเหตุการณ์ไหม คืน (tr, ระดับ, พฤติกรรม) หรือ current เดิม
+    ใช้ได้เฉพาะเมื่อ VLM ตัดสินเองจริง ถ้า VLM ล้มเหลวหรือตอบ unclear, Track.behavior จะถอยไปใช้กฎ
+    ซึ่งห้ามนับเป็นผลของ VLM (ไม่งั้นข้ามการยืนยัน 3 เฟรม และเปิดไซเรนระดับน่าสงสัยโดยที่ VLM ไม่ได้ยืนยัน)
+    ผลจากกฎยังถูกประเมินตามปกติในแต่ละเฟรมอยู่แล้ว"""
+    beh, src = tr.behavior(H)
+    if src != "VLM":
+        return current
+    lv = SEVERITY.get(beh, "suspicious")
+    # VLM ใช้เวลาหลายวินาที คนอาจออกจากภาพไปแล้ว -> ยังต้องแจ้ง ไม่งั้นพลาดเหตุจริง
+    # (เก็บทั้งผลที่สูงกว่าระดับปัจจุบัน และผลที่ยืนยันระดับเดิม ซึ่งทำให้เปิดไซเรนได้)
+    if lv != "normal" and LEVEL_RANK[lv] >= LEVEL_RANK[alert_level] and \
+            (current is None or LEVEL_RANK[lv] > LEVEL_RANK[current[1]]):
+        return (tr, lv, beh)
+    return current
+
+
 # ---------------------------------------------------------------------------
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -312,7 +341,7 @@ def main():
     ap.add_argument("--source", default=E("RTSP_URL"), help="URL RTSP หรือไฟล์วิดีโอ (ค่าเริ่มต้น RTSP_URL)")
     ap.add_argument("--weights", default=E("YOLO_WEIGHTS"), help="ไฟล์ best.pt (ค่าเริ่มต้น YOLO_WEIGHTS)")
     ap.add_argument("--cam", default=E("CAM_ID", "tapo1"))
-    ap.add_argument("--mode", choices=["home", "away"], default=E("MODE", "away"))
+    ap.add_argument("--mode", default=E("MODE", "away"), help="home หรือ away (ไม่สนตัวพิมพ์เล็ก-ใหญ่)")
     ap.add_argument("--fence", default=E("FENCE"), help='แนวรั้วในภาพ เช่น "0,420;1280,380"')
     ap.add_argument("--vlm-model", default=E("VLM_MODEL", "qwen3-vl:8b-instruct"))
     ap.add_argument("--ollama", default=E("OLLAMA_HOST", "http://localhost:11434"))
@@ -327,11 +356,21 @@ def main():
     ap.add_argument("--record", help="บันทึกวิดีโอผลลัพธ์ไว้ที่ไฟล์นี้ (.mp4)")
     ap.add_argument("--duration", type=float, help="หยุดเองหลังกี่วินาที (ไว้ทดสอบ)")
     a = ap.parse_args()
+    a.mode = (a.mode or "").strip().lower()
+    if a.mode not in ("home", "away"):
+        sys.exit(f"MODE ต้องเป็น home หรือ away (ได้ '{a.mode}')")
+    if a.confirm_frames < 1:
+        sys.exit("--confirm-frames ต้องมากกว่าหรือเท่ากับ 1")
+    if a.clear_after <= 0 or a.repeat <= 0:
+        sys.exit("--clear-after และ --repeat ต้องมากกว่า 0")
     if not a.source:
         sys.exit("ไม่ได้ระบุกล้อง: ตั้ง RTSP_URL ใน .env หรือใช้ --source")
     if not a.weights:
         sys.exit("ไม่ได้ระบุโมเดล: ตั้ง YOLO_WEIGHTS ใน .env หรือใช้ --weights")
-    fence = parse_points(a.fence)
+    try:
+        fence = parse_points(a.fence)
+    except ValueError as e:
+        sys.exit(f"FENCE ผิดรูปแบบ: {e}")
 
     vlm = worker = None
     if not a.no_vlm:
@@ -345,7 +384,7 @@ def main():
     pipe = Pipeline(a.weights, vlm, conf=a.conf, vlm_every_s=a.vlm_every)
     pipe.model.predict(np.zeros((480, 640, 3), np.uint8), verbose=False)  # warmup YOLO
 
-    pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT", "1883"), E("MQTT_USER"), E("MQTT_PASS"),
+    pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT") or "1883", E("MQTT_USER"), E("MQTT_PASS"),
                     E("MQTT_PREFIX", "cctv"), a.cam, a.mode)
     grab = FrameGrabber(a.source, loop=a.loop)
     grab.start()
@@ -401,13 +440,7 @@ def main():
                 if tid in tracks:
                     tr = tracks[tid]
                     tr.vlm = res
-                    beh = tr.behavior(H)[0]
-                    lv = SEVERITY.get(beh, "suspicious")
-                    # VLM ใช้เวลาหลายวินาที คนอาจออกจากภาพไปแล้ว -> ยังต้องแจ้ง ไม่งั้นพลาดเหตุจริง
-                    # (เก็บทั้งผลที่สูงกว่าระดับปัจจุบัน และผลที่ยืนยันระดับเดิม ซึ่งทำให้เปิดไซเรนได้)
-                    if lv != "normal" and LEVEL_RANK[lv] >= LEVEL_RANK[alert.level] and \
-                            (vlm_bump is None or LEVEL_RANK[lv] > LEVEL_RANK[vlm_bump[1]]):
-                        vlm_bump = (tr, lv, beh)
+                    vlm_bump = vlm_bump_for(tr, H, alert.level, vlm_bump)
 
             # ส่งงานให้ VLM: คนที่ใหญ่สุดที่ถึงเวลาตรวจ
             if worker is not None and not worker.busy.is_set():

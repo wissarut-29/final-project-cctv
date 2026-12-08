@@ -1,0 +1,148 @@
+"""เทสต์ตรรกะยืนยันเหตุการณ์และนโยบายไซเรนของโหมดรันสด (src/live.py) ไม่ต้องใช้ GPU กล้อง หรือ Ollama
+
+    python -m unittest discover -s tests -v
+"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from live import AlertState, alarm_for, mask_url, parse_points, vlm_bump_for  # noqa: E402
+from pipeline import Track  # noqa: E402
+from vlm_client import BehaviorResult  # noqa: E402
+
+H = 480
+
+
+def track_with(vlm=None, objs=()):
+    tr = Track(1, 0.0)
+    tr.objs = set(objs)
+    tr.vlm = vlm
+    return tr
+
+
+class AlertStateTest(unittest.TestCase):
+    def test_needs_three_consecutive_frames(self):
+        a = AlertState(3, 10, 60)
+        self.assertIsNone(a.step("suspicious", 0.0))
+        self.assertIsNone(a.step("suspicious", 0.1))
+        self.assertEqual(a.step("suspicious", 0.2), "start")
+        self.assertEqual(a.level, "suspicious")
+
+    def test_normal_frame_resets_count(self):
+        a = AlertState(3, 10, 60)
+        a.step("suspicious", 0.0)
+        a.step("suspicious", 0.1)
+        self.assertIsNone(a.step("normal", 0.2))
+        self.assertIsNone(a.step("suspicious", 0.3))
+        self.assertIsNone(a.step("suspicious", 0.4))
+        self.assertEqual(a.step("suspicious", 0.5), "start")
+
+    def test_confirmed_skips_wait(self):
+        a = AlertState(3, 10, 60)
+        self.assertEqual(a.step("intruder", 0.0, confirmed=True), "start")
+        self.assertEqual(a.level, "intruder")
+
+    def test_clear_after_quiet(self):
+        a = AlertState(3, 10, 60)
+        a.step("suspicious", 0.0, confirmed=True)
+        self.assertIsNone(a.step("normal", 5.0))
+        self.assertEqual(a.step("normal", 10.0), "clear")
+        self.assertEqual(a.level, "normal")
+
+    def test_downgrade_to_recent_level_not_clear(self):
+        a = AlertState(3, 10, 60)
+        a.step("intruder", 0.0, confirmed=True)
+        a.step("suspicious", 5.0)
+        self.assertEqual(a.step("normal", 10.0), "update")
+        self.assertEqual(a.level, "suspicious")
+
+    def test_repeat_every_60s(self):
+        a = AlertState(3, 10, 60)
+        a.step("intruder", 0.0, confirmed=True)
+        self.assertIsNone(a.step("intruder", 30.0))
+        self.assertEqual(a.step("intruder", 60.0), "update")
+        self.assertIsNone(a.step("intruder", 61.0))
+
+
+class AlarmPolicyTest(unittest.TestCase):
+    """ตรงกับตารางนโยบายไซเรน: ผู้บุกรุกดังทันที / น่าสงสัยดังเฉพาะ away และ VLM ยืนยัน / ปกติไม่ดัง"""
+
+    def test_intruder_always(self):
+        for mode in ("home", "away"):
+            for by in ("VLM", "rule", "-"):
+                self.assertTrue(alarm_for("intruder", by, mode))
+
+    def test_suspicious(self):
+        self.assertTrue(alarm_for("suspicious", "VLM", "away"))
+        self.assertFalse(alarm_for("suspicious", "rule", "away"))
+        self.assertTrue(alarm_for("suspicious", "rule", "away", vlm_on=False))
+        self.assertFalse(alarm_for("suspicious", "VLM", "home"))
+
+    def test_normal_never(self):
+        self.assertFalse(alarm_for("normal", "VLM", "away"))
+
+
+class VLMBumpTest(unittest.TestCase):
+    """ผล VLM ที่ล้มเหลวหรือ unclear ต้องไม่ถูกนับเป็นการยืนยันของ VLM (กฎ loitering/face_covered ห้ามเปิดไซเรนแทน)"""
+
+    def test_error_result_gives_no_bump(self):
+        tr = track_with(BehaviorResult("unclear", 0.0, "", 1.0, error="Ollama: CUDA error"), objs={"helmet"})
+        self.assertEqual(tr.behavior(H), ("face_covered", "rule"))   # กฎยังให้ระดับน่าสงสัย
+        self.assertIsNone(vlm_bump_for(tr, H, "normal"))
+
+    def test_unclear_result_gives_no_bump(self):
+        tr = track_with(BehaviorResult("unclear", 0.4, "dark", 1.0), objs={"masked_face"})
+        self.assertIsNone(vlm_bump_for(tr, H, "normal"))
+
+    def test_vlm_fence_climbing_bumps(self):
+        tr = track_with(BehaviorResult("fence_climbing", 0.9, "climbs", 1.0))
+        self.assertEqual(vlm_bump_for(tr, H, "suspicious"), (tr, "intruder", "fence_climbing"))
+
+    def test_vlm_normal_or_lower_level_no_bump(self):
+        self.assertIsNone(vlm_bump_for(track_with(BehaviorResult("passing", 0.9, "", 1.0)), H, "normal"))
+        tr = track_with(BehaviorResult("loitering", 0.9, "", 1.0))
+        self.assertIsNone(vlm_bump_for(tr, H, "intruder"))
+
+    def test_keeps_higher_existing_bump(self):
+        hi = track_with(BehaviorResult("fence_climbing", 0.9, "", 1.0))
+        cur = vlm_bump_for(hi, H, "normal")
+        lo = track_with(BehaviorResult("loitering", 0.9, "", 1.0))
+        self.assertIs(vlm_bump_for(lo, H, "normal", cur), cur)
+
+
+class ParsePointsTest(unittest.TestCase):
+    def test_valid(self):
+        self.assertEqual(parse_points(" 0,420 ; 1280,380 "), [(0.0, 420.0), (1280.0, 380.0)])
+
+    def test_empty_is_none(self):
+        self.assertIsNone(parse_points(""))
+        self.assertIsNone(parse_points(None))
+
+    def test_one_point_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_points("0,420")
+
+    def test_bad_format_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_points("0,420,5;1,2")
+        with self.assertRaises(ValueError):
+            parse_points("a,b;1,2")
+
+
+class MiscTest(unittest.TestCase):
+    def test_mask_url_hides_password(self):
+        m = mask_url("rtsp://user:secret@10.0.0.1:554/stream1")
+        self.assertTrue(m.startswith("rtsp://***@"))
+        self.assertNotIn("secret", m)
+
+    def test_rule_behavior(self):
+        self.assertEqual(track_with(objs={"parcel_foodbag", "masked_face"}).rule_behavior(H), "unclear")
+        self.assertEqual(track_with(objs={"parcel_foodbag"}).rule_behavior(H), "delivery")
+        tr = track_with()
+        tr.max_rise = 0.2 * H
+        self.assertEqual(tr.rule_behavior(H), "fence_climbing")
+
+
+if __name__ == "__main__":
+    unittest.main()
