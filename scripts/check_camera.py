@@ -88,7 +88,10 @@ def main():
     print(f"ต่อได้ใน {t_open:.1f} วินาที  ภาพ {W}x{H}  {fps:.1f} FPS (วัด {a.seconds:.0f} วินาที)")
     print(f"บันทึกภาพแล้ว: {out.relative_to(ROOT)}/frame.jpg, grid.jpg")
 
-    fence = parse_points(a.fence)
+    try:
+        fence = parse_points(a.fence)
+    except ValueError as e:
+        sys.exit(f"FENCE ผิดรูปแบบ: {e}")
     if fence:
         bad = [p for p in fence if not (0 <= p[0] <= W and 0 <= p[1] <= H)]
         if bad:
