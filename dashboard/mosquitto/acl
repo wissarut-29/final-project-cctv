@@ -1,0 +1,14 @@
+# ESP32: เขียนได้เฉพาะสถานะของตัวเอง · อ่านคำสั่งไซเรนและสัญญาณ Backend
+user esp32
+topic write aiids/esp32/heartbeat
+topic write aiids/esp32/status
+topic write aiids/esp32/ack
+topic write aiids/esp32/event
+topic read aiids/cmd/siren
+topic read aiids/backend/alive
+
+# Backend: สั่งไซเรน + ส่งสัญญาณมีชีวิต · อ่านทุกอย่างของ ESP32
+user backend
+topic write aiids/cmd/siren
+topic write aiids/backend/alive
+topic read aiids/esp32/#
