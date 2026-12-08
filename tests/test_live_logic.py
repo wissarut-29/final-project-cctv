@@ -146,3 +146,59 @@ class MiscTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameKeepTest(unittest.TestCase):
+    """ภาพที่เก็บไว้ส่ง VLM: ย่อแล้วกรอบต้องย่อตาม ใช้ภาพร่วมกันทุกคนในเฟรม"""
+
+    def _pipe(self, keep_side):
+        from pipeline import Pipeline
+        p = Pipeline.__new__(Pipeline)   # ไม่โหลด YOLO
+        p.keep_side, p.frame_scale = keep_side, 1.0
+        p._assoc = lambda b, objects: set()
+        return p
+
+    def test_downscale_and_box(self):
+        import numpy as np
+        p = self._pipe(640)
+        frame = np.zeros((1440, 2560, 3), np.uint8)
+        tracks = {}
+        persons = [([1280, 720, 1600, 1400], "person", 0.9, 1), ([0, 0, 100, 200], "person", 0.8, 2)]
+        p.observe(tracks, persons, [], frame, 0.0)
+        f1, b1 = tracks[1].frames[-1]
+        f2, _ = tracks[2].frames[-1]
+        self.assertEqual(f1.shape, (360, 640, 3))
+        self.assertEqual(b1, [320, 180, 400, 350])
+        self.assertIs(f1, f2)            # คนสองคนในเฟรมเดียวกันใช้ภาพก้อนเดียว
+        self.assertAlmostEqual(p.frame_scale, 0.25)
+
+    def test_no_keep_side_keeps_full_copy(self):
+        import numpy as np
+        p = self._pipe(None)
+        frame = np.zeros((240, 320, 3), np.uint8)
+        tracks = {}
+        p.observe(tracks, [([10, 10, 50, 90], "person", 0.9, 1)], [], frame, 0.0)
+        f, b = tracks[1].frames[-1]
+        self.assertEqual(f.shape, frame.shape)
+        self.assertIsNot(f, frame)
+        self.assertEqual(b, [10, 10, 50, 90])
+
+
+class PurgeSnapshotsTest(unittest.TestCase):
+    def test_deletes_only_old_jpg(self):
+        import os
+        import tempfile
+        from live import purge_snapshots
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            old, new, other = d / "old.jpg", d / "new.jpg", d / "old.txt"
+            for f in (old, new, other):
+                f.write_bytes(b"x")
+            t = 1_000_000_000
+            os.utime(old, (t - 200 * 86400, t - 200 * 86400))
+            os.utime(other, (t - 200 * 86400, t - 200 * 86400))
+            os.utime(new, (t - 10 * 86400, t - 10 * 86400))
+            self.assertEqual(purge_snapshots(d, 180, now=t), 1)
+            self.assertFalse(old.exists())
+            self.assertTrue(new.exists() and other.exists())
+            self.assertEqual(purge_snapshots(d, 0, now=t), 0)

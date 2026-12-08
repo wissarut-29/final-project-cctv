@@ -42,6 +42,9 @@ from pipeline import LEVEL_RANK, LEVEL_TH, ROOT, Pipeline  # noqa: E402
 from vlm_client import BEHAVIOR_TH, SEVERITY, BehaviorVLM  # noqa: E402
 
 
+VLM_SIDE = 640   # ด้านยาวของภาพที่ส่งให้ Qwen3-VL
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
 
@@ -82,6 +85,22 @@ def mask_url(url: str) -> str:
         scheme, rest = url.split("://", 1)
         return f"{scheme}://***@{rest.split('@', 1)[1]}"
     return url
+
+
+def purge_snapshots(folder: Path, days: float, now: float | None = None) -> int:
+    """ลบภาพเหตุการณ์ที่เก่ากว่า days วัน (ให้ระยะเก็บเท่ากับ backend) คืนจำนวนไฟล์ที่ลบ  days <= 0 = ไม่ลบ"""
+    if days <= 0 or not folder.is_dir():
+        return 0
+    cutoff = (time.time() if now is None else now) - days * 86400
+    n = 0
+    for f in folder.glob("*.jpg"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+                n += 1
+        except OSError:
+            pass    # ไฟล์ถูกลบไปแล้ว/ไม่มีสิทธิ์ ไม่ต้องหยุดระบบ
+    return n
 
 
 def now_iso():
@@ -162,19 +181,23 @@ class VLMWorker(threading.Thread):
         self.busy = threading.Event()
         self.pending_tid = None     # track ที่รอผลอยู่ (ห้ามลบ track นี้ระหว่างรอ)
 
-    def submit(self, tid, frames, boxes, ctx) -> bool:
+    def submit(self, tid, frames, boxes, ctx, scale: float = 1.0) -> bool:
+        """scale = อัตราส่วนของภาพที่เก็บไว้ (ย่อแล้ว) เทียบกับภาพกล้อง ใช้ย่อพิกัดแนวรั้วให้ตรงกับภาพ"""
         if self.busy.is_set():
             return False
         self.busy.set()
         self.pending_tid = tid
-        self.jobs.put((tid, frames, boxes, ctx))
+        self.jobs.put((tid, frames, boxes, ctx, scale))
         return True
 
     def run(self):
         while True:
-            tid, frames, boxes, ctx = self.jobs.get()
+            tid, frames, boxes, ctx, scale = self.jobs.get()
+            fence = self.fence
+            if fence and scale != 1.0:
+                fence = [(x * scale, y * scale) for x, y in fence]
             try:
-                res = self.vlm.analyze(frames, boxes, self.fence, ctx)
+                res = self.vlm.analyze(frames, boxes, fence, ctx)
             except Exception as e:  # noqa: BLE001  ห้าม thread ตาย ไม่งั้นจะไม่มี VLM อีกเลย
                 from vlm_client import BehaviorResult
                 res = BehaviorResult("unclear", 0.0, "", 0.0, error=f"{type(e).__name__}: {e}")
@@ -351,6 +374,8 @@ def main():
     ap.add_argument("--confirm-frames", type=int, default=3)
     ap.add_argument("--clear-after", type=float, default=10.0)
     ap.add_argument("--repeat", type=float, default=60.0)
+    ap.add_argument("--snapshot-days", type=float, default=float(E("SNAPSHOT_DAYS") or 180),
+                    help="เก็บภาพเหตุการณ์ใน results/live/<cam>/ กี่วัน (0 = ไม่ลบ, ค่าเริ่มต้น 180 เท่ากับ backend)")
     ap.add_argument("--loop", action="store_true", help="ไฟล์วิดีโอ: เล่นวนซ้ำ")
     ap.add_argument("--show", action="store_true", help="แสดงหน้าต่างภาพ (กด q เพื่อออก)")
     ap.add_argument("--record", help="บันทึกวิดีโอผลลัพธ์ไว้ที่ไฟล์นี้ (.mp4)")
@@ -374,14 +399,15 @@ def main():
 
     vlm = worker = None
     if not a.no_vlm:
-        vlm = BehaviorVLM(model=a.vlm_model, host=a.ollama, max_frames=6, max_side=640)
+        vlm = BehaviorVLM(model=a.vlm_model, host=a.ollama, max_frames=6, max_side=VLM_SIDE)
         if not vlm.is_ready():
             sys.exit(f"Ollama ที่ {a.ollama} ไม่พร้อม หรือยังไม่มี {a.vlm_model}  (ใช้ --no-vlm ถ้าจะรันด้วยกฎอย่างเดียว)")
         log("โหลด Qwen3-VL ...")
         vlm.warmup()
         worker = VLMWorker(vlm, fence)
         worker.start()
-    pipe = Pipeline(a.weights, vlm, conf=a.conf, vlm_every_s=a.vlm_every)
+    # เก็บภาพไว้ส่ง VLM ที่ด้านยาวเท่าที่ VLM ใช้จริง (VLM_SIDE) ไม่ใช่ภาพเต็มจากกล้อง ประหยัด RAM ~300 MB ต่อคนที่ 1440p
+    pipe = Pipeline(a.weights, vlm, conf=a.conf, vlm_every_s=a.vlm_every, keep_side=VLM_SIDE)
     pipe.model.predict(np.zeros((480, 640, 3), np.uint8), verbose=False)  # warmup YOLO
 
     pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT") or "1883", E("MQTT_USER"), E("MQTT_PASS"),
@@ -391,6 +417,9 @@ def main():
     alert = AlertState(a.confirm_frames, a.clear_after, a.repeat)
     snap_dir = ROOT / "results" / "live" / a.cam
     snap_dir.mkdir(parents=True, exist_ok=True)
+    t_purge = time.monotonic()
+    if purge_snapshots(snap_dir, a.snapshot_days):
+        log(f"ลบภาพเหตุการณ์ที่เก่ากว่า {a.snapshot_days:g} วันแล้ว")
 
     tracks: dict = {}
     seq, t_start = 0, time.monotonic()
@@ -455,7 +484,8 @@ def main():
                            "camera_mode": pub.mode}
                     if not fence:
                         ctx["note"] = "no fence line is drawn; judge the fence/wall/gate from the image itself"
-                    if worker.submit(tid, [f for f, _ in tr.frames], [bb for _, bb in tr.frames], ctx):
+                    if worker.submit(tid, [f for f, _ in tr.frames], [bb for _, bb in tr.frames], ctx,
+                                     pipe.frame_scale):
                         tr.vlm_at = now
 
             # ระดับของเฟรม = ระดับของคนที่รุนแรงสุด (นับเฉพาะ track ที่เห็นมาแล้ว >= 5 เฟรม กันกรอบหลอกแวบเดียว)
@@ -514,12 +544,16 @@ def main():
                 alert.alarm_sent = alarm
                 stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
                 snap_path = snap_dir / f"{stamp}_{state}_{lv}.jpg"
-                cv2.imwrite(str(snap_path), vis)
                 small = vis
                 if max(H, W) > 960:
                     k = 960 / max(H, W)
-                    small = cv2.resize(vis, (int(W * k), int(H * k)))
+                    small = cv2.resize(vis, (int(W * k), int(H * k)), interpolation=cv2.INTER_AREA)
                 jpeg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+                # ไฟล์บนดิสก์ใช้ภาพเดียวกับที่ส่ง MQTT (960 px, q80) ไม่ใช่ภาพเต็ม ~1/5 ของขนาดเดิม
+                try:
+                    snap_path.write_bytes(jpeg)
+                except OSError as e:    # ดิสก์เต็ม/เขียนไม่ได้ ต้องไม่ทำให้การแจ้งเตือนหยุด
+                    log(f"บันทึกภาพเหตุการณ์ไม่ได้: {e}")
                 payload = {
                     "cam": a.cam, "event_id": f"{a.cam}-{alert.event_id}", "state": state,
                     "level": lv, "level_th": LEVEL_TH[lv],
@@ -548,6 +582,10 @@ def main():
             pending = worker.pending_tid if worker is not None else None
             for tid in [t for t, tr in tracks.items() if now - tr.last_t > 15 and t != pending]:
                 del tracks[tid]
+
+            if time.monotonic() - t_purge >= 3600:     # ลบภาพเก่าชั่วโมงละครั้ง
+                t_purge = time.monotonic()
+                purge_snapshots(snap_dir, a.snapshot_days)
 
             n_frames += 1
             if time.monotonic() - t_stat >= 30:

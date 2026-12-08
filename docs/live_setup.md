@@ -101,7 +101,9 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
 ```
 
 ก่อนรัน Ollama (0.40.19) ต้องทำงานอยู่: `~/cctv/tools/ollama/start.sh`
-ตัวเลือกที่ปรับได้: `--confirm-frames` (ค่าเริ่ม 3), `--clear-after` (10 วินาที), `--repeat` (60 วินาที), `--vlm-every` (3 วินาที), `--conf` (0.3)
+ตัวเลือกที่ปรับได้: `--confirm-frames` (ค่าเริ่ม 3), `--clear-after` (10 วินาที), `--repeat` (60 วินาที), `--vlm-every` (3 วินาที), `--conf` (0.3), `--snapshot-days` (180 วัน)
+
+ภาพเหตุการณ์บันทึกที่ `results/live/<cam>/` เป็นภาพเดียวกับที่ส่ง MQTT (ด้านยาว 960 px, JPEG q80) และลบภาพที่เก่ากว่า `SNAPSHOT_DAYS` เองทุกชั่วโมง
 
 ## 7. ทดสอบหน้างาน (เก็บผลไว้ใส่เล่ม)
 
