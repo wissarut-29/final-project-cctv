@@ -35,6 +35,9 @@ from .schemas import EventIn, HeartbeatIn, VlmIn
 log = logging.getLogger("model_bridge")
 
 HEARTBEAT_EVERY_S = 10
+# ระบบขัดข้องที่ยังไม่หาย: ส่งเหตุการณ์ซ้ำก่อน auto_close (เงียบเกิน INCIDENT_GAP_SEC = 120 วินาที) ปิดเรื่องทิ้ง
+# ไม่งั้นกล้องถูกบังนานกว่า 2 นาทีหน้าเว็บจะกลับไปขึ้น "พร้อม" · เหตุซ้ำผูกเข้าเรื่องเดิม ไม่ส่ง LINE ซ้ำ
+FAIL_REPEAT_S = 60
 KEY_RE = re.compile(r"^[a-z0-9_]+$")
 
 # พฤติกรรมของโมเดล (src/vlm_client.py BEHAVIORS) → behavior ของ Backend (enums.BEHAVIORS)
@@ -118,6 +121,8 @@ class CamState:
     state: str | None = None       # สถานะล่าสุดจาก live.py (None = ยังไม่เคยได้)
     since: float = 0.0
     hb_at: float = 0.0             # ส่ง heartbeat ล่าสุดเมื่อไร
+    fail_at: float = 0.0           # ส่งเหตุการณ์ระบบขัดข้องล่าสุดเมื่อไร
+    camera_id: int | None = None
 
 
 @dataclass
@@ -131,6 +136,8 @@ class StatusTracker:
             raise ValueError(f"status ไม่รู้จัก: {state!r}")
         cs = self.cams.setdefault(key, CamState())
         prev, cs.state, cs.since, cs.hb_at = cs.state, state, clock, clock
+        if camera_id is not None:
+            cs.camera_id = camera_id
         ts = d.get("ts")
         # offline (LWT) ไม่มีเวลา ข้อความเหมือนเดิมทุกครั้ง → ผูก uid กับเวลาที่ได้รับ ไม่งั้นครั้งที่สองถูกทิ้ง
         extra = "" if ts else f"{clock:.3f}"
@@ -139,6 +146,7 @@ class StatusTracker:
         if state in FAIL_EVENT and prev != state:
             events.append(EventIn(event_uid=_uid(f"st-{key}", raw, extra), source=f"cam:{key}", camera_id=camera_id, ts=ts,
                                   level="FAIL_SAFE", behavior=FAIL_EVENT[state], policy_rule=f"model status {state}"))
+            cs.fail_at = clock
         elif state in ("online", "vlm_error") and prev not in ("online", "vlm_error"):
             # กลับมาปกติหลังขัดข้อง (หรือเพิ่งเริ่ม) → ปิดเรื่องระบบขัดข้องของกล้องนี้
             events.append(EventIn(event_uid=_uid(f"st-{key}", raw, extra), source=f"cam:{key}", camera_id=camera_id, ts=ts,
@@ -157,6 +165,17 @@ class StatusTracker:
             hbs.append(HeartbeatIn(component="pipeline", status="ok", metrics=metrics))
             hbs.append(HeartbeatIn(component="vlm", status="down" if cs.state == "vlm_error" else "ok", metrics=metrics))
         return hbs
+
+    def fail_due(self, clock: float, every: float = FAIL_REPEAT_S) -> list[EventIn]:
+        """เหตุการณ์ระบบขัดข้องที่ต้องส่งซ้ำ (สถานะขัดข้องยังค้างอยู่ รวม offline)"""
+        out = []
+        for key, cs in self.cams.items():
+            if cs.state in FAIL_EVENT and clock - cs.fail_at >= every:
+                cs.fail_at = clock
+                out.append(EventIn(event_uid=_uid(f"st-{key}", b"repeat", f"{cs.state}{clock:.3f}"), source=f"cam:{key}",
+                                   camera_id=cs.camera_id, ts=datetime.now(timezone.utc).isoformat(), level="FAIL_SAFE",
+                                   behavior=FAIL_EVENT[cs.state], policy_rule=f"model status {cs.state} (ยังไม่หาย)"))
+        return out
 
     def due(self, clock: float, every: float = HEARTBEAT_EVERY_S) -> list[HeartbeatIn]:
         """heartbeat ที่ถึงเวลาส่งซ้ำ (ไม่ส่งซ้ำเมื่อ offline: ปล่อยให้เงียบแล้วหน้าเว็บขึ้นว่าล่มเอง)"""
@@ -203,13 +222,28 @@ async def process(db, topic: str, raw: bytes, prefix: str, cam_map: dict, tracke
             await handle_heartbeat(db, hb)
 
 
+async def _step(cl, t_mode: str, connected: dict, sent_mode, mode_at: float, t: float):
+    """ส่งโหมดบ้านให้ live.py ตอนเพิ่งต่อ broker และเมื่อโหมดเปลี่ยน (เช็กทุก 1 วินาที) คืน (โหมดที่ส่งแล้ว, เวลาเช็ก)"""
+    from .db import SessionLocal
+    from .services import current_mode
+    if not connected["fresh"] and t - mode_at < 1:
+        return sent_mode, mode_at
+    with SessionLocal() as db:
+        mode = current_mode(db).mode
+        db.commit()
+    if connected["fresh"] or mode != sent_mode:
+        connected["fresh"] = False
+        cl.publish(t_mode, mode, qos=1, retain=True)
+        sent_mode = mode
+    return sent_mode, t
+
+
 async def run():
     """งานเบื้องหลังของ Backend (เริ่มใน main.lifespan เมื่อมี MQTT_URL และ MODEL_BRIDGE=1)"""
     from .config import settings
     from .db import SessionLocal
     from .esp32_link import _client
-    from .pipeline_in import handle_heartbeat
-    from .services import current_mode
+    from .pipeline_in import handle_event, handle_heartbeat
 
     prefix = settings.model_mqtt_prefix
     cam_map = parse_cam_map(settings.model_cam_map)
@@ -233,34 +267,30 @@ async def run():
     cl.loop_start()
 
     tracker = StatusTracker()
-    sent_mode, mode_at = None, 0.0
+    sent_mode, mode_at = None, -1.0
     try:
         while True:
             t = time.monotonic()
-            if connected["fresh"] or t - mode_at >= 1:
-                mode_at = t
-                with SessionLocal() as db:
-                    mode = current_mode(db).mode
-                    db.commit()
-                if connected["fresh"] or mode != sent_mode:
-                    connected["fresh"] = False
-                    cl.publish(t_mode, mode, qos=1, retain=True)
-                    sent_mode = mode
-            while not inbox.empty():
-                topic, raw = inbox.get_nowait()
-                try:
+            try:
+                sent_mode, mode_at = await _step(cl, t_mode, connected, sent_mode, mode_at, t)
+                while not inbox.empty():
+                    topic, raw = inbox.get_nowait()
+                    try:
+                        with SessionLocal() as db:
+                            await process(db, topic, raw, prefix, cam_map, tracker, t)
+                    except (ValueError, ValidationError) as e:   # ข้อความผิดรูปแบบต้องไม่ทำให้ตัวแปลงหยุด
+                        log.warning("ข้อความจากโมเดลใช้ไม่ได้ %s: %s", topic, str(e)[:300])
+                hbs, fails = (tracker.due(t), tracker.fail_due(t)) if cl.is_connected() else ([], [])
+                if hbs or fails:
                     with SessionLocal() as db:
-                        await process(db, topic, raw, prefix, cam_map, tracker, t)
-                except (ValueError, ValidationError) as e:   # ข้อความผิดรูปแบบต้องไม่ทำให้ตัวแปลงหยุด
-                    log.warning("ข้อความจากโมเดลใช้ไม่ได้ %s: %s", topic, str(e)[:300])
-                except Exception:  # noqa: BLE001
-                    log.exception("ประมวลผลข้อความจากโมเดลไม่สำเร็จ %s", topic)
-            if cl.is_connected():
-                hbs = tracker.due(t)
-                if hbs:
-                    with SessionLocal() as db:
+                        for p in fails:
+                            await handle_event(db, p)
                         for hb in hbs:
                             await handle_heartbeat(db, hb)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001  ข้อผิดพลาดใดก็ตามต้องไม่ทำให้ตัวแปลงหยุดถาวร (ไม่มีใครเริ่มใหม่ให้)
+                log.exception("ตัวแปลงโมเดลทำงานผิดพลาด จะลองใหม่รอบถัดไป")
             await asyncio.sleep(0.1)
     finally:
         cl.loop_stop()

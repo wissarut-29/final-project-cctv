@@ -189,3 +189,87 @@ def test_unknown_topics_and_bad_cam_are_ignored(db):
     feed(db, "cctv/Bad-Cam/event", msg(event_id="bad-cam-001"))
     feed(db, "other/tapo1/event/x", msg(event_id="bad-topic-001"))
     assert events_of(db, "bad-cam-001") == [] and events_of(db, "bad-topic-001") == []
+
+
+def test_long_camera_block_survives_auto_close(db):
+    """กล้องถูกบังนานกว่า INCIDENT_GAP_SEC: ต้องส่งเหตุซ้ำ ไม่งั้น auto_close ปิดเรื่องแล้วหน้าเว็บขึ้นว่าพร้อม"""
+    from datetime import timedelta
+
+    from app.grouping import auto_close
+    from app.models import Incident
+    from app.pipeline_in import handle_event
+    from app.services import build_status
+    from app.timeutil import now
+    tr = StatusTracker()
+    feed(db, "cctv/tapo1/status", json.dumps({"cam": "tapo1", "state": "camera_blocked",
+                                              "ts": now().replace(tzinfo=None).isoformat()}).encode(), tr, 0)
+    q = select(Incident).where(Incident.behavior == "camera_blocked", Incident.status != "closed")
+    inc = db.scalars(q).first()
+    inc.last_event_at = now() - timedelta(seconds=100)    # เหตุแรกเกิดมาแล้ว 100 วินาที
+    db.commit()
+    assert tr.fail_due(30) == []
+    repeats = tr.fail_due(61)
+    assert [(e.level, e.behavior, e.camera_id) for e in repeats] == [("FAIL_SAFE", "camera_blocked", inc.camera_id)]
+
+    async def go():
+        for p in repeats:
+            r = await handle_event(db, p)
+            assert r["incident_id"] == inc.id and not r["escalated"]   # ผูกเรื่องเดิม ไม่แจ้ง LINE ซ้ำ
+    asyncio.run(go())
+    assert auto_close(db, now() + timedelta(seconds=30)) == []   # 130 วินาทีจากเหตุแรก แต่ 30 วินาทีจากเหตุซ้ำ
+    db.commit()
+    db.expire_all()
+    assert db.scalars(q).first() is not None and build_status(db)["status"] == "down"
+    assert tr.fail_due(200)[0].event_uid != repeats[0].event_uid
+
+
+class FakeClient:
+    def __init__(self):
+        self.subs, self.pubs, self.on_connect, self.on_message = [], [], None, None
+
+    def connect_async(self, *a, **kw):
+        pass
+
+    def loop_start(self):
+        self.on_connect(self, None, None, 0)
+
+    def loop_stop(self):
+        pass
+
+    def disconnect(self):
+        pass
+
+    def is_connected(self):
+        return True
+
+    def subscribe(self, topics):
+        self.subs += [t for t, _ in topics]
+
+    def publish(self, topic, payload, qos=0, retain=False):
+        self.pubs.append((topic, payload, retain))
+
+
+def test_run_subscribes_publishes_mode_and_ingests(db, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import esp32_link, model_bridge
+    fake = FakeClient()
+    monkeypatch.setattr(esp32_link, "_client", lambda url, name="backend": (fake, "fake", 1883))
+
+    async def go():
+        task = asyncio.create_task(model_bridge.run())
+        await asyncio.sleep(0.3)
+        fake.on_message(fake, None, SimpleNamespace(topic="cctv/front/event",
+                                                    payload=msg(event_id="run-smoke-001", level="suspicious",
+                                                                behavior="loitering")))
+        fake.on_message(fake, None, SimpleNamespace(topic="cctv/front/event", payload=b"not json"))  # ต้องไม่ทำให้หยุด
+        await asyncio.sleep(0.5)
+        assert not task.done()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(go())
+    assert set(fake.subs) == {"cctv/+/event", "cctv/+/status"}
+    assert ("cctv/mode", "away", True) in fake.pubs
+    db.expire_all()
+    assert [e.behavior for e in events_of(db, "run-smoke-001")] == ["loitering"]
