@@ -11,6 +11,8 @@
   .\scripts\sync_server.ps1 results   ดึงผลเทรน runs/ และ results/ จากเซิร์ฟเวอร์ลงเครื่องนี้
   .\scripts\sync_server.ps1 dataset   ส่ง data/dataset (images + labels) ขึ้นเซิร์ฟเวอร์
 
+push/pull ใช้ branch ที่ checkout อยู่ในเครื่องนี้ เซิร์ฟเวอร์ต้องอยู่ branch เดียวกัน (ไม่ตรงจะหยุดก่อน)
+
 ไม่ลบไฟล์ฝั่งใดทิ้ง: results/dataset แค่เพิ่มหรือเขียนทับไฟล์ชื่อเดียวกัน
 #>
 param([Parameter(Mandatory)][ValidateSet("status", "push", "pull", "results", "dataset")][string]$cmd)
@@ -33,6 +35,16 @@ function Invoke-Cmd([string]$c) {
     if ($LASTEXITCODE -ne 0) { throw "ล้มเหลว: $c" }
 }
 
+# branch ที่ checkout อยู่ในเครื่องนี้ และต้องตรงกับ branch บนเซิร์ฟเวอร์
+function Get-SyncBranch {
+    $b = (git rev-parse --abbrev-ref HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or $b -eq "HEAD") { throw "เครื่องนี้ไม่ได้อยู่บน branch ใด (detached HEAD)" }
+    $r = (ssh -o BatchMode=yes $Server "cd $Remote && git rev-parse --abbrev-ref HEAD" | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "อ่าน branch บนเซิร์ฟเวอร์ไม่ได้" }
+    if ($r -ne $b) { throw "branch ไม่ตรงกัน: เครื่องนี้ '$b' แต่เซิร์ฟเวอร์ '$r' ให้ checkout ให้ตรงกันก่อน" }
+    return $b
+}
+
 switch ($cmd) {
     "status" {
         git fetch -q origin
@@ -44,13 +56,15 @@ switch ($cmd) {
     }
     "push" {
         if (git status --porcelain) { Write-Warning "มีไฟล์ที่ยังไม่ได้ commit ในเครื่องนี้ (จะส่งเฉพาะที่ commit แล้ว)" }
-        git push origin main
+        $Branch = Get-SyncBranch
+        git push origin $Branch
         if ($LASTEXITCODE -ne 0) { throw "git push ล้มเหลว" }
-        Invoke-Remote "git pull --ff-only origin main && git log --oneline -1"
+        Invoke-Remote "git pull --ff-only origin $Branch && git log --oneline -1"
     }
     "pull" {
-        Invoke-Remote "git status --porcelain | grep -q . && echo 'เตือน: บนเซิร์ฟเวอร์มีไฟล์ที่ยังไม่ได้ commit'; git push origin main"
-        git pull --ff-only origin main
+        $Branch = Get-SyncBranch
+        Invoke-Remote "git status --porcelain | grep -q . && echo 'เตือน: บนเซิร์ฟเวอร์มีไฟล์ที่ยังไม่ได้ commit'; git push origin $Branch"
+        git pull --ff-only origin $Branch
         if ($LASTEXITCODE -ne 0) { throw "git pull ล้มเหลว" }
         git log --oneline -1
     }
