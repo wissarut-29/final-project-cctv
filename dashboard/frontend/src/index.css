@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+/* ธีมตามภาพอ้างอิง smart home: พื้นเทาอ่อน แผ่นงานขาว การ์ดเทาโค้งใหญ่ ปุ่มหลักดำแคปซูล · สีเน้นเขียว (สเปก §6.4)
+   สีระดับเหตุคงเดิม: น่าสงสัย = อำพัน, ผู้บุกรุก = แดง, ระบบขัดข้อง = ม่วง · ห้ามใช้ส้มตกแต่ง */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 400; font-display: swap; src: url("/fonts/IBMPlexSansThai-Regular.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 500; font-display: swap; src: url("/fonts/IBMPlexSansThai-Medium.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 600; font-display: swap; src: url("/fonts/IBMPlexSansThai-SemiBold.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 700; font-display: swap; src: url("/fonts/IBMPlexSansThai-Bold.ttf") format("truetype"); }
+
+:root {
+  --page: #e4e5e8; --canvas: #ffffff; --card: #eef0f2; --card2: #f6f7f8; --ink: #121417; --muted: #626872; --line: #dfe2e6;
+  --solid: #121417; --solid-ink: #ffffff;
+  --acc: #13794b; --acc-ink: #ffffff; --acc-tint: #e1f1e8;
+  --amber: #9a5b00; --amber-tint: #fff1d9; --red: #c22b2b; --red-tint: #fde5e5;
+  --purple: #6941c6; --purple-tint: #eee8fb; --grey: #626872; --grey-tint: #e8eaed;
+  --ch-amber: #9a5b00; --ch-purple: #6941c6; --ch-red: #c22b2b; /* สีกราฟ: ซ้อนลำดับ น่าสงสัย → ขัดข้อง → ผู้บุกรุก (แดงไม่ติดส้ม) */
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --page: #0a0b0d; --canvas: #131518; --card: #1b1e22; --card2: #22262b; --ink: #eef0f3; --muted: #a0a6b0; --line: #2a2e35;
+  --solid: #f1f2f4; --solid-ink: #121417;
+  --acc: #4fc38c; --acc-ink: #05140c; --acc-tint: #15301f;
+  --amber: #eaa23c; --amber-tint: #33270f; --red: #f27373; --red-tint: #3a1b1b;
+  --purple: #ab8ff2; --purple-tint: #271d3d; --grey: #a0a6b0; --grey-tint: #23272d;
+  /* สีกราฟโหมดมืด: เข้มกว่าสีข้อความหนึ่งขั้น ให้อยู่ในช่วงความสว่างที่อ่านแยกได้ (ตรวจด้วย validate_palette แล้ว) */
+  --ch-amber: #d48a22; --ch-purple: #9a7be6; --ch-red: #e35d5d;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans Thai", "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif;
+  --color-page: var(--page); --color-canvas: var(--canvas); --color-card: var(--card); --color-card2: var(--card2);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-line: var(--line);
+  --color-solid: var(--solid); --color-solid-ink: var(--solid-ink);
+  --color-acc: var(--acc); --color-acc-ink: var(--acc-ink); --color-acc-tint: var(--acc-tint);
+  --color-amber: var(--amber); --color-amber-tint: var(--amber-tint); --color-red: var(--red); --color-red-tint: var(--red-tint);
+  --color-purple: var(--purple); --color-purple-tint: var(--purple-tint); --color-grey: var(--grey); --color-grey-tint: var(--grey-tint);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-page text-ink font-sans antialiased; font-size: 15px; line-height: 1.6; }
+  :focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; border-radius: 8px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  h1, h2, h3 { line-height: 1.35; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .card { @apply bg-card rounded-[28px] min-w-0; }
+  .card-pad { @apply p-5; }
+  .btn { @apply inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-full font-medium bg-canvas text-ink border border-line cursor-pointer transition-colors hover:bg-card2 no-underline whitespace-nowrap; }
+  .btn-solid { @apply bg-solid text-solid-ink border-solid hover:opacity-90 hover:bg-solid; }
+  .btn-acc { @apply bg-acc text-acc-ink border-acc hover:opacity-90 hover:bg-acc; }
+  .btn-sm { @apply min-h-9 px-4 text-sm; }
+  .btn-danger { @apply text-red; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold whitespace-nowrap; }
+  .pill-glass { @apply inline-flex items-center gap-1.5 rounded-full px-3 h-8 text-[13px] font-medium bg-white/85 text-[#121417] backdrop-blur; }
+  .input { @apply w-full min-h-11 rounded-2xl bg-card2 border border-line px-4 text-ink placeholder:text-muted; }
+  .label { @apply text-sm font-medium; }
+  .muted { @apply text-muted; }
+  .tile-v { @apply text-[28px] font-semibold leading-tight tracking-tight; font-variant-numeric: tabular-nums; }
+  .seg { @apply inline-flex p-1 rounded-full bg-canvas border border-line gap-1; }
+  .seg > button { @apply min-h-10 px-4 rounded-full text-sm font-medium text-muted cursor-pointer; }
+  .seg > button[aria-pressed="true"] { @apply bg-solid text-solid-ink; }
+  .row-item { @apply flex items-center gap-3 rounded-2xl bg-canvas px-4 py-3; }
+  .tbl { @apply w-full text-sm; }
+  .tbl th { @apply text-left font-medium text-muted px-3 py-2 border-b border-line whitespace-nowrap; }
+  .tbl td { @apply px-3 py-2.5 border-b border-line align-top; }
+}
+
+/* ภาพกล้อง: กรอบ 16:9 ที่สื่อ/ภาพจำลอง/เส้นทับซ้อนกัน */
+.cam { position: relative; aspect-ratio: 16/9; overflow: hidden; background: linear-gradient(180deg, #1f2733, #0f141b); color: #fff; isolation: isolate; }
+.cam > .layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+@keyframes blink { 50% { opacity: .25; } }
+.blink { animation: blink 1s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+
+/* ผังระบบหน้าสุขภาพ (2.5D): เวทีมีมุมมอง · ภาพเอียงตามเมาส์ · ป้ายลอยหน้าภาพ
+   ขนาดป้ายอิงความกว้างกรอบ (cqw) จึงไม่ล้นขอบเมื่อกรอบเล็ก */
+.nm-stage { perspective: 1400px; container-type: inline-size; }
+.nm-box { aspect-ratio: 1672 / 941; }
+.nm-canvas { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1672 / 941; }
+.nm-tilt { transform-style: preserve-3d; transition: transform .35s cubic-bezier(.2,.7,.2,1); will-change: transform; }
+.nm-float { transform: translateZ(60px); transform-style: preserve-3d; }
+@keyframes nm-bob { 50% { translate: 0 -4px; } }
+@keyframes nm-ping { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(2.2); opacity: 0; } }
+.nm-badge { --s: clamp(15px, 1.55cqw, 22px); transform: translate(-50%, calc(-100% - .6 * var(--s))); display: inline-flex; align-items: center;
+  gap: calc(var(--s) * .3); padding: calc(var(--s) * .18) calc(var(--s) * .5) calc(var(--s) * .18) calc(var(--s) * .18); border-radius: 9999px;
+  background: rgba(255,255,255,.93); color: #121417; font-size: clamp(10px, 1cqw, 13px); line-height: 1.2; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15,23,42,.18), 0 1px 2px rgba(15,23,42,.12); backdrop-filter: blur(6px); cursor: pointer;
+  animation: nm-bob 3.2s ease-in-out infinite; transition: box-shadow .2s, outline-color .2s; outline: 2px solid transparent; }
+.nm-badge.nm-below { transform: translate(-50%, calc(.6 * var(--s))); }
+.nm-badge:nth-child(2n) { animation-delay: -1.6s; }
+.nm-badge:hover, .nm-badge[aria-pressed="true"] { outline-color: currentColor; box-shadow: 0 8px 22px rgba(15,23,42,.28); }
+.nm-badge[aria-pressed="true"] { background: #121417; color: #fff; }
+.nm-badge-ico { display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 9999px; color: #fff; flex-shrink: 0; }
+.nm-badge-ico svg { width: 62%; height: 62%; }
+.nm-badge[data-st="down"] .nm-badge-ico { animation: nm-alarm 1.4s ease-out infinite; }
+@keyframes nm-alarm { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.6); } 100% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
+.nm-stem { position: absolute; left: 50%; top: 100%; width: 2px; height: calc(.6 * var(--s)); transform: translateX(-50%); opacity: .7; border-radius: 2px; }
+.nm-below .nm-stem { top: auto; bottom: 100%; }
+.nm-summary { font-size: clamp(11px, 1.05cqw, 14px); }
+.nm-siren-on { animation: nm-ping 1s ease-out infinite; }
+/* กรอบแคบ (มือถือ): ขยายภาพ 118% เลื่อนซ้าย เว้นขอบบนให้ป้าย ตัดสนามด้านซ้ายบางส่วน ให้บ้านเด่น · ป้ายเหลือแค่ไอคอน */
+@container (max-width: 560px) {
+  .nm-box { aspect-ratio: 100 / 73; background: #eceef1; }
+  .nm-canvas { width: 118%; left: -15%; top: 9%; }
+  .nm-badge { --s: 20px; font-size: 0; gap: 0; padding: 2px; }
+  .nm-summary { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .nm-tilt { transition: none; } .nm-badge { animation: none !important; } }

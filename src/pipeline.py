@@ -162,11 +162,16 @@ class Drawer:
 
 class Pipeline:
     def __init__(self, weights, vlm: BehaviorVLM, conf=0.3, vlm_first_frames=20, vlm_every_s=2.0,
-                 max_vlm_tracks=2, allow_vlm_errors=False):
+                 max_vlm_tracks=2, allow_vlm_errors=False, keep_side: int | None = None):
+        """keep_side: ย่อภาพที่เก็บไว้ส่ง VLM ให้ด้านยาวไม่เกินค่านี้ (None = เก็บภาพเต็ม เหมือนตอนทดลอง)
+        ควรตั้งเท่ากับ max_side ของ VLM ภาพที่ส่งจริงจะเท่าเดิม แต่ RAM ต่อคนลดลงมาก
+        (ภาพ 2560x1440 = 11 MB x 30 เฟรม = ~330 MB ต่อคน, ย่อเหลือ 640 px = ~21 MB)"""
         from ultralytics import YOLO
         self.model = YOLO(weights)
         self.vlm, self.conf, self.allow_vlm_errors = vlm, conf, allow_vlm_errors
         self.vlm_first_frames, self.vlm_every_s, self.max_vlm_tracks = vlm_first_frames, vlm_every_s, max_vlm_tracks
+        self.keep_side = keep_side
+        self.frame_scale = 1.0          # อัตราส่วนภาพที่เก็บ / ภาพจริง (ใช้ย่อพิกัดแนวรั้วให้ตรงกัน)
         self.drawer = Drawer()
         self.vlm_calls = self.vlm_errors = self.vlm_streak = 0
 
@@ -184,6 +189,7 @@ class Pipeline:
 
     def observe(self, tracks: dict, persons, objects, frame, vt: float):
         """อัปเดต track ของทุกคนในเฟรมนี้ (ใช้ร่วมกันทั้งการทดลองและโหมดรันสด src/live.py)"""
+        stored = None   # ภาพที่เก็บ ทำครั้งเดียวต่อเฟรมแล้วใช้ร่วมกันทุก track (ไม่มีใครแก้ภาพนี้ annotate ทำสำเนาเอง)
         for b, _, s, tid in persons:
             if tid is None:
                 continue
@@ -199,7 +205,19 @@ class Pipeline:
                 tr.max_rise = max(tr.max_rise, max(rises))
             tr.centers.append((cx, b[3], bh, b[1]))
             tr.objs |= self._assoc(b, objects)
-            tr.frames.append((frame.copy(), b))
+            if stored is None:
+                stored = self._keep(frame)
+            k = self.frame_scale
+            tr.frames.append((stored, b if k == 1.0 else [v * k for v in b]))
+
+    def _keep(self, frame):
+        H, W = frame.shape[:2]
+        if self.keep_side and max(H, W) > self.keep_side:
+            k = self.keep_side / max(H, W)
+            self.frame_scale = k
+            return cv2.resize(frame, (round(W * k), round(H * k)), interpolation=cv2.INTER_AREA)
+        self.frame_scale = 1.0
+        return frame.copy()
 
     def _vlm_call(self, tr, H):
         frames = [f for f, _ in tr.frames]
