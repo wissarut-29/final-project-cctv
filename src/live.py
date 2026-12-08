@@ -1,5 +1,5 @@
 """
-โหมดรันสด: กล้อง (RTSP) -> YOLO + ByteTrack + Qwen3-VL -> ส่งเหตุการณ์ทาง MQTT ให้ backend / ESP32
+โหมดรันสด: กล้อง (RTSP) -> YOLO + ByteTrack + Qwen3-VL -> ส่งเหตุการณ์ทาง MQTT ให้ระบบหลังบ้าน
 
     python src/live.py                          # อ่านค่าทั้งหมดจาก .env (ดู .env.example)
     python src/live.py --source data/videos/hmdb51/hmdb51/climb/climb_074.avi --show   # ทดสอบกับไฟล์วิดีโอ
@@ -13,9 +13,9 @@
 - ยืนยันระดับเหตุการณ์ก่อนแจ้ง (ต้องเจอติดกันหลายเฟรม) และไม่แจ้งซ้ำรัว ๆ
 
 MQTT topic (prefix ตั้งได้ด้วย MQTT_PREFIX ค่าเริ่มต้น cctv):
-    cctv/<cam>/event     JSON ของเหตุการณ์ (QoS 1)  <- ESP32 subscribe อันนี้
+    cctv/<cam>/event     JSON ของเหตุการณ์ (QoS 1)  <- ระบบหลังบ้าน subscribe (เป็นผู้ตัดสินไซเรน/LINE/LED)
     cctv/<cam>/snapshot  ภาพ JPEG ของเหตุการณ์ (QoS 1)
-    cctv/<cam>/status    online / offline / camera_lost ... (retained, offline ส่งโดย broker เมื่อโปรแกรมหลุด)
+    cctv/<cam>/status    online / offline / camera_lost / camera_blocked ... (retained, offline ส่งโดย broker เมื่อโปรแกรมหลุด)
     cctv/mode            backend ส่ง "home" หรือ "away" มาเพื่อสลับโหมด (ควรตั้ง retained)
 ถ้าไม่ได้ตั้ง MQTT_HOST จะพิมพ์เหตุการณ์ออกหน้าจอแทน (ไว้ทดสอบ)
 """
@@ -211,6 +211,7 @@ class Publisher:
 
     def __init__(self, host, port, user, password, prefix, cam, mode):
         self.prefix, self.cam, self.mode = prefix.rstrip("/"), cam, mode
+        self.blocked = False    # หน้ากล้องถูกบัง: สถานะ online ทุกครั้งต้องรายงานเป็น camera_blocked
         self.t_event = f"{self.prefix}/{cam}/event"
         self.t_snap = f"{self.prefix}/{cam}/snapshot"
         self.t_status = f"{self.prefix}/{cam}/status"
@@ -256,6 +257,8 @@ class Publisher:
         self.client.publish(topic, payload, qos=1, retain=retain)
 
     def status(self, state, **extra):
+        if state == "online" and self.blocked:
+            state = "camera_blocked"
         self._pub(self.t_status, json.dumps({"cam": self.cam, "state": state, "ts": now_iso(), **extra},
                                             ensure_ascii=False), retain=True)
 
@@ -275,7 +278,7 @@ class Publisher:
 class AlertState:
     """ยืนยันก่อนแจ้ง: ระดับต้องสูงขึ้นติดกัน confirm_frames เฟรม
     ลดระดับ/ปิดเหตุการณ์เมื่อไม่พบระดับเดิมนาน clear_after_s วินาที
-    ระหว่างเหตุการณ์ยังไม่จบ ส่งซ้ำทุก repeat_s วินาที (ESP32 ที่เพิ่งรีบูตจะได้รู้สถานะ)"""
+    ระหว่างเหตุการณ์ยังไม่จบ ส่งซ้ำทุก repeat_s วินาที (ระบบหลังบ้านที่เพิ่งรีสตาร์ทจะได้รู้สถานะ)"""
 
     def __init__(self, confirm_frames=3, clear_after_s=10.0, repeat_s=60.0):
         self.confirm_frames, self.clear_after_s, self.repeat_s = confirm_frames, clear_after_s, repeat_s
@@ -286,7 +289,7 @@ class AlertState:
         self.event_id = None
         self.info = None            # รายละเอียดของคนที่ทำให้เกิดระดับปัจจุบัน (ใช้ตอนส่งซ้ำ)
         self.seen = {}              # ระดับ -> เวลาล่าสุดที่เจอระดับนั้น
-        self.alarm_sent = False     # ค่า alarm ล่าสุดที่ส่งให้ ESP32
+        self.sent_key = None        # update_key ของข้อความล่าสุดที่ส่ง
 
     def step(self, frame_level: str, now: float, confirmed: bool = False):
         """คืนค่า state ที่ต้องส่ง ("start" / "update" / "clear") หรือ None
@@ -324,30 +327,73 @@ class AlertState:
         return None
 
 
-def alarm_for(level: str, decided_by: str, mode: str, vlm_on: bool = True) -> bool:
-    """เปิดไซเรนไหม
-    - ผู้บุกรุก: เปิดทันที ไม่ว่าตัดสินด้วยอะไร (พลาดเหตุจริงแย่กว่าแจ้งผิด)
-    - น่าสงสัย: เฉพาะโหมดไม่อยู่บ้าน และต้องให้ Qwen3-VL ยืนยันก่อน
-      (กฎอย่างเดียวแจ้งผิดบ่อย เช่น คนเดินผ่านถูกนับเป็นเดินวนเวียน) ถ้าปิด VLM ไว้ ใช้ผลจากกฎได้
-    - ปกติ: ไม่เปิด"""
-    if level == "intruder":
-        return True
-    if level == "suspicious":
-        return mode == "away" and (decided_by == "VLM" or not vlm_on)
-    return False
+def update_key(info, mode: str):
+    """สิ่งที่ถ้าเปลี่ยนระหว่างเหตุการณ์ต้องส่ง update ให้ระบบหลังบ้าน: ผลที่ Qwen3-VL ยืนยัน และโหมด
+    info = (พฤติกรรม, decided_by, ...) ผลจากกฎไม่นับ เพราะแกว่งได้ทุกเฟรม"""
+    return (info[0] if info and info[1] == "VLM" else None, mode)
+
+
+class TamperDetector:
+    """ตรวจสิ่งบดบังหน้ากล้อง เทียบเฟรมใหม่กับภาพอ้างอิง (ค่าเฉลี่ยของเฟรมก่อนหน้า)
+    ถือว่าถูกบังเมื่อภาพเรียบเกือบสีเดียว หรือเปลี่ยนไปมากพร้อมกับรายละเอียด (เส้นขอบ) หายไป
+    ต่อเนื่องนาน hold_s วินาที  แสงเปลี่ยนอย่างเดียว (เช่น สลับเป็นอินฟราเรด) รายละเอียดยังอยู่ จึงไม่นับ
+    ข้อจำกัด: หันกล้องไปทางอื่นที่ยังมีรายละเอียดจะตรวจไม่พบ"""
+
+    FLAT_STD = 8.0       # ส่วนเบี่ยงเบนความสว่างต่ำกว่านี้ = เกือบสีเดียว
+    DIFF = 25.0          # ค่าต่างเฉลี่ยจากภาพอ้างอิง (0-255)
+    DETAIL_LEFT = 0.35   # รายละเอียดเหลือต่ำกว่าสัดส่วนนี้ของภาพอ้างอิง
+
+    def __init__(self, hold_s=5.0, recover_s=3.0, adapt_s=30.0):
+        self.hold_s, self.recover_s, self.adapt_s = hold_s, recover_s, adapt_s
+        self.blocked = False
+        self.ref = None
+        self.since = None    # เวลาที่ภาพเริ่มต่างจากสถานะปัจจุบัน
+        self.last = None
+
+    def reset(self):
+        """กล้องหลุด: ทิ้งตัวจับเวลา (ภาพอ้างอิงและสถานะคงไว้)"""
+        self.since = self.last = None
+
+    @staticmethod
+    def _detail(g) -> float:
+        """ความคมของเส้นขอบเทียบกับคอนทราสต์ (มืดลง/สว่างขึ้นทั้งภาพ ค่าไม่เปลี่ยน)"""
+        return float(cv2.Laplacian(g, cv2.CV_32F).var() / max(g.var(), 1.0))
+
+    def step(self, frame, now: float) -> bool:
+        g = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+        g = cv2.cvtColor(g, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        bad = float(g.std()) < self.FLAT_STD
+        if not bad and self.ref is not None:
+            bad = (float(np.abs(g - self.ref).mean()) > self.DIFF
+                   and self._detail(g) < self.DETAIL_LEFT * self._detail(self.ref))
+        dt = 0.0 if self.last is None else now - self.last
+        self.last = now
+        if not bad:          # ปรับภาพอ้างอิงเฉพาะตอนภาพปกติ ไม่ให้จำภาพตอนถูกบัง
+            if self.ref is None:
+                self.ref = g
+            else:
+                self.ref += min(1.0, dt / self.adapt_s) * (g - self.ref)
+        if bad == self.blocked:
+            self.since = None
+        else:
+            if self.since is None:
+                self.since = now
+            if now - self.since >= (self.hold_s if bad else self.recover_s):
+                self.blocked, self.since = bad, None
+        return self.blocked
 
 
 def vlm_bump_for(tr, H: int, alert_level: str, current=None):
     """ผล VLM ที่เพิ่งได้ของ track นี้ควรใช้ยกระดับ/ยืนยันเหตุการณ์ไหม คืน (tr, ระดับ, พฤติกรรม) หรือ current เดิม
     ใช้ได้เฉพาะเมื่อ VLM ตัดสินเองจริง ถ้า VLM ล้มเหลวหรือตอบ unclear, Track.behavior จะถอยไปใช้กฎ
-    ซึ่งห้ามนับเป็นผลของ VLM (ไม่งั้นข้ามการยืนยัน 3 เฟรม และเปิดไซเรนระดับน่าสงสัยโดยที่ VLM ไม่ได้ยืนยัน)
+    ซึ่งห้ามนับเป็นผลของ VLM (ไม่งั้นข้ามการยืนยัน 3 เฟรม และระบบหลังบ้านเข้าใจว่า VLM ยืนยันแล้ว)
     ผลจากกฎยังถูกประเมินตามปกติในแต่ละเฟรมอยู่แล้ว"""
     beh, src = tr.behavior(H)
     if src != "VLM":
         return current
     lv = SEVERITY.get(beh, "suspicious")
     # VLM ใช้เวลาหลายวินาที คนอาจออกจากภาพไปแล้ว -> ยังต้องแจ้ง ไม่งั้นพลาดเหตุจริง
-    # (เก็บทั้งผลที่สูงกว่าระดับปัจจุบัน และผลที่ยืนยันระดับเดิม ซึ่งทำให้เปิดไซเรนได้)
+    # (เก็บทั้งผลที่สูงกว่าระดับปัจจุบัน และผลที่ยืนยันระดับเดิม ซึ่งต้องแจ้งระบบหลังบ้าน)
     if lv != "normal" and LEVEL_RANK[lv] >= LEVEL_RANK[alert_level] and \
             (current is None or LEVEL_RANK[lv] > LEVEL_RANK[current[1]]):
         return (tr, lv, beh)
@@ -376,6 +422,8 @@ def main():
     ap.add_argument("--repeat", type=float, default=60.0)
     ap.add_argument("--snapshot-days", type=float, default=float(E("SNAPSHOT_DAYS") or 180),
                     help="เก็บภาพเหตุการณ์ใน results/live/<cam>/ กี่วัน (0 = ไม่ลบ, ค่าเริ่มต้น 180 เท่ากับ backend)")
+    ap.add_argument("--block-after", type=float, default=5.0,
+                    help="หน้ากล้องถูกบังต่อเนื่องกี่วินาทีจึงแจ้ง (0 = ปิดการตรวจ)")
     ap.add_argument("--loop", action="store_true", help="ไฟล์วิดีโอ: เล่นวนซ้ำ")
     ap.add_argument("--show", action="store_true", help="แสดงหน้าต่างภาพ (กด q เพื่อออก)")
     ap.add_argument("--record", help="บันทึกวิดีโอผลลัพธ์ไว้ที่ไฟล์นี้ (.mp4)")
@@ -415,6 +463,7 @@ def main():
     grab = FrameGrabber(a.source, loop=a.loop)
     grab.start()
     alert = AlertState(a.confirm_frames, a.clear_after, a.repeat)
+    tamper = TamperDetector(a.block_after) if a.block_after > 0 else None
     snap_dir = ROOT / "results" / "live" / a.cam
     snap_dir.mkdir(parents=True, exist_ok=True)
     t_purge = time.monotonic()
@@ -431,6 +480,8 @@ def main():
         while True:
             if grab.connected != cam_ok:
                 cam_ok = grab.connected
+                if tamper is not None:
+                    tamper.reset()
                 if cam_ok or not grab.ended:
                     pub.status("online" if cam_ok else "camera_lost", mode=pub.mode)
             seq, frame = grab.latest(seq)
@@ -445,6 +496,11 @@ def main():
             if a.duration and now >= a.duration:
                 log(f"ครบ {a.duration:.0f} วินาทีแล้ว")
                 break
+
+            if tamper is not None and tamper.step(frame, now) != pub.blocked:
+                pub.blocked = tamper.blocked
+                log("มีสิ่งบดบังหน้ากล้อง" if pub.blocked else "หน้ากล้องกลับมาปกติ")
+                pub.status("online", mode=pub.mode)    # กลายเป็น camera_blocked เองเมื่อถูกบัง
 
             r = pipe.model.track(frame, persist=True, tracker="bytetrack.yaml", conf=a.conf, verbose=False)[0]
             persons, objects = pipe._split(r)
@@ -519,13 +575,13 @@ def main():
                     conf = tr.vlm.confidence if src == "VLM" else s
                     reason = tr.vlm.reason if (src == "VLM" and tr.vlm) else ""
                     info = (beh, src, conf, reason, tr.tid, sorted(tr.objs))
-                    # ผลจาก VLM ไม่ถูกแทนด้วยผลจากกฎของคนอื่นในเฟรมถัดไป (ไซเรนจะได้ไม่ดับ ๆ ติด ๆ)
+                    # ผลจาก VLM ไม่ถูกแทนด้วยผลจากกฎของคนอื่นในเฟรมถัดไป (ผลที่ส่งให้ระบบหลังบ้านจะได้ไม่สลับไปมา)
                     if src == "VLM" or alert.info is None or alert.info[1] != "VLM":
                         alert.info = info
                 info = alert.info
-            alarm = alarm_for(alert.level, info[1] if info else "-", pub.mode, vlm_on=worker is not None)
-            if state is None and alert.level != "normal" and alarm != alert.alarm_sent:
-                state = "update"    # ระดับเท่าเดิม แต่ VLM เพิ่งยืนยัน (หรือสลับโหมด) -> แจ้ง ESP32
+            key = update_key(info, pub.mode)
+            if state is None and alert.level != "normal" and key != alert.sent_key:
+                state = "update"    # ระดับเท่าเดิม แต่ VLM เพิ่งยืนยัน (หรือสลับโหมด) -> แจ้งระบบหลังบ้าน
             need_vis = a.show or a.record or state
             vis = None
             if need_vis:
@@ -535,13 +591,13 @@ def main():
             if state:
                 lv = alert.level
                 if state == "clear":
-                    alert.info, alarm = None, False
+                    alert.info = None
                     beh, src, conf, reason, tid, objs = "none", "-", 0.0, "", None, []
                 elif info is not None:
                     beh, src, conf, reason, tid, objs = info
                 else:
                     beh, src, conf, reason, tid, objs = "unknown", "-", 0.0, "", None, []
-                alert.alarm_sent = alarm
+                alert.sent_key = key
                 stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
                 snap_path = snap_dir / f"{stamp}_{state}_{lv}.jpg"
                 small = vis
@@ -561,12 +617,10 @@ def main():
                     "decided_by": src, "confidence": round(float(conf), 3), "reason": reason,
                     "track_id": tid, "persons": len(persons), "objects": objs,
                     "mode": pub.mode,
-                    "alarm": alarm,     # ESP32 ใช้ค่านี้ตัดสินใจเปิด/ปิดไซเรน (ดู alarm_for)
                     "ts": now_iso(), "snapshot": str(snap_path.relative_to(ROOT)).replace("\\", "/"),
                 }
                 pub.event(payload, jpeg)
-                log(f"เหตุการณ์ {state}: {LEVEL_TH[lv]} / {payload['behavior_th']} ({src})"
-                    f"{'  ไซเรน: เปิด' if alarm else ''}")
+                log(f"เหตุการณ์ {state}: {LEVEL_TH[lv]} / {payload['behavior_th']} ({src})")
 
             if a.record and vis is not None:
                 if writer is None:

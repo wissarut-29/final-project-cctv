@@ -68,13 +68,13 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
 **ไม่ต้องติดตั้งใหม่และห้ามแก้ค่าของมัน** — ขอ username/password และ topic ที่ใช้ได้จากเจ้าของ (SoSick41) แล้วใส่ `MQTT_HOST/PORT/USER/PASS`
 ถ้าเว้น `MQTT_HOST` ว่าง ระบบจะพิมพ์เหตุการณ์ออกหน้าจอแทน ใช้ทดสอบก่อนต่อ broker ได้
 
-### topic และข้อความ (ส่งต่อให้ SoSick41 ทำฝั่ง ESP32/backend)
+### topic และข้อความ (ส่งต่อให้ SoSick41 ทำฝั่ง backend)
 
 | topic | ทิศทาง | เนื้อหา |
 |---|---|---|
-| `cctv/<cam>/event` | ระบบ → ESP32, backend | JSON ของเหตุการณ์ (QoS 1) |
+| `cctv/<cam>/event` | ระบบ → backend | JSON ของเหตุการณ์ (QoS 1) |
 | `cctv/<cam>/snapshot` | ระบบ → backend | ภาพ JPEG ของเหตุการณ์ (ด้านยาวไม่เกิน 960 px) |
-| `cctv/<cam>/status` | ระบบ → backend | `online` / `offline` / `camera_lost` / `vlm_error` (retained) |
+| `cctv/<cam>/status` | ระบบ → backend | `online` / `offline` / `camera_lost` / `camera_blocked` / `vlm_error` (retained) |
 | `cctv/mode` | backend → ระบบ | `home` หรือ `away` (ควรส่งแบบ retained) |
 
 ตัวอย่าง `event`:
@@ -85,13 +85,13 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
  "behavior": "fence_climbing", "behavior_th": "บุคคลปีนรั้วหรือข้ามแนวรั้วเข้ามาในบ้าน",
  "decided_by": "VLM", "confidence": 0.98, "reason": "...",
  "track_id": 31, "persons": 1, "objects": ["masked_face"], "mode": "away",
- "alarm": true, "ts": "2026-12-07T22:54:00+07:00",
+ "ts": "2026-12-07T22:54:00+07:00",
  "snapshot": "results/live/tapo1/20261207-225400_update_intruder.jpg"}
 ```
 
 - `state`: `start` เริ่มเหตุการณ์ / `update` เปลี่ยนระดับ, VLM เพิ่งยืนยัน, สลับโหมด หรือส่งซ้ำทุก 60 วินาที / `clear` จบเหตุการณ์
-- **ESP32 ทำตาม `alarm` ของข้อความล่าสุดอย่างเดียว** (true = เปิดไซเรน, false = ปิด)
-- เงื่อนไข `alarm`: ผู้บุกรุก = เปิดทันที / น่าสงสัย = เปิดเฉพาะโหมด away และ Qwen3-VL ยืนยันแล้ว / ปกติ = ไม่เปิด
+- ข้อความ **ไม่มีคำสั่งไซเรน** ระบบหลังบ้านตัดสินไซเรน / LINE / LED จาก `level`, `behavior`, `decided_by`, `mode` ตามบทที่ 1 ข้อ 1.3.2 (หน่วง 30 วินาที, ยกเลิกได้)
+- ESP32 ไม่ subscribe `cctv/...` รับคำสั่งจากระบบหลังบ้านทาง `aiids/cmd/siren` เท่านั้น
 
 ## 6. รันจริง
 
@@ -101,21 +101,22 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
 ```
 
 ก่อนรัน Ollama (0.40.19) ต้องทำงานอยู่: `~/cctv/tools/ollama/start.sh`
-ตัวเลือกที่ปรับได้: `--confirm-frames` (ค่าเริ่ม 3), `--clear-after` (10 วินาที), `--repeat` (60 วินาที), `--vlm-every` (3 วินาที), `--conf` (0.3), `--snapshot-days` (180 วัน)
+ตัวเลือกที่ปรับได้: `--confirm-frames` (ค่าเริ่ม 3), `--clear-after` (10 วินาที), `--repeat` (60 วินาที), `--vlm-every` (3 วินาที), `--conf` (0.3), `--snapshot-days` (180 วัน), `--block-after` (5 วินาที, 0 = ปิดการตรวจกล้องถูกบัง)
 
 ภาพเหตุการณ์บันทึกที่ `results/live/<cam>/` เป็นภาพเดียวกับที่ส่ง MQTT (ด้านยาว 960 px, JPEG q80) และลบภาพที่เก่ากว่า `SNAPSHOT_DAYS` เองทุกชั่วโมง
 
 ## 7. ทดสอบหน้างาน (เก็บผลไว้ใส่เล่ม)
 
-- [ ] คนเดินผ่านหน้าบ้านเฉย ๆ → ไม่ควรมีไซเรน
-- [ ] ยืนนาน/เดินวนหน้าบ้าน (โหมด away) → น่าสงสัย ไซเรนเมื่อ VLM ยืนยัน
+- [ ] คนเดินผ่านหน้าบ้านเฉย ๆ → ระดับปกติ
+- [ ] ยืนนาน/เดินวนหน้าบ้าน (โหมด away) → น่าสงสัย (LINE + LED ไม่มีไซเรน)
 - [ ] ปิดหน้า/ใส่หมวกกันน็อก → น่าสงสัย
 - [ ] ไรเดอร์ส่งของมีกล่อง/ถุง → ปกติ
-- [ ] ปีน/ข้ามแนวรั้ว → ผู้บุกรุก ไซเรนทันที
+- [ ] ปีน/ข้ามแนวรั้ว → ผู้บุกรุก (โหมด away ไซเรนหลังหน่วง 30 วินาที)
 - [ ] กลางคืน (ภาพ IR ขาวดำ) ซ้ำทุกข้อด้านบน
 - [ ] ถอดปลั๊กกล้อง → status `camera_lost` แล้วต่อใหม่เองเมื่อเสียบกลับ
+- [ ] เอามือ/ผ้าบังกล้องเกิน 5 วินาที → status `camera_blocked` เอาออกแล้วกลับเป็น `online` (ลองทั้งกลางวันและกลางคืน)
 - [ ] ปิด Ollama ระหว่างรัน → status `vlm_error` ระบบยังทำงานด้วยกฎ
-- [ ] สลับ `cctv/mode` เป็น home ระหว่างเหตุการณ์น่าสงสัย → ได้ `update` ที่ `alarm: false`
+- [ ] สลับ `cctv/mode` เป็น home ระหว่างเหตุการณ์น่าสงสัย → ได้ `update` ที่ `mode: home`
 
 ## 8. ให้รันตลอด (ทีหลัง เมื่อทดสอบผ่านแล้ว)
 
