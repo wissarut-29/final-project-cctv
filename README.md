@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts\sync_server.ps1 status   # ห�
 
 | ที่เก็บ | เนื้อหา |
 |---|---|
-| **GitHub (repo นี้)** | โค้ด `scripts/` `src/`, เอกสารเล่ม (.docx/.xlsx/.pdf), ผลการทดลองที่เป็นตัวเลข (`runs/compare/*/results.json`, `results/**/summary*.json`), log |
+| **GitHub (repo นี้)** | โค้ด `scripts/` `src/`, ไฟล์สรุปผล (.xlsx), รูปเล่มใน `thesis-book/` (fffalafair ดูแล), ผลการทดลองที่เป็นตัวเลข (`runs/compare/*/results.json`, `results/**/summary*.json`), log |
 | **Google Drive** | ไฟล์ zip ด้านล่าง (ภาพ วิดีโอ น้ำหนักโมเดล) |
 
 ไฟล์ zip บน Google Drive (แตกไฟล์ที่โฟลเดอร์โปรเจกต์ โครงสร้างโฟลเดอร์จะเข้าที่เอง):
@@ -101,8 +101,8 @@ ollama pull qwen3-vl:4b-instruct
 | `python scripts/run_experiments_4b.py` | ทดสอบ YOLO + Qwen3-VL 4B (ใช้ best.pt ชุดเดิม) → บันทึก Excel |
 | `python src/pipeline.py --weights runs/compare/YOLO26l/weights/best.pt --name YOLO26l [--set holdout] [--vlm-model qwen3-vl:4b-instruct]` | ทดสอบรุ่นเดียว |
 | `python scripts/record_results.py` | สร้าง `Model Comparisons.xlsx` ใหม่จากผลทั้งหมด |
-| `python scripts/make_ch4_tables.py` | สร้าง `บทที่4_ตารางผลการทดลอง.docx` |
-| `python scripts/make_ch5.py` | สร้าง `บทที่5_สรุปและข้อเสนอแนะ.docx` (**เขียนทับ** ข้อความที่เติมเองจะหาย) |
+| `python scripts/make_ch4_tables.py` | สร้าง `บทที่4_ตารางผลการทดลอง.docx` ไว้ตรวจผล (ไม่เก็บใน repo ส่งให้ fffalafair) |
+| `python scripts/make_ch5.py` | สร้าง `บทที่5_สรุปและข้อเสนอแนะ.docx` ไว้ตรวจผล (ไม่เก็บใน repo, **เขียนทับ** ไฟล์เดิม) |
 
 ผลการทดลองเก็บที่ `runs/compare/<รุ่น>/` (เทรน) และ `results/<รุ่น>/`, `results/qwen3-vl-4b/<รุ่น>/` (ทดสอบพฤติกรรม, `holdout/` = ชุดทดสอบเพิ่ม)
 
