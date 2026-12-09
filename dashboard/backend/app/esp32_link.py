@@ -120,10 +120,11 @@ class SirenSync:
             self.reported, self.reported_at = bool(d["siren"]), self.clock()
 
 
-def _client(url: str):
+def _client(url: str, name: str = "backend"):
+    """name แยก client_id ของแต่ละงาน (ESP32 = backend, ตัวแปลงโมเดล = bridge) ไม่ให้ broker เตะกันเอง"""
     import paho.mqtt.client as mqtt
     u = urlparse(url)
-    cl = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"aiids-backend-{uuid.uuid4().hex[:6]}")
+    cl = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"aiids-{name}-{uuid.uuid4().hex[:6]}")
     if u.username:
         cl.username_pw_set(unquote(u.username), unquote(u.password or ""))
     if u.scheme == "mqtts":

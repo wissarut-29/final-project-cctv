@@ -66,6 +66,8 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
 
 เซิร์ฟเวอร์มี broker รันอยู่แล้ว (`127.0.0.1:1883` และ `<ip Tailscale ของเซิร์ฟเวอร์>:8883` ทาง Tailscale) ของระบบ dashboard
 **ไม่ต้องติดตั้งใหม่และห้ามแก้ค่าของมัน** — ขอ username/password และ topic ที่ใช้ได้จากเจ้าของ (SoSick41) แล้วใส่ `MQTT_HOST/PORT/USER/PASS`
+(ถ้าใช้ Mosquitto ใน `dashboard/docker-compose.yml` บัญชีของโมเดลคือ `cctv_live` ตาม `dashboard/mosquitto/acl`)
+Backend ของ dashboard รับข้อความผ่านตัวแปลง `dashboard/backend/app/model_bridge.py` ตั้ง `MODEL_CAM_MAP=<CAM_ID>:front` ใน `env/api.env`
 ถ้าเว้น `MQTT_HOST` ว่าง ระบบจะพิมพ์เหตุการณ์ออกหน้าจอแทน ใช้ทดสอบก่อนต่อ broker ได้
 
 ### topic และข้อความ (ส่งต่อให้ SoSick41 ทำฝั่ง backend)

@@ -1,0 +1,184 @@
+{
+ "jump_019": {
+  "pred": "no_person",
+  "decided_by": "-",
+  "frames": 43,
+  "tracks": 0,
+  "frames_person_conf>=0.3": 0,
+  "max_person_conf": 0.1,
+  "vlm_calls": []
+ },
+ "jump_050": {
+  "pred": "no_person",
+  "decided_by": "-",
+  "frames": 41,
+  "tracks": 0,
+  "frames_person_conf>=0.3": 3,
+  "max_person_conf": 0.6,
+  "vlm_calls": []
+ },
+ "jump_075": {
+  "pred": "passing",
+  "decided_by": "rule",
+  "frames": 35,
+  "tracks": 2,
+  "frames_person_conf>=0.3": 14,
+  "max_person_conf": 0.73,
+  "vlm_calls": []
+ },
+ "jump_020": {
+  "pred": "passing",
+  "decided_by": "VLM",
+  "frames": 45,
+  "tracks": 1,
+  "frames_person_conf>=0.3": 44,
+  "max_person_conf": 0.91,
+  "vlm_calls": [
+   {
+    "clip": "jump_020",
+    "track": 1,
+    "track_frames": 15,
+    "sent_frames": [
+     0,
+     3,
+     6,
+     8,
+     11,
+     14
+    ],
+    "behavior": "passing",
+    "reason": "person walks past the camera without stopping or interacting with the property."
+   }
+  ]
+ },
+ "jump_085": {
+  "pred": "passing",
+  "decided_by": "VLM",
+  "frames": 31,
+  "tracks": 2,
+  "frames_person_conf>=0.3": 28,
+  "max_person_conf": 0.93,
+  "vlm_calls": [
+   {
+    "clip": "jump_085",
+    "track": 1,
+    "track_frames": 10,
+    "sent_frames": [
+     0,
+     2,
+     4,
+     5,
+     7,
+     9
+    ],
+    "behavior": "passing",
+    "reason": "The person is running past the camera without stopping or interacting with the property."
+   }
+  ]
+ },
+ "jump_135": {
+  "pred": "passing",
+  "decided_by": "VLM",
+  "frames": 42,
+  "tracks": 1,
+  "frames_person_conf>=0.3": 35,
+  "max_person_conf": 0.95,
+  "vlm_calls": [
+   {
+    "clip": "jump_135",
+    "track": 1,
+    "track_frames": 14,
+    "sent_frames": [
+     0,
+     3,
+     5,
+     8,
+     10,
+     13
+    ],
+    "behavior": "passing",
+    "reason": "The person is walking through an alley without stopping or interacting with the property."
+   }
+  ]
+ },
+ "jump_071": {
+  "pred": "passing",
+  "decided_by": "VLM",
+  "frames": 33,
+  "tracks": 3,
+  "frames_person_conf>=0.3": 27,
+  "max_person_conf": 0.83,
+  "vlm_calls": [
+   {
+    "clip": "jump_071",
+    "track": 5,
+    "track_frames": 11,
+    "sent_frames": [
+     12,
+     14,
+     16,
+     18,
+     20,
+     22
+    ],
+    "behavior": "passing",
+    "reason": "The person is riding a motorcycle on the street, not interacting with the property or hiding their face."
+   }
+  ]
+ },
+ "jump_137": {
+  "pred": "face_covered",
+  "decided_by": "VLM",
+  "frames": 48,
+  "tracks": 7,
+  "frames_person_conf>=0.3": 47,
+  "max_person_conf": 0.87,
+  "vlm_calls": [
+   {
+    "clip": "jump_137",
+    "track": 1,
+    "track_frames": 16,
+    "sent_frames": [
+     1,
+     4,
+     7,
+     10,
+     13,
+     16
+    ],
+    "behavior": "loitering",
+    "reason": "The person is standing near a staircase and appears to be looking around without clear purpose or movement toward exiting."
+   },
+   {
+    "clip": "jump_137",
+    "track": 3,
+    "track_frames": 16,
+    "sent_frames": [
+     8,
+     11,
+     14,
+     17,
+     20,
+     23
+    ],
+    "behavior": "face_covered",
+    "reason": "The person is wearing a dark hood or mask covering their face while standing indoors."
+   },
+   {
+    "clip": "jump_137",
+    "track": 2,
+    "track_frames": 22,
+    "sent_frames": [
+     5,
+     9,
+     13,
+     18,
+     22,
+     26
+    ],
+    "behavior": "passing",
+    "reason": "The person is standing at a reception desk, not hiding their face or carrying delivery items, and appears to be interacting with staff."
+   }
+  ]
+ }
+}

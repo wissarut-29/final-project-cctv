@@ -52,3 +52,7 @@ desktop.ini
 /results/**
 !/results/**/
 !/results/**/summary*.json
+
+# ไฟล์บทของเล่ม: fffalafair ดูแลใน thesis-book/ ไฟล์ที่สคริปต์สร้างไว้ที่ root ไม่เก็บใน repo
+/บทที่*.docx
+/บทที่*.pdf

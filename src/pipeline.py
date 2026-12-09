@@ -2,7 +2,7 @@
 ไปป์ไลน์ YOLO (ตรวจจับ 5 คลาส) + ByteTrack + Qwen3-VL (จำแนกพฤติกรรม 4 รูปแบบ) -> ระดับเหตุการณ์ 3 ระดับ
     ปกติ = กรอบเขียว   น่าสงสัย = กรอบเหลือง   ผู้บุกรุก = กรอบแดง
 
-    python src/pipeline.py --weights runs/compare/YOLO11l/weights/best.pt --name YOLO11l
+    python src/pipeline.py --weights runs/compare/YOLO26l/weights/best.pt --name YOLO26l
 ทดสอบกับวิดีโอ/ภาพในตาราง TEST_SET แล้วบันทึกผลที่ results/<name>/ (วิดีโอ, ภาพ, summary.json)
 """
 from __future__ import annotations
