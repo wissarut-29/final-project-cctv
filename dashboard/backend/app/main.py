@@ -20,6 +20,7 @@ from .schedule import apply_due
 from .grouping import auto_close
 from .pipeline_in import push_status, tick_pending
 from .routes_api import router as api_router
+from .routes_line import router as line_router
 from .routes_internal import router as internal_router
 from .runtime import rt
 from .services import build_status, get_setting, set_setting, siren_off
@@ -157,6 +158,7 @@ app.include_router(config_router)
 app.include_router(internal_router)
 app.include_router(demo_router)
 app.include_router(settings_router)
+app.include_router(line_router)
 
 
 @app.get("/healthz")

@@ -19,6 +19,7 @@ class Settings:
     stale_vision_sec = int(os.getenv("STALE_VISION_SEC", "30"))
     stale_esp32_sec = int(os.getenv("STALE_ESP32_SEC", "15"))
     line_token = os.getenv("LINE_CHANNEL_TOKEN", "")
+    line_channel_secret = os.getenv("LINE_CHANNEL_SECRET", "")  # ตรวจลายเซ็น webhook (routes_line.py)
     line_to = [x for x in os.getenv("LINE_TO", "").split(",") if x]
     line_monthly_quota = int(os.getenv("LINE_MONTHLY_QUOTA", "300"))
     line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "10"))
