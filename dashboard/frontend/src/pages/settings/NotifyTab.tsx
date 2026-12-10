@@ -43,7 +43,7 @@ export function NotifyTab() {
           <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>ระดับ</th><th>ไม่อยู่บ้าน</th><th>อยู่บ้าน</th></tr></thead><tbody>
             <tr><td>ปกติ (ส่งของ, เดินผ่าน)</td><td>บันทึกอย่างเดียว</td><td>บันทึกอย่างเดียว</td></tr>
             <tr><td>น่าสงสัย (วนเวียน, หมวก/ปิดหน้า)</td><td>LINE + ไฟ LED กล้อง</td><td>บันทึกอย่างเดียว</td></tr>
-            <tr><td>ผู้บุกรุก (ปีน/ข้ามรั้ว)</td><td>LED ทันที → รอ VLM → LINE → ไซเรนหลัง 30 วิ</td><td>LED + LINE ไม่เปิดไซเรน</td></tr>
+            <tr><td>ผู้บุกรุก (ปีน/ข้ามรั้ว)</td><td>LED ทันที → รอ VLM → LINE → ไซเรนหลัง 30 วิ</td><td>LINE อย่างเดียว (ไม่เปิด LED และไซเรน)</td></tr>
             <tr><td>ระบบขัดข้อง (กล้องหลุด/ถูกบัง, เครื่องแม่ข่ายกลับมา)</td><td>LINE</td><td>LINE</td></tr>
           </tbody></table></div>
         </Card>

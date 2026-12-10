@@ -4,7 +4,9 @@ import json
 import os
 import tempfile
 
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{tempfile.mkdtemp()}/test.db")
+_t = tempfile.mkdtemp()
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{_t}/test.db")
+os.environ.setdefault("MEDIA_DIR", f"{_t}/media")
 
 import pytest  # noqa: E402
 from sqlalchemy import select  # noqa: E402
@@ -269,7 +271,66 @@ def test_run_subscribes_publishes_mode_and_ingests(db, monkeypatch):
         with pytest.raises(asyncio.CancelledError):
             await task
     asyncio.run(go())
-    assert set(fake.subs) == {"cctv/+/event", "cctv/+/status"}
+    assert set(fake.subs) == {"cctv/+/event", "cctv/+/status", "cctv/+/snapshot"}
     assert ("cctv/mode", "away", True) in fake.pubs
     db.expire_all()
     assert [e.behavior for e in events_of(db, "run-smoke-001")] == ["loitering"]
+
+
+def test_snapshot_linked_to_latest_event_and_sent_with_line(db, monkeypatch):
+    """ภาพ JPEG จาก cctv/<cam>/snapshot ผูกกับเหตุล่าสุดของกล้อง · LINE ส่งข้อความ + ภาพใน push เดียว · ลิงก์ภาพเปิดได้"""
+    from fastapi.testclient import TestClient
+    from app import media, notify
+    from app.config import settings
+    from app.main import app
+    from app.models import Media
+    eid = "tapo1-snap-001"
+    jpeg = b"\xff\xd8" + b"x" * 200 + b"\xff\xd9"
+    feed(db, "cctv/tapo1/snapshot", b"not a jpeg")                         # ไม่ใช่ JPEG → ทิ้ง
+    feed(db, "cctv/tapo1/event", msg(event_id=eid, level="suspicious", behavior="loitering"))
+    feed(db, "cctv/tapo1/snapshot", jpeg)
+    ev = events_of(db, eid)[0]
+    m = db.scalars(select(Media).where(Media.event_id == ev.id)).first()
+    assert m is not None and m.incident_id == ev.incident_id and (settings.media_dir / f"{m.token}.jpg").read_bytes() == jpeg
+    with TestClient(app) as c:
+        assert c.get(f"/media/{m.token}.jpg").content == jpeg
+        assert c.get("/media/" + "a" * 32 + ".jpg").status_code == 404
+    monkeypatch.setattr(settings, "public_base_url", "https://box.test")
+    assert media.url(m) == f"https://box.test/media/{m.token}.jpg"
+
+    sent = []
+    class R:
+        status_code, text = 200, ""
+    class C:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, headers=None, json=None):
+            sent.append(json); return R()
+    monkeypatch.setattr(notify.httpx, "AsyncClient", C)
+    monkeypatch.setattr(settings, "line_token", "t")
+    monkeypatch.setattr(settings, "line_to", ["U1"])
+    st, n, e = asyncio.run(notify._send_line(db, "hello", media.url(m)))
+    assert st == "sent" and n == 1
+    assert sent[-1]["messages"] == [{"type": "text", "text": "hello"},
+                                    {"type": "image", "originalContentUrl": media.url(m), "previewImageUrl": media.url(m)}]
+    got = asyncio.run(media.wait_snapshot(db, ev.id))
+    assert got is not None and got.id == m.id
+
+
+def test_demo_does_not_fake_vision_when_model_connected(monkeypatch):
+    """DEMO_MODE=1 + ต่อโมเดลจริง: ห้ามจำลองกล้อง/pipeline/VLM ทับ (โมเดลล่มแล้วหน้าเว็บต้องเห็น)"""
+    from app import demo
+    from app.config import settings
+    monkeypatch.setattr(settings, "mqtt_url", "mqtt://u:p@127.0.0.1:1883")
+    monkeypatch.setattr(settings, "model_bridge", True)
+    comps = {c for c, _ in demo.virtual_beats(["front"])}
+    assert comps == {"disk", "db"}
+
+    monkeypatch.setattr(settings, "model_bridge", False)     # MQTT มีแค่ ESP32 · ภาพยังเป็นของจำลอง
+    comps = {c for c, _ in demo.virtual_beats(["front"])}
+    assert {"pipeline", "vlm", "cam:front"} <= comps and "esp32" not in comps
+
+    monkeypatch.setattr(settings, "mqtt_url", "")
+    comps = {c for c, _ in demo.virtual_beats(["front"])}
+    assert {"pipeline", "vlm", "cam:front", "esp32"} <= comps

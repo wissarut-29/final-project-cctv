@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 _tmp = tempfile.mkdtemp()
 os.environ.update(DATABASE_URL=f"sqlite:///{_tmp}/test.db", DEMO_MODE="1", INTERNAL_API_KEY="k",
-                  DEMO_PASSWORD="pw-test-1234", DEMO_PIN="246810")
+                  DEMO_PASSWORD="pw-test-1234", DEMO_PIN="246810", FW_DIR=f"{_tmp}/fw", MEDIA_DIR=f"{_tmp}/media", OTA_BASE_URL="https://box.test")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -200,11 +200,11 @@ def test_suspicious_home_records_only(c):
     assert notes(c, r["incident_id"]) == [] and c.get("/api/v1/status").json()["spotlight"] is False
 
 
-def test_intruder_home_notifies_without_siren(c):
+def test_intruder_home_notifies_only(c):
     set_mode(c, "home")
     r = c.post("/internal/events", json=ev("INTRUDER", "climbing"), headers=K).json()
     st = c.get("/api/v1/status").json()
-    assert st["pending"]["siren_deadline"] is None and st["spotlight"] is True
+    assert st["pending"]["siren_deadline"] is None and st["spotlight"] is False   # บทที่ 1 ข้อ 1.3.2 (5)(3): แจ้งเตือนอย่างเดียว
     force_deadline("vlm_deadline")  # VLM ไม่ตอบ
     assert wait(lambda: notes(c, r["incident_id"]))
     assert c.get("/api/v1/status").json()["siren"] is None
@@ -622,3 +622,97 @@ def test_detection_extended_fields(c):
     assert c.put("/api/v1/settings/detection", json={**d, "classes": ["helmet"], "pin": "246810"}).status_code == 422
     assert c.get("/internal/config", headers=K).json()["object_classes"]["motorcycle"] == "รถจักรยานยนต์"
     c.put("/api/v1/settings/detection", json={**d, "pin": "246810"})
+
+
+def test_esp32_firmware_pull_ota(c):
+    """อัปโหลด .bin (ตรวจเครื่องหมาย) → สั่งติดตั้งทาง MQTT → ลิงก์ใช้ครั้งเดียว → ตู้รายงานผล"""
+    import hashlib
+    import json as js
+    from app import firmware
+    from app.timeutil import now
+    bad = bytes([0xE9]) + b"\x00" * 100                          # ESP32 แต่ไม่ใช่เฟิร์มแวร์ตู้
+    good = bytes([0xE9]) + b"\x00" * 100 + b"AIIDS_FW=1.3.0\x00" + b"\x01" * 50
+    up = lambda data, pin="246810": c.post("/api/v1/esp32/firmware", content=data,
+                                           headers={"Content-Type": "application/octet-stream", "X-PIN": pin})
+    assert up(good, pin="000000").status_code == 403
+    assert up(b"hello").status_code == 400
+    assert up(bad).status_code == 400
+    r = up(good).json()
+    assert r["stored"]["version"] == "1.3.0" and r["stored"]["sha256"] == hashlib.sha256(good).hexdigest()
+
+    sent = []
+    firmware.publish = lambda t, p, q: sent.append((t, js.loads(p)))
+    rt.heartbeats["esp32"] = {"status": "ok", "metrics": {"fw": "1.2.1"}, "ts": now()}
+    try:
+        assert c.post("/api/v1/esp32/firmware/install", json={"pin": "000000"}).status_code == 403
+        j = c.post("/api/v1/esp32/firmware/install", json={"pin": "246810"}).json()["job"]
+        assert j["state"] == "sent" and j["version"] == "1.3.0"
+        topic, cmd = sent[-1]
+        assert topic == "aiids/cmd/ota" and cmd["sha256"] == hashlib.sha256(good).hexdigest() and cmd["size"] == len(good)
+        assert cmd["url"].startswith("https://box.test/fw/")
+        assert c.post("/api/v1/esp32/firmware/install", json={"pin": "246810"}).status_code == 409   # กำลังอัปเดต
+        path = cmd["url"][len("https://box.test"):]
+        assert c.get("/fw/wrong.bin").status_code == 404
+        assert c.get(path).content == good
+        assert c.get(path).status_code == 404                                   # ใช้ได้ครั้งเดียว
+        firmware.on_report({"cmd_id": "other", "state": "fail"})                # cmd_id ไม่ตรง ไม่สน
+        firmware.on_report({"cmd_id": cmd["cmd_id"], "state": "downloading", "pct": 40})
+        assert c.get("/api/v1/esp32/firmware").json()["job"]["pct"] == 40
+        firmware.on_report({"cmd_id": cmd["cmd_id"], "state": "fail", "reason": "sha256"})
+        assert c.get("/api/v1/esp32/firmware").json()["job"]["state"] == "fail"
+        # ไซเรนดังอยู่ → ห้ามสั่งอัปเดต
+        c.post("/api/v1/esp32/test", json={"target": "siren", "pin": "246810"})
+        assert c.post("/api/v1/esp32/firmware/install", json={"pin": "246810"}).json()["error"]["code"] == "SIREN_ACTIVE"
+    finally:
+        firmware.publish = None
+        c.post("/api/v1/esp32/test", json={"target": "all_off"})
+
+
+def test_camera_light_and_backup_siren():
+    """camera.py: ไฟ LED ตาม rt.spotlight_until · ไซเรนกล้องสำรองเฉพาะตอนตู้ไม่ตอบ · คืนค่า alarm เดิมของกล้อง"""
+    from datetime import timedelta as td
+    from app import camera
+    from app.runtime import Siren
+    from app.timeutil import now
+
+    class Fake:
+        def __init__(self, whitelamp=True):
+            self.calls, self.whitelamp = [], whitelamp
+        def getAlarm(self):
+            return {"enabled": "off", "alarm_mode": ["sound", "light"]}
+        def setAlarm(self, enabled, soundEnabled=True, lightEnabled=True):
+            self.calls.append(("setAlarm", enabled, soundEnabled, lightEnabled))
+        def startManualAlarm(self):
+            self.calls.append("start")
+        def stopManualAlarm(self):
+            self.calls.append("stop")
+        def setForceWhitelampState(self, on):
+            if not self.whitelamp:
+                raise RuntimeError("unsupported")
+            self.calls.append(("wtl", on))
+
+    rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
+    assert camera.wanted() == (False, False)
+    rt.spotlight_until = now() + td(seconds=60)
+    assert camera.wanted() == (True, False)
+    rt.camera_siren = True                                   # ไม่มีไซเรน → ล้างธงสำรองเอง
+    assert camera.wanted() == (True, False) and rt.camera_siren is False
+    rt.siren, rt.camera_siren = Siren(incident_id=None, started_at=now(), ends_at=now() + td(seconds=30)), True
+    assert camera.wanted() == (True, True)
+    rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
+
+    f = Fake()
+    ctl = camera.TapoCtl(factory=lambda: f)
+    ctl.apply(True, False)
+    assert f.calls == [("wtl", True)]
+    ctl.apply(True, True)                                    # ไซเรนสำรอง: เสียง + ไฟ
+    assert f.calls[-2:] == [("setAlarm", True, True, True), "start"]
+    ctl.apply(False, False)                                  # หยุด + คืนค่าเดิม (ปิดการแจ้งเตือนในตัวกล้อง) + ปิดไฟ
+    assert f.calls[-3:] == ["stop", ("setAlarm", False, True, True), ("wtl", False)]
+
+    g = Fake(whitelamp=False)                                # กล้องไม่รับ force white lamp → ใช้ alarm แบบไฟอย่างเดียว
+    ctl2 = camera.TapoCtl(factory=lambda: g)
+    ctl2.apply(True, False)
+    assert g.calls == [("setAlarm", True, False, True), "start"] and ctl2.light_mode == "alarm"
+    ctl2.apply(False, False)
+    assert g.calls[-2:] == ["stop", ("setAlarm", False, True, True)]

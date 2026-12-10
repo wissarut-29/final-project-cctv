@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-IDS · แผงทดสอบระบบจริง</title>
+<style>
+  :root { --bg:#eef0ee; --card:#fff; --ink:#151816; --mute:#6b726d; --line:#dfe3df; --green:#1f9d55; --green-bg:#e3f4ea;
+          --red:#c62828; --red-bg:#fbe9e9; --amber:#a86a00; --amber-bg:#fff3d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 "Noto Sans Thai","IBM Plex Sans Thai",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:16px 24px; }
+  h1 { font-size:20px; margin:0 12px 0 0; }
+  .pill { display:inline-flex; gap:6px; align-items:center; padding:4px 12px; border-radius:999px; background:var(--card); font-size:13px; border:1px solid var(--line); }
+  .dot { width:9px; height:9px; border-radius:50%; background:#aab; }
+  .ok .dot { background:var(--green); } .bad .dot { background:var(--red); } .warn .dot { background:#e0a100; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:16px; padding:0 24px 24px; }
+  section { background:var(--card); border-radius:22px; padding:18px 20px; }
+  h2 { font-size:16px; margin:0 0 4px; } .sub { color:var(--mute); font-size:13px; margin:0 0 12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; align-items:center; }
+  button { font:inherit; font-size:14px; border:0; border-radius:999px; padding:8px 16px; cursor:pointer; background:#15181614; color:var(--ink); }
+  button:hover { background:#15181624; } button.dark { background:var(--ink); color:#fff; } button.dark:hover { background:#333; }
+  button.danger { background:var(--red); color:#fff; } button:disabled { opacity:.4; cursor:not-allowed; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+  select, input[type=number] { font:inherit; font-size:14px; padding:6px 10px; border-radius:10px; border:1px solid var(--line); background:#fff; }
+  input[type=number] { width:70px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:10px 0 0; font-size:14px; }
+  dt { color:var(--mute); } dd { margin:0; font-variant-numeric:tabular-nums; }
+  .big { font-size:28px; font-weight:600; } .note { font-size:13px; color:var(--amber); background:var(--amber-bg); padding:8px 12px; border-radius:12px; margin:8px 0; }
+  .tag { padding:1px 8px; border-radius:6px; font-size:12px; } .tag.g { background:var(--green-bg); color:var(--green); } .tag.r { background:var(--red-bg); color:var(--red); }
+  #logwrap { grid-column:1/-1; }
+  #log { font:12.5px/1.45 ui-monospace,Consolas,monospace; max-height:420px; overflow:auto; background:#f6f7f6; border-radius:14px; padding:10px; }
+  #log div { white-space:pre-wrap; word-break:break-all; border-bottom:1px solid #eceeec; padding:2px 0; }
+  .in { color:#0b5394; } .out { color:var(--green); } .sys { color:var(--mute); }
+  #toast { position:fixed; right:20px; bottom:20px; background:var(--ink); color:#fff; padding:10px 16px; border-radius:12px; display:none; max-width:420px; }
+  label.chk { display:flex; gap:6px; align-items:center; font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>แผงทดสอบระบบจริง</h1>
+  <span class="pill" id="p-box"><span class="dot"></span>MQTT ตู้ (บัญชี backend)</span>
+  <span class="pill" id="p-model"><span class="dot"></span>MQTT โมเดล (บัญชี cctv_live)</span>
+  <span class="pill" id="p-esp"><span class="dot"></span>ESP32</span>
+  <span class="pill" id="p-mode">โหมด: –</span>
+</header>
+<main>
+  <section>
+    <h2>1. ตู้ควบคุม ESP32</h2>
+    <p class="sub">ส่งคำสั่งเข้า <code>aiids/cmd/siren</code> ตรง แล้ววัดเวลาจนได้ ack (เกณฑ์เล่ม ≤ 2 วิ)</p>
+    <div class="note">ถ้า Backend รันอยู่ Backend จะสั่งไซเรนกลับให้ตรงกับสถานะของมันภายใน ~6 วิ · ทดสอบตู้ล้วนให้ปิด Backend ก่อน หรือทดสอบผ่านหน้าตั้งค่า ESP32 ในแดชบอร์ด</div>
+    <div class="row">
+      <button class="danger" data-act="siren_on">เปิดไซเรน</button>
+      <input type="number" id="sec" min="1" max="30" value="3" aria-label="วินาที"> วินาที
+      <button class="dark" data-act="siren_off">ปิดไซเรน</button>
+    </div>
+    <div class="row">
+      <span>คำสั่งล่าสุด → ack</span><span class="big" id="ackms">–</span>
+    </div>
+    <dl id="esp-dl"></dl>
+  </section>
+
+  <section>
+    <h2>2. สัญญาณ Backend → ESP32</h2>
+    <p class="sub"><code>aiids/backend/alive</code> · ESP32 ส่ง LINE เองถ้าไม่ได้ยินเกิน 2 นาที</p>
+    <div class="row">
+      <button data-act="alive_once">ส่ง alive 1 ครั้ง</button>
+      <label class="chk"><input type="checkbox" id="alive-auto"> ส่งทุก 5 วิ (แทน Backend)</label>
+    </div>
+    <div class="note">ทดสอบ LINE สำรอง: ปิด Backend → ปิดช่องด้านบน → รอ 2 นาที ESP32 ต้องส่ง LINE (ดู "ได้ยิน Backend ล่าสุด" ด้านล่างนับขึ้น)</div>
+    <dl>
+      <dt>ESP32 ได้ยิน Backend ล่าสุด</dt><dd id="seen">–</dd>
+      <dt>Backend</dt><dd><span id="be-url"></span> <button data-act="backend_health">ตรวจ /healthz</button></dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>3. จำลองโมเดล live.py</h2>
+    <p class="sub">ส่ง <code id="ev-topic">cctv/…/event</code> ให้ model_bridge ใน Backend → ดูผลบนแดชบอร์ด/LINE/ไซเรน</p>
+    <div class="row">
+      <select id="beh" aria-label="พฤติกรรม">
+        <option value="delivery">ส่งพัสดุ/อาหาร (ปกติ)</option>
+        <option value="passing">เดินผ่าน (ปกติ)</option>
+        <option value="loitering">วนเวียน (น่าสงสัย)</option>
+        <option value="face_covered">หมวก/ปิดหน้า (น่าสงสัย)</option>
+        <option value="fence_climbing" selected>ปีนรั้ว (ผู้บุกรุก)</option>
+      </select>
+      <select id="dec" aria-label="ตัดสินโดย"><option value="rule">ตัดสินด้วยกฎ</option><option value="VLM">VLM ยืนยันแล้ว</option></select>
+      <button class="dark" data-act="event">ส่งเหตุการณ์</button>
+    </div>
+    <div class="row">
+      <button data-act="vlm_confirm">VLM ยืนยัน</button>
+      <button data-act="vlm_deny">VLM: ไม่ใช่การบุกรุก</button>
+      <button data-act="clear">จบเหตุการณ์</button>
+    </div>
+    <p class="sub">เหตุการณ์ปัจจุบัน: <span id="eid">–</span></p>
+    <h2 style="margin-top:14px">สถานะกล้อง</h2>
+    <div class="row">
+      <button data-act="cam_status" data-status="online">online</button>
+      <button data-act="cam_status" data-status="camera_lost">กล้องหลุด</button>
+      <button data-act="cam_status" data-status="camera_blocked">กล้องถูกบัง</button>
+      <button data-act="cam_status" data-status="vlm_error">VLM ล่ม</button>
+      <button data-act="cam_status" data-status="offline">โมเดลหยุด</button>
+    </div>
+    <div class="note">ใช้คู่กับ live.py ตัวจริงไม่ได้ (ชื่อกล้องเดียวกันจะทับกัน) · ปิด live.py ก่อน หรือเปลี่ยน TP_CAM_ID</div>
+  </section>
+
+  <section id="logwrap">
+    <div class="row" style="justify-content:space-between"><h2>ข้อความ MQTT / ผลตรวจ</h2>
+      <div class="row"><label class="chk"><input type="checkbox" id="hide-hb" checked> ซ่อน heartbeat</label><button data-act="clear_log">ล้าง</button></div></div>
+    <div id="log" aria-live="polite"></div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+let S = null;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3500); }
+
+async function act(body) {
+  try {
+    const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); toast(j.detail || `ผิดพลาด ${r.status}`); }
+    refresh();
+  } catch (e) { toast("ติดต่อแผงทดสอบไม่ได้"); }
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const name = b.dataset.act, body = { name };
+  if (name === "siren_on") body.sec = +$("sec").value || 3;
+  if (name === "event") { body.behavior = $("beh").value; body.decided_by = $("dec").value; }
+  if (name === "cam_status") body.status = b.dataset.status;
+  act(body);
+});
+$("alive-auto").addEventListener("change", (e) => act({ name: "alive_auto", on: e.target.checked }));
+$("hide-hb").addEventListener("change", render);
+
+function pill(el, cls, text) { el.className = "pill " + cls; el.lastChild.textContent = text; }
+
+function render() {
+  if (!S) return;
+  const c = S.conn;
+  pill($("p-box"), c.box.ok ? "ok" : "bad", `MQTT ตู้ ${S.cfg.box_host || ""}${c.box.ok ? "" : " · " + c.box.error}`);
+  pill($("p-model"), c.model.ok ? "ok" : "bad", `MQTT โมเดล ${S.cfg.model_host || ""}${c.model.ok ? "" : " · " + c.model.error}`);
+  const hb = S.esp32.hb, age = S.esp32.hb_age;
+  const espOk = hb && age !== null && age < 15;
+  pill($("p-esp"), espOk ? "ok" : hb ? "warn" : "bad", espOk ? `ESP32 ออนไลน์ (${age} วิ)` : hb ? `ESP32 เงียบ ${age} วิ` : `ESP32 ยังไม่เคยได้ยิน${S.esp32.status ? " · " + S.esp32.status : ""}`);
+  $("p-mode").textContent = "โหมดจาก Backend: " + (S.backend.mode || "– (ยังไม่ได้รับ cctv/mode)");
+  $("ackms").innerHTML = S.ack_ms == null ? (S.last_cmd ? "รอ ack…" : "–")
+    : `${S.ack_ms} ms <span class="tag ${S.ack_ms <= 2000 ? "g" : "r"}">${S.ack_ms <= 2000 ? "ผ่าน ≤ 2 วิ" : "เกิน 2 วิ"}</span>`;
+  const rows = hb ? [
+    ["ไซเรน", hb.siren ? `<span class="tag r">ดังอยู่ เหลือ ${hb.siren_left_s} วิ</span>` : `<span class="tag g">เงียบ</span>`],
+    ["Wi-Fi", `${hb.rssi} dBm · ${esc(hb.ip)}`], ["เฟิร์มแวร์", `${esc(hb.fw)} · ทำงาน ${hb.uptime_s} วิ`],
+    ["เวลา NTP", hb.time_synced ? "ตรงแล้ว" : "ยังไม่ตรง (คำสั่งเก่าจะไม่ถูกทิ้ง)"], ["ack ล่าสุด", esc(JSON.stringify(S.ack || "–"))],
+  ] : [["สถานะ", "ยังไม่ได้รับ heartbeat (aiids/esp32/heartbeat)"]];
+  $("esp-dl").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("seen").textContent = hb ? (hb.backend_seen_s < 0 ? "ยังไม่เคยได้ยิน" : `${hb.backend_seen_s} วิที่แล้ว`) : "–";
+  $("be-url").textContent = S.cfg.backend_url;
+  $("ev-topic").textContent = `${S.cfg.prefix}/${S.cfg.cam}/event`;
+  $("eid").textContent = S.event_id || "–";
+  if (document.activeElement !== $("alive-auto")) $("alive-auto").checked = S.alive_auto;
+  const hide = $("hide-hb").checked, box = $("log");
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.innerHTML = S.log.filter((l) => !(hide && l.topic.endsWith("/heartbeat")))
+    .map((l) => `<div class="${l.dir}">${l.t} ${l.dir === "in" ? "◀" : l.dir === "out" ? "▶" : "•"} [${l.conn}] ${esc(l.topic)}  ${esc(l.payload)}</div>`).join("");
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+async function refresh() {
+  try { S = await (await fetch("/api/state")).json(); render(); } catch { pill($("p-box"), "bad", "แผงทดสอบหยุดทำงาน"); }
+}
+refresh(); setInterval(refresh, 1000);
+</script>
+</body>
+</html>

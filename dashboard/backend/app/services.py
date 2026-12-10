@@ -80,7 +80,7 @@ def paths_ok():
 
 
 def overall_status(mode: str, blocked: bool = False) -> tuple[str, str]:
-    """คืน (status, เหตุผล) ตาม 5 สถานะตามข้อตกลงของโปรเจกต์ · 'unknown' ตัดสินที่หน้าเว็บ."""
+    """คืน (status, เหตุผล) ตาม 5 สถานะของอุปกรณ์ · 'unknown' ตัดสินที่หน้าเว็บ."""
     vision, siren_box = paths_ok()
     if mode == "home":
         return "off", "โหมดอยู่บ้าน ระบบบันทึกเหตุการณ์และแจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน"
@@ -165,6 +165,11 @@ def incident_dict(db: Session, inc: Incident, with_events=False) -> dict:
         d["notifications"] = [{"channel": n.channel, "status": n.status, "recipients": n.recipients, "error": n.error,
                                "latency_ms": n.latency_ms, "sent_at": iso(n.sent_at)}
                               for n in db.scalars(select(NotificationLog).where(NotificationLog.incident_id == inc.id).order_by(NotificationLog.id))]
+        from .models import Media
+        d["snapshots"] = [{"event_id": m.event_id, "url": f"/media/{m.token}.jpg", "at": iso(m.created_at)}
+                          for m in db.scalars(select(Media).where(Media.incident_id == inc.id, Media.kind == "snapshot").order_by(Media.id))]
+        d["clips"] = [{"event_id": m.event_id, "url": f"/media/{m.token}.mp4", "poster": f"/media/{m.token}.jpg", "at": iso(m.created_at)}
+                      for m in db.scalars(select(Media).where(Media.incident_id == inc.id, Media.kind == "clip").order_by(Media.id))]
         d["alarms"] = [{"action": a.action, "source": a.source, "at": iso(a.requested_at)}
                        for a in db.scalars(select(AlarmLog).where(AlarmLog.incident_id == inc.id).order_by(AlarmLog.id))]
     return d
