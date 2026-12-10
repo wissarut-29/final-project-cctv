@@ -22,7 +22,7 @@ from .timeutil import now
 
 log = logging.getLogger("camera")
 RETRY_S = 10
-REFRESH_S = 10                 # ไฟกล้องดับเองหลัง 30 วิ → สั่งซ้ำระหว่างที่ต้องการไฟ
+REFRESH_S = 3                  # ไฟกล้องดับเองหลัง 30 วิ → เช็ค+สั่งซ้ำทุก 3 วิ (มืดไม่เกิน ~3 วิ ทุก 30 วิ)
 
 
 class TapoCtl:
