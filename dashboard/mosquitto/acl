@@ -4,16 +4,20 @@ topic write aiids/esp32/heartbeat
 topic write aiids/esp32/status
 topic write aiids/esp32/ack
 topic write aiids/esp32/event
+topic write aiids/esp32/ota
 topic read aiids/cmd/siren
+topic read aiids/cmd/ota
 topic read aiids/backend/alive
 
 # Backend: สั่งไซเรน + ส่งสัญญาณมีชีวิต · อ่านทุกอย่างของ ESP32
 user backend
 topic write aiids/cmd/siren
+topic write aiids/cmd/ota
 topic write aiids/backend/alive
 topic read aiids/esp32/#
 topic read cctv/+/event
 topic read cctv/+/status
+topic read cctv/+/snapshot
 topic write cctv/mode
 
 # โมเดล src/live.py (MQTT_USER ใน .env ของเครื่องที่รันโมเดล) · ส่งเหตุการณ์/สถานะ อ่านโหมดจาก Backend

@@ -45,10 +45,12 @@ export function IncidentDetail({ id }: { id: number }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start">
         <div className="flex flex-col gap-4">
           <section className="card overflow-hidden">
-            {blocked ? <div className="flex items-center gap-4 p-6"><img src="assets/empty-camera-obstructed.webp" alt="" className="w-32" /><div><b>มีสิ่งบดบังหน้ากล้อง</b><p className="text-sm text-muted">ระบบตรวจพบภาพมืดหรือภาพเปลี่ยนแปลงน้อยผิดปกติ</p></div></div>
+            {i.clips?.length ? <video src={i.clips[0].url} poster={i.clips[0].poster} controls playsInline preload="metadata" className="w-full block bg-black" />
+              : i.snapshots?.length ? <a href={i.snapshots[i.snapshots.length - 1].url} target="_blank" rel="noreferrer"><img src={i.snapshots[i.snapshots.length - 1].url} alt="ภาพเหตุการณ์จากกล้อง" className="w-full block" /></a>
+              : blocked ? <div className="flex items-center gap-4 p-6"><img src="assets/empty-camera-obstructed.webp" alt="" className="w-32" /><div><b>มีสิ่งบดบังหน้ากล้อง</b><p className="text-sm text-muted">ระบบตรวจพบภาพมืดหรือภาพเปลี่ยนแปลงน้อยผิดปกติ</p></div></div>
               : i.camera_id && i.level !== "FAIL_SAFE" ? <CameraFeed cam={front} o={{ still: true, det: false, at: [...evs].reverse().find((e) => e.bbox)?.ts || i.started_at, box: i.bbox ? { bbox: i.bbox, level: i.level === "INTRUDER" ? "INTRUDER" : "SUSPICIOUS", confidence: evs.find((e) => e.bbox)?.confidence } : null }} />
               : <div className="flex items-center gap-4 p-6"><img src="assets/empty-camera-offline.webp" alt="" className="w-32" /><div><b>{i.level === "FAIL_SAFE" ? "เหตุจากระบบ ไม่มีภาพ" : "ไม่มีภาพยืนยัน"}</b><p className="text-sm text-muted">{i.level === "FAIL_SAFE" ? "ดูรายละเอียดในหน้าสุขภาพระบบ" : "เหตุนี้ไม่มีภาพจากกล้องให้แสดง"}</p></div></div>}
-            <p className="px-5 py-3 text-[13px] text-muted">{blocked ? "ภาพประกอบสถานะกล้องขณะระบบตรวจพบสิ่งบดบัง" : i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</p>
+            <p className="px-5 py-3 text-[13px] text-muted">{i.clips?.length ? "คลิปก่อนเหตุ 10 วินาที และหลังเหตุ 10 วินาที" : i.snapshots?.length ? `ภาพจากโมเดลขณะเกิดเหตุ (มีกรอบตรวจจับ) · ${i.snapshots.length} ภาพ · กดเพื่อดูขนาดเต็ม` : blocked ? "ภาพประกอบสถานะกล้องขณะระบบตรวจพบสิ่งบดบัง" : i.camera_id ? "ภาพหลักฐานและคลิปจะมาจาก pipeline เมื่อต่อกล้องจริง (ตอนนี้เป็นภาพตัวอย่าง + กรอบตรวจจับจริงจาก event)" : "ไม่มีกล้องที่จุดนี้"}</p>
           </section>
           <Card title="ไทม์ไลน์" action={<span className="text-muted">{evs.length} เหตุย่อย</span>}>
             <ol className="relative flex flex-col gap-1">

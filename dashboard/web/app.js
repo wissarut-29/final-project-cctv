@@ -233,7 +233,7 @@ function pageDashboard() {
   const modeNote = S.mode_source === "user" ? `ตั้งเองเวลา ${fHM(S.mode_set_at)}` : S.mode_source === "schedule" ? "ตามตารางเวลา" : `ตั้งโดยระบบเวลา ${fHM(S.mode_set_at)}`;
   return glassDashboard(front, m, modeNote, pending);
 }
-/* โครงหน้าแดชบอร์ดตามแบบร่างดีไซน์ (กระจก สีเขียว) · ข้อมูลและกติกาตามระบบจริง
+/* โครงหน้าแดชบอร์ดตามแบบร่าง (กระจก สีเขียว) · ข้อมูลและกติกาตามระบบจริง
    แถว 1: กล้อง (2 ช่อง) + เหตุการณ์ที่ต้องดู · แถว 2: การตรวจจับรายชั่วโมง (2 ช่อง) + อุปกรณ์เตือนภัย · แถว 3: ตัวเลขวันนี้ (2 ช่อง) + คำอธิบาย VLM */
 function glassDashboard(front, m, modeNote, pending) {
   const t = S.today, camOn = Object.values(S.cameras_online || {}), canAct = ME.role !== "viewer";

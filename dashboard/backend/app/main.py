@@ -20,6 +20,9 @@ from .schedule import apply_due
 from .grouping import auto_close
 from .pipeline_in import push_status, tick_pending
 from .routes_api import router as api_router
+from .routes_line import router as line_router
+from .firmware import router as firmware_router
+from .media import router as media_router
 from .routes_internal import router as internal_router
 from .runtime import rt
 from .services import build_status, get_setting, set_setting, siren_off
@@ -103,7 +106,8 @@ async def lifespan(app: FastAPI):
             ensure_users(db)
             seed_history(db)
         back = downtime_message(db)
-    tasks = [asyncio.create_task(ticker())]
+    from . import camera, clip
+    tasks = [asyncio.create_task(ticker()), asyncio.create_task(camera.run()), asyncio.create_task(clip.run())]
     if back:
         from .notify import notify_system
         tasks.append(asyncio.create_task(notify_system(back)))
@@ -157,6 +161,9 @@ app.include_router(config_router)
 app.include_router(internal_router)
 app.include_router(demo_router)
 app.include_router(settings_router)
+app.include_router(line_router)
+app.include_router(firmware_router)
+app.include_router(media_router)
 
 
 @app.get("/healthz")

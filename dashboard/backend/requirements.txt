@@ -5,3 +5,5 @@ httpx==0.28.1
 psycopg[binary]==3.2.3
 pytest==8.3.4
 paho-mqtt==2.1.0
+pytapo==3.4.43           # กล้อง Tapo: ไฟ LED + ไซเรนสำรอง (camera.py) · ต้อง Python ≥ 3.11 (python-kasa) · import เฉพาะเมื่อตั้ง TAPO_HOST
+imageio-ffmpeg==0.8.2

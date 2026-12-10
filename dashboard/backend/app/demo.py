@@ -54,20 +54,34 @@ class LocalBus:
 _BOOT = now()  # ตู้จำลองเริ่มทำงานพร้อมเซิร์ฟเวอร์
 
 
+def real_vision() -> bool:
+    """ต่อโมเดลจริงอยู่ (MQTT + model_bridge) → สถานะกล้อง/pipeline/VLM มาจากโมเดลเท่านั้น ห้ามจำลองทับ"""
+    return bool(settings.mqtt_url) and settings.model_bridge
+
+
+def virtual_beats(cam_keys: list[str]) -> list[tuple[str, dict]]:
+    """heartbeat จำลองหนึ่งรอบ · ส่วนที่มีอุปกรณ์จริงต่ออยู่จะไม่จำลอง (ไม่งั้นโมเดลล่มแล้วหน้าเว็บยังขึ้นว่าปกติ)"""
+    beats = [("disk", {"used_pct": 41}), ("db", {"ok": True})]
+    if not settings.mqtt_url:  # มี MQTT = ESP32 ตัวจริงส่งเอง
+        beats.append(("esp32", {"rssi": random.randint(-66, -58), "firmware": "demo-1.0", "ip": "192.168.1.50",
+                                "uptime_s": int((now() - _BOOT).total_seconds())}))
+    if real_vision():
+        return beats
+    beats += [("pipeline", {"fps": round(random.uniform(15.6, 16.8), 1), "model": "YOLO11m"}),
+              ("vlm", {"latency_ms": random.randint(1300, 1900), "model": "Qwen3-VL-4B"})]
+    for key in cam_keys:
+        if key == "front" and rt.demo_camera_down:
+            continue
+        beats.append((f"cam:{key}", {"resolution": "2560x1440" if key == "front" else "1920x1080", "codec": "H.264"}))
+    return beats
+
+
 async def virtual_devices():
-    """จำลอง heartbeat ของกล้อง, pipeline, VLM, ESP32 ทุก 5 วินาที (ระบบจริงอุปกรณ์ส่งมาเอง)."""
+    """จำลอง heartbeat ของอุปกรณ์ที่ยังไม่ได้ต่อจริงทุก 5 วินาที."""
     while True:
         with SessionLocal() as db:
-            beats = [("pipeline", {"fps": round(random.uniform(15.6, 16.8), 1), "model": "YOLO11m"}),
-                     ("vlm", {"latency_ms": random.randint(1300, 1900), "model": "Qwen3-VL-4B"}),
-                     *([] if settings.mqtt_url else [("esp32", {"rssi": random.randint(-66, -58), "firmware": "demo-1.0", "ip": "192.168.1.50",
-                                "uptime_s": int((now() - _BOOT).total_seconds())})]),  # มี MQTT = ESP32 ตัวจริงส่งเอง
-                     ("disk", {"used_pct": 41}), ("db", {"ok": True})]
-            for key in db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all():
-                if key == "front" and rt.demo_camera_down:
-                    continue
-                beats.append((f"cam:{key}", {"resolution": "2560x1440" if key == "front" else "1920x1080", "codec": "H.264"}))
-            for comp, m in beats:
+            keys = db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all()
+            for comp, m in virtual_beats(list(keys)):
                 await handle_heartbeat(db, HeartbeatIn(component=comp, status="ok", metrics=m))
         await asyncio.sleep(5)
 
@@ -183,7 +197,7 @@ async def play(scene: int, user: User = Depends(require_role("owner", "member"))
     if scene not in SCENES:
         raise err(404, "NO_SCENE", "ไม่มีฉากนี้")
     await _stop()
-    rt.siren, rt.pending, rt.last_detection, rt.spotlight_until = None, None, None, None
+    rt.siren, rt.pending, rt.last_detection, rt.spotlight_until, rt.camera_siren = None, None, None, None, False
     # ปิดเรื่องค้างก่อน ไม่ให้ฉากใหม่ไปรวมกับเรื่องของฉากก่อนตามกฎ 120 วินาที (เฉพาะโหมดสาธิต)
     with SessionLocal() as db:
         for inc in db.scalars(select(Incident).where(Incident.status != "closed")):
