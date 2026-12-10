@@ -107,6 +107,90 @@ def now_iso():
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def parse_addr(s: str) -> tuple[str, int]:
+    """'HOST:PORT' หรือ ':PORT' -> (host, port)  host ว่าง = 127.0.0.1"""
+    host, sep, port = s.rpartition(":")
+    if not sep or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"ต้องเป็น HOST:PORT (ได้ '{s}')")
+    return host or "127.0.0.1", int(port)
+
+
+# ---------------------------------------------------------------------------
+class LiveView:
+    """ภาพผลตรวจจับล่าสุดแบบ MJPEG ให้เปิดดูสดในเบราว์เซอร์ (http://HOST:PORT/)
+    เข้ารหัส JPEG เฉพาะตอนมีคนเปิดดู และไม่เกิน max_fps จะได้ไม่แย่งเวลาจาก YOLO"""
+
+    PAGE = ("<!doctype html><meta charset='utf-8'><title>cctv {cam}</title>"
+            "<body style='margin:0;background:#111'>"
+            "<img src='/stream' style='width:100vw;height:100vh;object-fit:contain'></body>")
+
+    def __init__(self, host: str, port: int, cam: str, width: int = 1280, max_fps: float = 10.0):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.width, self.min_dt = width, 1.0 / max_fps
+        self.cond = threading.Condition()
+        self.jpeg, self.seq, self.t_last, self.clients = None, 0, 0.0, 0
+        view, page = self, self.PAGE.format(cam=cam).encode()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path == "/":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(page)
+                elif self.path == "/stream":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    view.serve_stream(self.wfile)
+                else:
+                    self.send_error(404)
+
+        self.httpd = ThreadingHTTPServer((host, port), Handler)
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def wants_frame(self) -> bool:
+        return self.clients > 0 and time.monotonic() - self.t_last >= self.min_dt
+
+    def push(self, vis):
+        self.t_last = time.monotonic()
+        H, W = vis.shape[:2]
+        if W > self.width:
+            vis = cv2.resize(vis, (self.width, int(H * self.width / W)), interpolation=cv2.INTER_AREA)
+        jpeg = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+        with self.cond:
+            self.jpeg, self.seq = jpeg, self.seq + 1
+            self.cond.notify_all()
+
+    def serve_stream(self, out):
+        with self.cond:
+            self.clients += 1
+        seq = 0
+        try:
+            while True:
+                with self.cond:
+                    self.cond.wait_for(lambda: self.seq != seq, timeout=5)
+                    if self.seq == seq:
+                        continue
+                    seq, jpeg = self.seq, self.jpeg
+                out.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                          + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass    # ผู้ชมปิดหน้าเว็บ
+        finally:
+            with self.cond:
+                self.clients -= 1
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
 # ---------------------------------------------------------------------------
 class FrameGrabber(threading.Thread):
     """อ่านภาพต่อเนื่อง เก็บแค่ภาพล่าสุด ต่อใหม่เองเมื่อหลุด"""
@@ -427,6 +511,8 @@ def main():
     ap.add_argument("--loop", action="store_true", help="ไฟล์วิดีโอ: เล่นวนซ้ำ")
     ap.add_argument("--show", action="store_true", help="แสดงหน้าต่างภาพ (กด q เพื่อออก)")
     ap.add_argument("--record", help="บันทึกวิดีโอผลลัพธ์ไว้ที่ไฟล์นี้ (.mp4)")
+    ap.add_argument("--serve", default=E("VIEW_ADDR"),
+                    help="เปิดหน้าดูภาพสดในเบราว์เซอร์ เช่น 100.64.0.1:8090 (ค่าเริ่มต้น VIEW_ADDR)")
     ap.add_argument("--duration", type=float, help="หยุดเองหลังกี่วินาที (ไว้ทดสอบ)")
     a = ap.parse_args()
     a.mode = (a.mode or "").strip().lower()
@@ -444,6 +530,12 @@ def main():
         fence = parse_points(a.fence)
     except ValueError as e:
         sys.exit(f"FENCE ผิดรูปแบบ: {e}")
+    serve_addr = None
+    if a.serve:
+        try:
+            serve_addr = parse_addr(a.serve)
+        except ValueError as e:
+            sys.exit(f"--serve ผิดรูปแบบ: {e}")
 
     vlm = worker = None
     if not a.no_vlm:
@@ -460,6 +552,13 @@ def main():
 
     pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT") or "1883", E("MQTT_USER"), E("MQTT_PASS"),
                     E("MQTT_PREFIX", "cctv"), a.cam, a.mode)
+    view = None
+    if serve_addr:
+        try:
+            view = LiveView(*serve_addr, cam=a.cam)
+        except OSError as e:
+            sys.exit(f"เปิดหน้าดูภาพสดที่ {a.serve} ไม่ได้: {e}")
+        log(f"ดูภาพสดได้ที่ http://{serve_addr[0]}:{serve_addr[1]}/")
     grab = FrameGrabber(a.source, loop=a.loop)
     grab.start()
     alert = AlertState(a.confirm_frames, a.clear_after, a.repeat)
@@ -582,7 +681,8 @@ def main():
             key = update_key(info, pub.mode)
             if state is None and alert.level != "normal" and key != alert.sent_key:
                 state = "update"    # ระดับเท่าเดิม แต่ VLM เพิ่งยืนยัน (หรือสลับโหมด) -> แจ้งระบบหลังบ้าน
-            need_vis = a.show or a.record or state
+            send_view = view is not None and view.wants_frame()
+            need_vis = a.show or a.record or state or send_view
             vis = None
             if need_vis:
                 banner = f"{a.cam}  {datetime.now():%d/%m/%Y %H:%M:%S}  โหมด {pub.mode}"
@@ -627,6 +727,8 @@ def main():
                     Path(a.record).parent.mkdir(parents=True, exist_ok=True)
                     writer = cv2.VideoWriter(a.record, cv2.VideoWriter_fourcc(*"mp4v"), 10, (W, H))
                 writer.write(vis)
+            if send_view:
+                view.push(vis)
             if a.show and vis is not None:
                 cv2.imshow(f"cctv {a.cam}", vis)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -655,6 +757,8 @@ def main():
             writer.release()
         if a.show:
             cv2.destroyAllWindows()
+        if view is not None:
+            view.close()
         pub.close()
         if vlm_calls:
             log(f"สรุป VLM: เรียก {vlm_calls} ครั้ง ล้มเหลว {vlm_errs} ครั้ง")
