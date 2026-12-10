@@ -28,7 +28,7 @@ function Hls({ src, onErr }: { src: string; onErr: () => void }) {
     });
     return () => { dead = true; h?.destroy(); el.onerror = null; };
   }, [src]);
-  return <video ref={v} className="layer" autoPlay muted loop playsInline />;
+  return <video ref={v} className="layer" autoPlay muted playsInline />;  // ไม่ใส่ loop: ภาพสดวนซ้ำแล้วเวลากระโดดถอยหลัง
 }
 
 function RefreshImg({ src, every, onErr, onOk }: { src: string; every: number; onErr: () => void; onOk: () => void }) {
