@@ -2,7 +2,7 @@
 
 Backend ถือสถานะที่ต้องการ (rt.siren) · ตัวเชื่อมนี้ทำให้ ESP32 ตรงกับ rt.siren:
 - สถานะเปลี่ยน → ส่งคำสั่งใหม่ (cmd_id ใหม่) · ไม่ได้ ack ใน ESP32_ACK_TIMEOUT_SEC → ส่ง cmd_id เดิมซ้ำ (ESP32 ไม่ทำซ้ำ)
-- ส่งครบ ESP32_MAX_RETRY แล้วยังเงียบ → บันทึก siren_noack (ไซเรนกล้องสำรอง pytapo ยังไม่ได้ทำ)
+- ส่งครบ ESP32_MAX_RETRY แล้วยังเงียบ → บันทึก siren_noack + เปิดไซเรนกล้องสำรอง (camera.py) จนไซเรนรอบนี้จบ
 - heartbeat บอกสถานะจริงไม่ตรง (ESP32 รีบูต, Backend เพิ่งบูต) → ส่งใหม่
 - ส่ง aiids/backend/alive ทุก 5 วินาที (ESP32 ส่ง LINE เองถ้าเงียบเกิน 2 นาที)
 - วัดเวลาตั้งแต่ Backend ตัดสินเปิดไซเรนถึงได้ ack (เกณฑ์เล่ม ≤ 2 วินาที) เก็บใน metrics `siren_cmd_ms`
@@ -17,6 +17,7 @@ import uuid
 from dataclasses import dataclass
 from urllib.parse import unquote, urlparse
 
+from . import firmware
 from .config import settings
 from .runtime import rt
 from .timeutil import now
@@ -147,7 +148,8 @@ async def run():
 
     def on_connect(client, userdata, flags, rc, props=None):
         if rc == 0:
-            client.subscribe([(T_HB, 0), (T_STATUS, 1), (T_ACK, 1), (T_EVENT, 1)])
+            client.subscribe([(T_HB, 0), (T_STATUS, 1), (T_ACK, 1), (T_EVENT, 1), (firmware.T_OTA, 1)])
+            firmware.publish = lambda topic, payload, qos: client.publish(topic, payload, qos=qos)
             log.info("MQTT เชื่อมต่อ %s:%s แล้ว", host, port)
         else:
             log.error("MQTT เชื่อมต่อไม่ได้ rc=%s", rc)
@@ -184,6 +186,8 @@ async def run():
                     d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"))
                     with SessionLocal() as db:
                         await handle_heartbeat(db, HeartbeatIn(component="esp32", status="ok", metrics=d))
+                elif topic == firmware.T_OTA:
+                    firmware.on_report(d)
                 elif topic == T_EVENT and d.get("type") == "local_silence":
                     with SessionLocal() as db:   # กดปุ่มในตู้ (แบบ B) → ปิดไซเรนรอบนี้ ไม่เปลี่ยนโหมด
                         siren_off(db, source="local")
@@ -192,10 +196,15 @@ async def run():
                         await push_status(db)
             if sync.tick() == "noack":
                 with SessionLocal() as db:
-                    db.add(AlarmLog(incident_id=rt.siren.incident_id if rt.siren else None,
-                                    action="siren_noack", source="system"))
+                    inc = rt.siren.incident_id if rt.siren else None
+                    db.add(AlarmLog(incident_id=inc, action="siren_noack", source="system"))
+                    if rt.siren is not None and not rt.camera_siren:   # ตู้เงียบตอนไซเรนควรดัง → ไซเรนกล้องสำรอง
+                        rt.camera_siren = True
+                        db.add(AlarmLog(incident_id=inc, action="camera_siren_on", source="system"))
+                        log.warning("ตู้ไม่ตอบ → เปิดไซเรนกล้องสำรอง")
                     db.commit()
             await asyncio.sleep(0.1)
     finally:
+        firmware.publish = None
         cl.loop_stop()
         cl.disconnect()

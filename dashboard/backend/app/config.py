@@ -19,6 +19,7 @@ class Settings:
     stale_vision_sec = int(os.getenv("STALE_VISION_SEC", "30"))
     stale_esp32_sec = int(os.getenv("STALE_ESP32_SEC", "15"))
     line_token = os.getenv("LINE_CHANNEL_TOKEN", "")
+    line_channel_secret = os.getenv("LINE_CHANNEL_SECRET", "")  # ตรวจลายเซ็น webhook (routes_line.py)
     line_to = [x for x in os.getenv("LINE_TO", "").split(",") if x]
     line_monthly_quota = int(os.getenv("LINE_MONTHLY_QUOTA", "300"))
     line_max_per_hour = int(os.getenv("LINE_MAX_PER_HOUR", "10"))
@@ -35,6 +36,17 @@ class Settings:
     mqtt_url = os.getenv("MQTT_URL", "")
     esp32_ack_timeout_sec = float(os.getenv("ESP32_ACK_TIMEOUT_SEC", "2"))
     esp32_max_retry = int(os.getenv("ESP32_MAX_RETRY", "3"))
+    # อัปเดตเฟิร์มแวร์ตู้แบบดึง (firmware.py): ไฟล์ .bin เก็บที่ FW_DIR · ตู้ดาวน์โหลดจาก <OTA_BASE_URL>/fw/<token>.bin
+    # กล้อง Tapo ผ่าน pytapo (camera.py): ไฟ LED + ไซเรนสำรอง · ไม่ตั้ง TAPO_HOST = จำลอง · รหัส = รหัสบัญชี TP-Link (cloud)
+    tapo_host = os.getenv("TAPO_HOST", "")
+    tapo_user = os.getenv("TAPO_USER", "admin")
+    tapo_password = os.getenv("TAPO_PASSWORD", "")
+    camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "")   # ว่าง = ไม่อัดคลิป (clip.py)
+    clip_pre_s = float(os.getenv("CLIP_PRE_S", "10"))
+    clip_post_s = float(os.getenv("CLIP_POST_S", "10"))
+    media_dir = Path(os.getenv("MEDIA_DIR", str(ROOT / "backend" / "data" / "media")))   # ภาพเหตุการณ์ (media.py)
+    fw_dir = Path(os.getenv("FW_DIR", str(ROOT / "backend" / "data" / "firmware")))
+    ota_base_url = (os.getenv("OTA_BASE_URL", "") or os.getenv("PUBLIC_BASE_URL", "")).rstrip("/")
     # ตัวแปลงข้อความจากโมเดล src/live.py (model_bridge.py) ใช้ MQTT_URL เดียวกัน · 0 = ปิด
     model_bridge = _bool("MODEL_BRIDGE", "1")
     model_mqtt_prefix = os.getenv("MODEL_MQTT_PREFIX", "cctv").strip().rstrip("/") or "cctv"

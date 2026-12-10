@@ -100,10 +100,10 @@ python -m venv .venv
 | `fence_climbing` | `climbing` |
 | `unclear` / `unknown` | `unclear` (เพิ่มใน `enums.py` และหน้าเว็บแล้ว) |
 
-ตั้งค่า (`env/api.env`): `MQTT_URL=mqtt://backend:<รหัส>@mqtt:1883` · `MODEL_CAM_MAP=tapo1:front` (CAM_ID ของ live.py : key ของกล้องใน Backend ต้องเป็น `front` เพราะสถานะระบบดู heartbeat ของ `cam:front`)
+ตั้งค่า (`env/api.env`): `MQTT_URL=mqtt://backend:<รหัส>@127.0.0.1:8283` (broker `aiids-mqtt` บนเซิร์ฟเวอร์ · `mqtt:1883` ใน docker-compose ใช้ตอนรันบนเครื่องตัวเองเท่านั้น) · `MODEL_CAM_MAP=tapo1:front` (CAM_ID ของ live.py : key ของกล้องใน Backend ต้องเป็น `front` เพราะสถานะระบบดู heartbeat ของ `cam:front`)
 บัญชี MQTT ของโมเดล: `cctv_live` (ACL ใน `dashboard/mosquitto/acl` · สร้างรหัสตาม `firmware/esp32/README.md`)
 
-ยังไม่ได้ทำ: รับภาพ `cctv/<cam>/snapshot` (Backend ยังไม่มีตาราง media) · ทดสอบกับ broker และกล้องจริงตาม checklist ใน `docs/live_setup.md` ข้อ 7
+รับภาพ `cctv/<cam>/snapshot` แล้ว (10 ธ.ค.): ผูกกับเหตุล่าสุดของกล้องภายใน 30 วิ แนบใน LINE และแสดงในหน้าเหตุการณ์ · ยังไม่ได้ทดสอบกับ broker และกล้องจริงตาม checklist ใน `docs/live_setup.md` ข้อ 7
 
 ---
 

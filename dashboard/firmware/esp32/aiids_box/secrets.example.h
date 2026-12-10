@@ -6,7 +6,7 @@
 #define WIFI_PASS   ""
 
 #define MQTT_HOST   ""          // IP ของเครื่องแม่ข่ายที่รัน Mosquitto เช่น "192.168.1.10"
-#define MQTT_PORT   1883
+#define MQTT_PORT   8283        // broker aiids-mqtt (1883/8883 เป็นของกลุ่มอื่น)
 #define MQTT_USER   "esp32"     // ตรงกับบัญชีใน mosquitto/passwd
 #define MQTT_PASS   ""
 
@@ -16,5 +16,9 @@
 
 // อัปเดตเฟิร์มแวร์ทาง Wi-Fi (OTA) · ว่าง = ปิด OTA (ต้องเสียบ USB เท่านั้น)
 #define OTA_PASS    ""
+
+// รหัส Wi-Fi "aiids-box-setup" ของหน้าตั้งค่าผ่านมือถือ (≥ 8 ตัว) · ว่าง = ใช้ OTA_PASS · ทั้งคู่ว่าง = ไม่เปิดหน้าตั้งค่า
+// Wi-Fi และ MQTT ด้านบนเป็นแค่ค่าตั้งต้นตอนบูตครั้งแรก หลังจากนั้นแก้ผ่านหน้าตั้งค่าได้ ไม่ต้องแฟลชใหม่
+#define PORTAL_PASS ""
 
 #define DEVICE_NAME "aiids-box"

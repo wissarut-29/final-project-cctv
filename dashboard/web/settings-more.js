@@ -45,7 +45,7 @@ const fBytes = (b) => (b == null ? "–" : b < 1048576 ? `${(b / 1024).toFixed(0
 const ACT_TH = { siren_on: "ไซเรนเปิด", siren_off: "ไซเรนปิด", light_on: "ไฟ LED กล้องเปิด", siren_pending: "เริ่มนับถอยหลังไซเรน", siren_cancel: "ยกเลิกไซเรน", vlm_timeout: "VLM ไม่ตอบ" };
 const SRC_TH2 = { policy: "ระบบตัดสิน", user: "ผู้ใช้", system: "ระบบ", test: "ทดสอบ", vlm: "VLM", mode: "เปลี่ยนโหมด" };
 /* ไฟสถานะ 4 ดวงบนฝาตู้ (ตัดสิน 22 ต.ค. / 6 พ.ย.): GPIO16 ไฟเลี้ยง · 17 Wi-Fi · 18 MQTT · 32 ไซเรนทำงาน (กะพริบ) */
-const ESP_LEDS = [["GPIO16", "ไฟเลี้ยง"], ["GPIO17", "Wi-Fi"], ["GPIO18", "MQTT"], ["GPIO32", "ไซเรนทำงาน"]];
+const ESP_LEDS = [["GPIO16", "ไฟเลี้ยง"], ["GPIO17", "Wi-Fi"], ["GPIO18", "MQTT"], ["GPIO19", "ไซเรนทำงาน"]];
 function espLive() {
   const e = ESP, m = e.metrics || {}, sirenLeft = e.siren ? Math.max(0, Math.round((Date.parse(e.siren.ends_at) - nowMs()) / 1000)) : 0;
   const lightLeft = e.spotlight_until ? Math.max(0, Math.round((Date.parse(e.spotlight_until) - nowMs()) / 1000)) : 0;
