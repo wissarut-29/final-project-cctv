@@ -62,6 +62,9 @@ async def handle_event(db: Session, p: EventIn) -> dict:
     notify_now = False
     if inc is not None:
         if res.escalated:
+            if inc.max_level in ("SUSPICIOUS", "INTRUDER") and not inc.is_test:
+                from . import clip
+                clip.record_incident(inc.id, ev.id)      # คลิปก่อน/หลังเหตุ 10 วิ (ทำเบื้องหลัง)
             r = respond(inc.max_level, mode)
             if r.led:
                 spotlight_on(db, inc.id)

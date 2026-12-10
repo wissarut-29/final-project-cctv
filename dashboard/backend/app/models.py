@@ -106,6 +106,18 @@ class AlarmLog(Base):
     requested_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Media(Base):
+    """ภาพ/คลิปของเหตุการณ์ (สเปก §2.1 media) · ตอนนี้มีแค่ snapshot จากโมเดล (media.py)"""
+    __tablename__ = "media"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incident_id: Mapped[int | None] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))            # snapshot (clip ภายหลัง)
+    token: Mapped[str] = mapped_column(String(64), unique=True)   # ชื่อไฟล์ + ลิงก์สาธารณะ เดาไม่ได้
+    bytes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
 class ModeLog(Base):
     __tablename__ = "mode_log"
     id: Mapped[int] = mapped_column(primary_key=True)

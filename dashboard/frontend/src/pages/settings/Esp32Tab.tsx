@@ -1,7 +1,7 @@
 /* ตู้ควบคุม ESP32: สถานะสด (ทุก 5 วิ) · ไฟ 4 ดวงบนฝาตู้ · สั่งงานด้วยมือ (PIN) · ค่าการทำงาน · MQTT · คำสั่งล่าสุด */
 import { useEffect, useState } from "react";
-import { Eye, Siren, X } from "lucide-react";
-import { api } from "../../lib/api";
+import { Eye, Siren, Upload, X } from "lucide-react";
+import { api, API, ApiError } from "../../lib/api";
 import { ACT_TH, SRC_TH2 } from "../../lib/labels";
 import { clone } from "../../lib/store";
 import { fDay, fT, fUptime, nowMs } from "../../lib/time";
@@ -9,7 +9,7 @@ import { useApp } from "../../state";
 import { ControlBoxArt, SirenArt } from "../../components/art";
 import { Card, Loading, Note, NumField, SaveRow } from "../../components/ui";
 
-const LEDS: [string, string][] = [["GPIO16", "ไฟเลี้ยง"], ["GPIO17", "Wi-Fi"], ["GPIO18", "MQTT"], ["GPIO32", "ไซเรนทำงาน"]];
+const LEDS: [string, string][] = [["GPIO16", "ไฟเลี้ยง"], ["GPIO17", "Wi-Fi"], ["GPIO18", "MQTT"], ["GPIO19", "ไซเรนทำงาน"]];
 
 export function Esp32Tab() {
   const { me, S, config, pin, toast, showErr } = useApp();
@@ -50,6 +50,7 @@ export function Esp32Tab() {
         <div className="flex flex-wrap gap-2"><button className="btn" onClick={() => cmd("siren")}><Siren size={16} />ทดสอบไซเรน {d.siren_test_sec} วินาที</button><button className="btn" onClick={() => cmd("spotlight")}><Eye size={16} />เปิดไฟ LED กล้อง</button><button className="btn btn-solid" onClick={() => cmd("all_off")}><X size={16} />ดับทั้งหมด</button></div>
         <div className="mt-3"><Note>ปุ่มเปลี่ยนสถานะที่ระบบถือไว้ ตู้ควบคุมทำตามเมื่อเชื่อมต่อ · {S.demo ? "โหมดสาธิต: ไม่มีตู้จริง เห็นผลบนหน้าจอเท่านั้น" : "ถ้าตู้หลุด คำสั่งจะมีผลเมื่อกลับมาออนไลน์"}</Note></div>
       </Card>}
+      {own && <FirmwareCard />}
       <Card title="การทำงานของตู้และ MQTT">
         <div className="grid gap-4 md:grid-cols-3">
           <NumField label="ไฟ LED กล้องดับเองหลังเปิด" unit="วินาที" value={d.spotlight_on_sec} min={10} max={1800} help="ใช้ทั้งตอนระบบสั่งและตอนกดเอง" disabled={!own} onChange={(v) => setD({ ...d, spotlight_on_sec: v })} />
@@ -68,5 +69,43 @@ export function Esp32Tab() {
           : <p className="text-muted">ยังไม่มีคำสั่ง</p>}
       </Card>
     </div>
+  );
+}
+
+/* อัปเดตเฟิร์มแวร์แบบดึง: อัปโหลด .bin → ตู้ดาวน์โหลดเองทาง HTTPS ตรวจ SHA-256 แล้วรีบูต (backend/app/firmware.py) */
+const OTA_TH: Record<string, string> = { sent: "ส่งคำสั่งแล้ว รอตู้ตอบ", downloading: "ตู้กำลังดาวน์โหลด", ok: "ติดตั้งแล้ว ตู้กำลังรีบูต", done: "สำเร็จ ตู้ใช้รุ่นใหม่แล้ว", fail: "ไม่สำเร็จ", rejected: "ตู้ไม่รับคำสั่ง" };
+const WHY_TH: Record<string, string> = { siren_on: "ไซเรนดังอยู่", busy: "ตู้กำลังอัปเดตอยู่", sha256: "ไฟล์ไม่ตรงกับที่อัปโหลด (SHA-256)", timeout: "ดาวน์โหลดค้าง", no_reply: "ตู้ไม่ตอบใน 60 วินาที", stale: "คำสั่งเก่าเกินไป", bad_size: "ไฟล์ใหญ่เกินช่องเฟิร์มแวร์", size_mismatch: "ขนาดไฟล์ไม่ตรง", disconnected: "การเชื่อมต่อหลุดระหว่างดาวน์โหลด" };
+
+function FirmwareCard() {
+  const { pin, toast } = useApp();
+  const [f, setF] = useState<any>(null);
+  const [file, setFile] = useState<File | null>(null);
+  useEffect(() => { let on = true; const get = () => api("/esp32/firmware").then((r) => on && setF(r)).catch(() => {}); get(); const t = setInterval(() => !document.hidden && get(), 3000); return () => { on = false; clearInterval(t); }; }, []);
+  if (!f) return null;
+  const st = f.stored, j = f.job;
+  const upload = () => file && pin("อัปโหลดเฟิร์มแวร์", `${file.name} · ${(file.size / 1024).toFixed(0)} KB · ยังไม่ส่งไปที่ตู้จนกว่าจะกดส่งอัปเดต`, async (p) => {
+    const r = await fetch(API + "/esp32/firmware", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-PIN": p }, body: file });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ApiError(b?.error?.message || `อัปโหลดไม่สำเร็จ (${r.status})`, r.status, b?.error?.code);
+    setF(b); setFile(null); toast({ app: "sys", title: `อัปโหลดเฟิร์มแวร์ ${b.stored.version} แล้ว` });
+  });
+  const install = () => pin("ส่งอัปเดตไปที่ตู้", `ตู้จะดาวน์โหลด ${st.version} แล้วรีบูต (ประมาณ 1 นาที) ระหว่างนั้นไซเรนใช้ไม่ได้ · ถ้ารุ่นใหม่ต่อระบบไม่ได้ใน 5 นาที ตู้ย้อนกลับรุ่นเดิมเอง`, async (p) => {
+    setF(await api("/esp32/firmware/install", { method: "POST", body: { pin: p } })); toast({ app: "sys", title: "ส่งคำสั่งอัปเดตแล้ว" });
+  });
+  const busy = j && (j.state === "sent" || j.state === "downloading" || j.state === "ok");
+  return (
+    <Card title="อัปเดตเฟิร์มแวร์ตู้" action={<span className="text-muted">ตู้ดาวน์โหลดเอง ไม่ต้องอยู่วงเดียวกัน</span>}>
+      <dl className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-canvas p-3"><dt className="text-[12px] text-muted">รุ่นในตู้ตอนนี้</dt><dd className="font-semibold num">{f.device_fw || "–"}</dd></div>
+        <div className="rounded-2xl bg-canvas p-3"><dt className="text-[12px] text-muted">ไฟล์ที่อัปโหลดไว้</dt><dd className="font-semibold num">{st ? st.version : "ยังไม่มี"}</dd>{st && <div className="text-[12px] text-muted num">{(st.size / 1024).toFixed(0)} KB · {fDay(st.uploaded_at)} {fT(st.uploaded_at)} · SHA-256 {st.sha256.slice(0, 12)}…</div>}</div>
+        {j && <div className={`rounded-2xl p-3 ${j.state === "fail" || j.state === "rejected" ? "bg-red-tint" : j.state === "done" ? "bg-canvas" : "bg-amber-tint"}`}><dt className="text-[12px] text-muted">อัปเดตล่าสุด → {j.version}</dt><dd className="font-semibold">{OTA_TH[j.state] || j.state}{j.state === "downloading" ? ` ${j.pct}%` : ""}</dd>{j.reason && <div className="text-[12px] text-muted">{WHY_TH[j.reason] || j.reason}</div>}</div>}
+      </dl>
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <input type="file" accept=".bin" className="text-sm" onChange={(ev) => setFile(ev.target.files?.[0] || null)} />
+        <button className="btn" disabled={!file} onClick={upload}><Upload size={16} />อัปโหลด</button>
+        <button className="btn btn-solid" disabled={!st || busy || !f.mqtt} onClick={() => install()}>ส่งอัปเดตไปที่ตู้</button>
+      </div>
+      <div className="mt-3"><Note>ไฟล์ .bin ได้จาก Arduino IDE เมนู Sketch → Export Compiled Binary (partition Minimal SPIFFS) · ต้องเป็นเฟิร์มแวร์ตู้ AI-IDS รุ่น 1.3.0 ขึ้นไป · ตู้ตรวจ SHA-256 ก่อนติดตั้ง ไฟล์เสียหรือถูกแก้จะไม่ถูกติดตั้ง{!f.mqtt && " · ตอนนี้ Backend ยังไม่ได้ต่อ MQTT จึงสั่งไม่ได้"}</Note></div>
+    </Card>
   );
 }

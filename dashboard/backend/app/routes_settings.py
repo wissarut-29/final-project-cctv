@@ -210,6 +210,8 @@ def _delete_incidents(db: Session, where) -> int:
     ids = db.scalars(select(Incident.id).where(where)).all()
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
+        from .media import purge_incidents
+        purge_incidents(db, part)                       # ลบไฟล์ภาพด้วย (แถวใน DB ลบตาม CASCADE ไม่ลบไฟล์)
         for m in (Event, NotificationLog, AlarmLog):
             db.execute(delete(m).where(m.incident_id.in_(part)))
         db.execute(delete(Incident).where(Incident.id.in_(part)))

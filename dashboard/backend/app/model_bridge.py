@@ -14,7 +14,7 @@ Backend ส่งกลับ:
   "VLM บอกว่าไม่ใช่การบุกรุก" แล้วยกเลิกไซเรนของผู้บุกรุกจริง
 - live.py ส่ง status เฉพาะตอนเปลี่ยน แต่หน้าเว็บถือว่าเงียบเกิน stale_vision_sec = ล่ม
   ตัวแปลงจึงส่ง heartbeat ของสถานะล่าสุดซ้ำทุก HEARTBEAT_EVERY_S จนกว่าจะได้ offline (LWT)
-- ภาพ snapshot ยังไม่รับ (Backend ยังไม่มีตาราง media)
+- ภาพ snapshot (JPEG ล้วน ไม่มี event_id) ผูกกับเหตุการณ์ล่าสุดของกล้องนั้น → media.py (แนบ LINE + หน้าเหตุการณ์)
 
 เปิดใช้เมื่อตั้ง MQTT_URL และ MODEL_BRIDGE=1 (ค่าเริ่ม) · ชื่อกล้องของโมเดล → key ของกล้องใน Backend
 ตั้งด้วย MODEL_CAM_MAP เช่น "tapo1:front" (ไม่ตั้ง = ใช้ชื่อเดียวกัน)
@@ -198,11 +198,17 @@ async def process(db, topic: str, raw: bytes, prefix: str, cam_map: dict, tracke
     if len(parts) != len(prefix.split("/")) + 2:
         return
     cam, kind = parts[-2], parts[-1]
-    if kind not in ("event", "status"):     # snapshot ยังไม่รับ
+    if kind not in ("event", "status", "snapshot"):
         return
     key = cam_key(cam, cam_map)
     if key is None:
         log.warning("ชื่อกล้อง '%s' ใช้เป็น key ไม่ได้ ตั้ง MODEL_CAM_MAP", cam)
+        return
+    if kind == "snapshot":                  # JPEG ล้วน ไม่ใช่ JSON
+        from .media import save_snapshot
+        m = save_snapshot(db, db.scalar(select(Camera.id).where(Camera.key == key)), raw)
+        if m is None:
+            log.warning("ภาพจาก %s ไม่ได้เก็บ (ไม่ใช่ JPEG หรือไม่มีเหตุการณ์ล่าสุดของกล้องนี้)", cam)
         return
     d = json.loads(raw)
     if not isinstance(d, dict):
@@ -255,7 +261,7 @@ async def run():
 
     def on_connect(client, userdata, flags, rc, props=None):
         if rc == 0:
-            client.subscribe([(f"{prefix}/+/event", 1), (f"{prefix}/+/status", 1)])
+            client.subscribe([(f"{prefix}/+/event", 1), (f"{prefix}/+/status", 1), (f"{prefix}/+/snapshot", 1)])
             connected["fresh"] = True     # ส่งโหมดใหม่ทุกครั้งที่ต่อได้
             log.info("ตัวแปลงโมเดล: MQTT เชื่อมต่อ %s:%s แล้ว (topic %s/+/...)", host, port, prefix)
         else:
