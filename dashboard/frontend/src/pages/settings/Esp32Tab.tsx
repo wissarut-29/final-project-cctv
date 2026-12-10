@@ -27,7 +27,8 @@ export function Esp32Tab() {
     if (target === "all_off") go(null).catch(showErr);
     else pin(target === "siren" ? "ทดสอบไซเรน" : "เปิดไฟ LED กล้อง", target === "siren" ? `ไซเรนจะดัง ${d.siren_test_sec} วินาที เสียงดังถึงบ้านข้างเคียง` : `ไฟ LED กล้องจะเปิด ${d.spotlight_on_sec} วินาทีแล้วดับเอง`, go);
   };
-  const kv: [string, string, string?][] = [["การเชื่อมต่อ", e.online ? "ออนไลน์" : "ขาดการติดต่อ", e.online ? "text-acc" : "text-red"], ["ติดต่อล่าสุด", e.seen ? fT(e.seen) : "ยังไม่เคย"], ["สัญญาณ Wi-Fi", m.rssi != null ? `${m.rssi} dBm` : "–"], ["เฟิร์มแวร์", m.firmware || "–"], ["IP", m.ip || "–"], ["เปิดเครื่องมาแล้ว", fUptime(m.uptime_s)]];
+  const kv: [string, string, string?][] = [["การเชื่อมต่อ", e.online ? "ออนไลน์" : "ขาดการติดต่อ", e.online ? "text-acc" : "text-red"], ["ติดต่อล่าสุด", e.seen ? fT(e.seen) : "ยังไม่เคย"], ["สัญญาณ Wi-Fi", m.rssi != null ? `${m.rssi} dBm` : "–"], ["เฟิร์มแวร์", m.firmware || "–"], ["IP", m.ip || "–"], ["เปิดเครื่องมาแล้ว", fUptime(m.uptime_s)],
+    ["เสียงไซเรนล่าสุด (ไมค์กล้อง)", !m.siren_sound ? "ยังไม่เคยตรวจ" : m.siren_sound.result === "ok" ? `ดังจริง ${Math.round(m.siren_sound.mean_db)} dB` : m.siren_sound.result === "quiet" ? `ไม่มีเสียง ${Math.round(m.siren_sound.mean_db)} dB` : "ตรวจไม่ได้", !m.siren_sound ? undefined : m.siren_sound.result === "ok" ? "text-acc" : m.siren_sound.result === "quiet" ? "text-red" : undefined]];
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">

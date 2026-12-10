@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass
 from urllib.parse import unquote, urlparse
 
-from . import firmware
+from . import firmware, siren_check
 from .config import settings
 from .runtime import rt
 from .timeutil import now
@@ -115,6 +115,7 @@ class SirenSync:
             self.last_cmd_ms = int((now() - rt.siren.started_at).total_seconds() * 1000)
         log.info("esp32 ack %s ok=%s reason=%s · ตัดสิน→ack %s ms", c.cmd_id, d.get("ok"), d.get("reason"),
                  self.last_cmd_ms if c.action == "on" else "-")
+        return c.action == "on" and c.acked
 
     def on_heartbeat(self, d: dict):
         if "siren" in d:
@@ -159,6 +160,7 @@ async def run():
     cl.connect_async(host, port, keepalive=15)
     cl.loop_start()
 
+    checks: set[asyncio.Task] = set()   # งานฟังเสียงไซเรนที่กำลังทำ (กัน GC เก็บทิ้งกลางทาง)
     sync = SirenSync(lambda topic, payload, qos: cl.publish(topic, payload, qos=qos),
                      ack_timeout=settings.esp32_ack_timeout_sec, max_retry=settings.esp32_max_retry)
     last_alive = 0.0
@@ -180,10 +182,12 @@ async def run():
                     log.warning("ข้อความจาก ESP32 อ่านไม่ได้ %s", topic)
                     continue
                 if topic == T_ACK:
-                    sync.on_ack(d)
+                    if sync.on_ack(d) and rt.siren is not None and siren_check.enabled():
+                        checks.add(asyncio.create_task(siren_check.verify(rt.siren)))   # ไซเรนตู้ดังจริงไหม (ไมค์กล้อง)
+                        checks = {t for t in checks if not t.done()}
                 elif topic == T_HB:
                     sync.on_heartbeat(d)
-                    d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"))
+                    d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"), siren_sound=rt.siren_sound)
                     with SessionLocal() as db:
                         await handle_heartbeat(db, HeartbeatIn(component="esp32", status="ok", metrics=d))
                 elif topic == firmware.T_OTA:

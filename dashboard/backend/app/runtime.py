@@ -27,7 +27,8 @@ class Runtime:
     heartbeats: dict = field(default_factory=dict)   # component -> {"status", "metrics", "ts"}
     siren: Siren | None = None
     spotlight_until: datetime | None = None          # ไฟ LED ในตัวกล้อง (ชื่อเดิม spotlight คงไว้เพื่อไม่ให้ API เปลี่ยน)
-    camera_siren: bool = False                       # ตู้ ESP32 ไม่ตอบ → ใช้ไซเรนกล้องสำรองจนไซเรนรอบนี้จบ (camera.py)
+    camera_siren: bool = False                       # ตู้ ESP32 ไม่ตอบ/ไซเรนตู้ไม่มีเสียง → ใช้ไซเรนกล้องสำรองจนไซเรนรอบนี้จบ (camera.py)
+    siren_sound: dict | None = None                  # ผลฟังเสียงไซเรนครั้งล่าสุดจากไมค์กล้อง (siren_check.py)
     pending: Pending | None = None
     last_detection: dict | None = None               # {"bbox","level","confidence","ts","incident_id"}
     force_line_fail: bool = False                    # ใช้ในฉากสาธิต "LINE ส่งไม่ได้"
