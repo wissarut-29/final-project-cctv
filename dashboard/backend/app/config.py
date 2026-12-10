@@ -41,7 +41,14 @@ class Settings:
     tapo_host = os.getenv("TAPO_HOST", "")
     tapo_user = os.getenv("TAPO_USER", "admin")
     tapo_password = os.getenv("TAPO_PASSWORD", "")
-    camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "")   # ว่าง = ไม่อัดคลิป (clip.py)
+    # go2rtc (go2rtc.py): ตัวเดียวที่ต่อกล้อง · ว่าง = ไม่มีภาพสดจริง/ค้นหากล้องไม่ได้
+    go2rtc_url = os.getenv("GO2RTC_URL", "").rstrip("/")
+    go2rtc_user = os.getenv("GO2RTC_USER", "")
+    go2rtc_password = os.getenv("GO2RTC_PASSWORD", "")
+    go2rtc_rtsp = os.getenv("GO2RTC_RTSP", "").rstrip("/")             # rtsp://user:pass@127.0.0.1:8285 (ส่งต่อให้ตัวอัดคลิป/โมเดล)
+    camera_scan_subnet = os.getenv("CAMERA_SCAN_SUBNET", "")          # ว่าง = /24 ของการ์ดที่ออกเน็ต
+    # ว่าง = อ่านสตรีม front จาก go2rtc (ถ้าตั้ง GO2RTC_RTSP) ไม่งั้นไม่อัดคลิป (clip.py)
+    camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "") or (f"{go2rtc_rtsp}/front" if go2rtc_rtsp else "")
     clip_pre_s = float(os.getenv("CLIP_PRE_S", "10"))
     clip_post_s = float(os.getenv("CLIP_POST_S", "10"))
     siren_audio_check = os.getenv("SIREN_AUDIO_CHECK", "1") == "1"      # ฟังเสียงไซเรนตู้ผ่านไมค์กล้อง (siren_check.py)

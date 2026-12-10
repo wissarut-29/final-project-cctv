@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BOXC } from "../lib/labels";
 import { fD, fT, nowMs } from "../lib/time";
 import { useApp } from "../state";
+import { API } from "../lib/api";
 
 const IMG_RE = /\.(jpe?g|png|webp|gif)(\?|#|$)/i, VID_RE = /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i, HLS_RE = /\.m3u8(\?|#|$)/i;
 export const urlKind = (u: string) => (HLS_RE.test(u) ? "hls" : VID_RE.test(u) ? "video" : IMG_RE.test(u) ? "image" : "unknown");
@@ -11,18 +12,22 @@ export const P2 = ([x, y]: number[]) => `${(x * 1600).toFixed(1)},${(y * 900).to
 
 function Hls({ src, onErr }: { src: string; onErr: () => void }) {
   const v = useRef<HTMLVideoElement>(null);
+  const errRef = useRef(onErr); errRef.current = onErr;   // onErr เปลี่ยนทุกครั้งที่หน้าจอวาดใหม่ ไม่ให้ตัวเล่นถูกสร้างใหม่ตาม
   useEffect(() => {
+    const onErr = () => errRef.current();
     const el = v.current!; let h: any = null; let dead = false;
-    if (el.canPlayType("application/vnd.apple.mpegurl")) { el.src = src; return; }
+    // hls.js ก่อน: Chrome รุ่นใหม่ตอบว่าเล่น HLS เองได้ แต่อ่าน TS ของ go2rtc ไม่ได้ (DEMUXER_ERROR_COULD_NOT_PARSE ทดสอบ 11 ธ.ค.)
+    // ตัวเล่นของเบราว์เซอร์ใช้เฉพาะเมื่อไม่มี MSE (iPhone รุ่นเก่า)
+    const native = () => { el.onerror = onErr; el.src = src; el.play().catch(() => {}); };
     import("hls.js").then(({ default: H }) => {
       if (dead) return;
-      if (!H.isSupported()) return onErr();
+      if (!H.isSupported()) return el.canPlayType("application/vnd.apple.mpegurl") ? native() : onErr();
       // ปิด worker: CSP ไม่อนุญาต worker จาก blob
       h = new H({ enableWorker: false, lowLatencyMode: true, backBufferLength: 10, manifestLoadingMaxRetry: 2 });
       h.on(H.Events.ERROR, (_: unknown, d: any) => d.fatal && onErr()); h.loadSource(src); h.attachMedia(el);
     });
-    return () => { dead = true; h?.destroy(); };
-  }, [src, onErr]);
+    return () => { dead = true; h?.destroy(); el.onerror = null; };
+  }, [src]);
   return <video ref={v} className="layer" autoPlay muted loop playsInline />;
 }
 
@@ -76,13 +81,15 @@ export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
   const ref = (cam.source_ref || "").trim();
   const onErr = () => setErr(true);
   let media: ReactNode = null, hint = "";
+  const live = cam.source_type === "go2rtc" && cam.id != null;   // ภาพสดจาก go2rtc แยกจากสถานะของตัวตรวจจับ (โมเดล)
   if (cam.source_type === "sample" && ref) { const u = `samples/${encodeURIComponent(ref)}`; media = IMG_RE.test(ref) ? <img className="layer" src={u} alt="" onError={onErr} /> : <video className="layer" src={u} autoPlay muted loop playsInline onError={onErr} />; }
   else if (cam.source_type === "url" && ref) {
     const k = urlKind(ref);
     media = k === "hls" ? <Hls src={ref} onErr={onErr} /> : k === "video" ? <video className="layer" src={ref} autoPlay muted loop playsInline onError={onErr} /> : <RefreshImg src={ref} every={cam.opts?.refresh_sec || 2} onErr={onErr} onOk={() => setErr(false)} />;
   }
   else if (cam.source_type === "url" || cam.source_type === "sample") hint = "ยังไม่ได้ใส่แหล่งภาพ · ตั้งค่าที่ ตั้งค่า → กล้อง";
-  else if (cam.source_type === "go2rtc") hint = `ยังไม่ได้ต่อ go2rtc · สตรีม "${cam.source_ref || cam.key}" จะแสดงเมื่อติดตั้งกล้องจริง`;
+  else if (cam.source_type === "go2rtc" && cam.id != null) media = <Hls src={`${API}/go2rtc/stream.m3u8?src=${encodeURIComponent(ref || cam.key)}`} onErr={onErr} />;
+  else if (cam.source_type === "go2rtc") hint = "บันทึกกล้องก่อน แล้วภาพสดจาก go2rtc จะแสดงที่นี่";
   else media = <Sim k={cam.key} />;
   const det = o.box ?? (o.det !== false && S?.last_detection?.source === `cam:${cam.key}` ? S.last_detection : null);
   const privacy = o.zones === "none" ? [] : (cam.zones || []).filter((z: any) => z.kind === "privacy_mask" && z.enabled !== false);
@@ -105,10 +112,11 @@ export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
         </g>}
       </svg>
       {hint && overlay(hint)}
-      {err && overlay("เปิดแหล่งภาพไม่ได้ ตรวจ URL หรือเครือข่าย")}
-      {!online && cam.enabled && cam.id != null && overlay(`${cam.name} ขาดการเชื่อมต่อ · กำลังลองใหม่`)}
+      {err && overlay(live ? "go2rtc เปิดภาพกล้องไม่ได้ · ตรวจว่ากล้องออนไลน์" : "เปิดแหล่งภาพไม่ได้ ตรวจ URL หรือเครือข่าย")}
+      {!online && cam.enabled && cam.id != null && !live && overlay(`${cam.name} ขาดการเชื่อมต่อ · กำลังลองใหม่`)}
       <div className="absolute left-3 top-3 z-20 flex flex-wrap gap-2">
         <span className="pill-glass">{o.still ? "ภาพนิ่ง" : <><i className="size-2 rounded-full bg-[#E5484D]" />สด</>}</span>
+        {live && !online && cam.enabled && !err && <span className="pill-glass">ระบบตรวจจับยังไม่ได้รับภาพ</span>}
         {o.pills}
       </div>
       <span className="pill-glass absolute left-3 bottom-3 z-20 num">{o.at ? `ภาพ ณ ${fD(Date.parse(o.at))} ${fT(o.at)}` : o.still ? cam.name : `${fD(nowMs())} ${fT(new Date(nowMs()).toISOString())}`}</span>

@@ -4,17 +4,15 @@ import { useEffect, useState } from "react";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { APP } from "../lib/labels";
-import { useApp } from "../state";
 
 export function Login() {
-  const { setMe } = useApp();
   const [u, setU] = useState(""); const [p, setP] = useState(""); const [show, setShow] = useState(false);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState<any[]>([]);
   useEffect(() => { api("/demo/accounts").then((r) => setDemo(r.items || [])).catch(() => {}); }, []);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr("");
-    try { await api("/auth/login", { method: "POST", body: { username: u, password: p } }); location.hash = "#/"; setMe(await api("/me")); }
+    try { await api("/auth/login", { method: "POST", body: { username: u, password: p } }); location.hash = "#/"; location.reload(); } // โหลดใหม่ให้ได้ /status + /config ครบ (เดิมหน้าตั้งค่าว่างจนกว่าจะรีเฟรช)
     catch (er) { setErr((er as Error).message); setBusy(false); }
   };
   return (
