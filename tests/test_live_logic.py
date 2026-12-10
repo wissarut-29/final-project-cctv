@@ -3,6 +3,7 @@
     python -m unittest discover -s tests -v
 """
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from live import AlertState, TamperDetector, mask_url, parse_points, update_key, vlm_bump_for  # noqa: E402
+from live import (AlertState, LiveView, TamperDetector, mask_url, parse_addr, parse_points,  # noqa: E402
+                  update_key, vlm_bump_for)  # noqa: E402
 from pipeline import Track  # noqa: E402
 from vlm_client import BehaviorResult  # noqa: E402
 
@@ -181,6 +183,41 @@ class MiscTest(unittest.TestCase):
         tr = track_with()
         tr.max_rise = 0.2 * H
         self.assertEqual(tr.rule_behavior(H), "fence_climbing")
+
+
+
+class LiveViewTest(unittest.TestCase):
+    def test_parse_addr(self):
+        self.assertEqual(parse_addr("100.64.0.1:8090"), ("100.64.0.1", 8090))
+        self.assertEqual(parse_addr(":8090"), ("127.0.0.1", 8090))
+        for bad in ("8090", "host:", "host:abc", "host:70000"):
+            with self.assertRaises(ValueError):
+                parse_addr(bad)
+
+    def test_stream_sends_jpeg_only_when_watched(self):
+        import urllib.request
+        view = LiveView("127.0.0.1", 0, cam="t", width=320)
+        port = view.httpd.server_address[1]
+        try:
+            self.assertFalse(view.wants_frame())          # ไม่มีคนดู ไม่ต้องเข้ารหัสภาพ
+            page = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read()
+            self.assertIn(b"/stream", page)
+            r = urllib.request.urlopen(f"http://127.0.0.1:{port}/stream", timeout=5)
+            for _ in range(100):
+                if view.wants_frame():
+                    break
+                time.sleep(0.01)
+            self.assertTrue(view.wants_frame())
+            view.push(np.zeros((480, 640, 3), np.uint8))
+            self.assertEqual(r.readline().strip(), b"--frame")
+            self.assertIn(b"image/jpeg", r.readline())
+            n = int(r.readline().split(b":")[1])
+            r.readline()
+            img = cv2.imdecode(np.frombuffer(r.read(n), np.uint8), cv2.IMREAD_COLOR)
+            self.assertEqual(img.shape[1], 320)            # ย่อเหลือ width ก่อนส่ง
+            r.close()
+        finally:
+            view.close()
 
 
 class FrameKeepTest(unittest.TestCase):
