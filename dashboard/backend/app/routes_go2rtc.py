@@ -3,12 +3,15 @@
 - POST /cameras/discover   ค้นหากล้อง ONVIF ในวงบ้าน (ทาง 3 · ค่าเริ่มต้น)
 - POST /cameras/connect    ต่อกล้อง: จากผลค้นหา (onvif) หรือใส่ IP เอง (manual · ทาง 2) · ต้องใส่ PIN
 - GET  /go2rtc/status      ชื่อสตรีมที่มีใน go2rtc (ทาง 1: ผู้ดูแลแก้ go2rtc.yaml แล้วเลือกชื่อ)
-- GET  /go2rtc/...         ภาพสด HLS + ภาพนิ่ง (ต้องล็อกอิน · เฉพาะสตรีมของกล้องที่ตั้งไว้)
+- GET  /go2rtc/...         ภาพสด MP4 ต่อเนื่อง (หลัก) / HLS (สำรอง) + ภาพนิ่ง (ต้องล็อกอิน · เฉพาะสตรีมของกล้องที่ตั้งไว้)
+  HLS ของ go2rtc ท่อนละ 0.5 วิ มีแค่ 2 ท่อน ผ่าน Funnel แล้วตัวเล่นตามไม่ทัน กระตุกย้อนกลับ (ทดสอบ 11 ธ.ค.) → ใช้ stream.mp4 เป็นหลัก
 """
 import re
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -23,7 +26,7 @@ from .services import audit, get_setting, set_setting
 
 router = APIRouter(prefix="/api/v1")
 OWNER = require_role("owner")
-PROXY_RE = re.compile(r"^(stream\.m3u8|frame\.jpeg|hls/(playlist\.m3u8|segment\.(ts|m4s)|init\.mp4))$")
+PROXY_RE = re.compile(r"^(stream\.mp4|stream\.m3u8|frame\.jpeg|hls/(playlist\.m3u8|segment\.(ts|m4s)|init\.mp4))$")
 
 
 def _need_go2rtc():
@@ -153,13 +156,15 @@ async def proxy(path: str, request: Request, user: User = Depends(current_user),
     if not PROXY_RE.fullmatch(path):
         raise err(404, "NOT_FOUND", "ไม่พบ")
     q = dict(request.query_params)
-    if path in ("stream.m3u8", "frame.jpeg"):
+    if path in ("stream.mp4", "stream.m3u8", "frame.jpeg"):
         src = q.get("src", "")
         ok = db.scalar(select(Camera.id).where(Camera.source_type == "go2rtc", Camera.enabled.is_(True),
                                                func.coalesce(Camera.source_ref, Camera.key) == src))
         if not ok:
             raise err(404, "NOT_FOUND", "ไม่พบสตรีมของกล้องนี้")
         q = {"src": src}
+    if path == "stream.mp4":
+        return await _stream_mp4(q)
     try:
         async with g2._client(20) as c:
             r = await c.get(f"/api/{path}", params=q)
@@ -167,3 +172,26 @@ async def proxy(path: str, request: Request, user: User = Depends(current_user),
         raise err(502, "GO2RTC_DOWN", "ติดต่อ go2rtc ไม่ได้")
     return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type"),
                     headers={"Cache-Control": "no-store"})
+
+
+async def _stream_mp4(q: dict):
+    """ส่งต่อ fMP4 ไม่มีที่สิ้นสุด · ผู้ชมปิดหน้า → StreamingResponse ยกเลิก generator → ปิดการต่อ go2rtc"""
+    c = g2._client(httpx.Timeout(10, read=30))
+    try:
+        r = await c.send(c.build_request("GET", "/api/stream.mp4", params=q), stream=True)
+    except Exception:
+        await c.aclose()
+        raise err(502, "GO2RTC_DOWN", "ติดต่อ go2rtc ไม่ได้")
+    if r.status_code != 200:
+        await r.aclose()
+        await c.aclose()
+        raise err(502, "GO2RTC_STREAM", f"go2rtc เปิดสตรีมไม่ได้ ({r.status_code})")
+
+    async def body():
+        try:
+            async for chunk in r.aiter_raw():
+                yield chunk
+        finally:
+            await r.aclose()
+            await c.aclose()
+    return StreamingResponse(body(), media_type="video/mp4", headers={"Cache-Control": "no-store"})

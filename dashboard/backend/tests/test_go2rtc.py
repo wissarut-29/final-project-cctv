@@ -171,3 +171,31 @@ def test_proxy_only_configured_streams(c, fake, monkeypatch):
     assert c.get("/api/v1/go2rtc/stream.m3u8?src=other").status_code == 404     # ไม่ใช่สตรีมของกล้องที่ตั้งไว้
     assert c.get("/api/v1/go2rtc/streams").status_code == 404                   # API อื่นของ go2rtc ห้าม (มีรหัสกล้อง)
     assert c.get("/api/v1/go2rtc/config").status_code == 404
+
+
+def test_mp4_stream_proxy(c, fake, monkeypatch):
+    class R:
+        status_code = 200
+        async def aiter_raw(self):
+            for b in (b"ftyp", b"moof", b"mdat"):
+                yield b
+        async def aclose(self):
+            closed.append("r")
+
+    class Cl:
+        def build_request(self, m, path, params=None):
+            sent.append((path, params))
+        async def send(self, req, stream=False):
+            return R()
+        async def aclose(self):
+            closed.append("c")
+
+    sent, closed = [], []
+    monkeypatch.setattr(g2, "_client", lambda timeout=10: Cl())
+    front = next(x for x in c.get("/api/v1/config").json()["cameras"] if x["key"] == "front")
+    c.post("/api/v1/cameras/connect", json={"method": "manual", "camera_id": front["id"], "ip": "192.168.1.20",
+                                           "username": "u", "password": "right", "pin": "246810"})
+    r = c.get("/api/v1/go2rtc/stream.mp4?src=front")
+    assert r.status_code == 200 and r.content == b"ftypmoofmdat" and r.headers["content-type"] == "video/mp4"
+    assert sent[-1] == ("/api/stream.mp4", {"src": "front"}) and closed == ["r", "c"]
+    assert c.get("/api/v1/go2rtc/stream.mp4?src=side").status_code == 404

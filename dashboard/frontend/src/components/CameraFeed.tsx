@@ -31,6 +31,56 @@ function Hls({ src, onErr }: { src: string; onErr: () => void }) {
   return <video ref={v} className="layer" autoPlay muted playsInline />;  // ไม่ใส่ loop: ภาพสดวนซ้ำแล้วเวลากระโดดถอยหลัง
 }
 
+/* ภาพสด go2rtc: ดึง fMP4 ต่อเนื่อง (stream.mp4) แล้วป้อนเข้า MediaSource เอง
+   - Chrome ไม่เล่น <video src=stream.mp4> ที่ไม่มีจุดจบ (ค้างที่ 0) · HLS ของ go2rtc ท่อนละ 0.5 วิ ผ่าน Funnel แล้วกระตุกย้อน (ทดสอบ 11 ธ.ค.)
+   - ไม่มี MediaSource (iPhone) → HLS ของเบราว์เซอร์ · ภาพค้างในบัฟเฟอร์เกิน 1.5 วิ → กระโดดไปท้าย ให้ภาพสดจริงเสมอ */
+const avc1 = (b: Uint8Array) => {   // อ่าน profile/level จากกล่อง avcC ใน init segment → codecs ของ MSE
+  for (let i = 0; i + 8 < b.length; i++) if (b[i] === 0x61 && b[i + 1] === 0x76 && b[i + 2] === 0x63 && b[i + 3] === 0x43)
+    return "avc1." + [b[i + 5], b[i + 6], b[i + 7]].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return null;
+};
+
+function Go2rtcLive({ src, onErr }: { src: string; onErr: () => void }) {
+  const url = `${API}/go2rtc/stream.%s?src=${encodeURIComponent(src)}`;
+  const [hls, setHls] = useState(!("MediaSource" in window));
+  const v = useRef<HTMLVideoElement>(null);
+  const errRef = useRef(onErr); errRef.current = onErr;
+  useEffect(() => {
+    if (hls) return;
+    const el = v.current!, ms = new MediaSource(), ac = new AbortController();
+    let sb: SourceBuffer | null = null, head = new Uint8Array(0), dead = false;
+    const queue: Uint8Array[] = [];
+    const pump = () => {
+      if (!sb || sb.updating || dead) return;
+      const b = sb.buffered;
+      if (b.length && el.currentTime - b.start(0) > 20) { sb.remove(b.start(0), el.currentTime - 5); return; }   // ไม่ให้บัฟเฟอร์โตเรื่อยๆ
+      const c = queue.shift(); if (c) sb.appendBuffer(c as BufferSource);
+    };
+    const live = setInterval(() => { const b = el.buffered; if (b.length && b.end(b.length - 1) - el.currentTime > 1.5) el.currentTime = b.end(b.length - 1) - 0.2; if (el.paused) el.play().catch(() => {}); }, 1000);
+    el.src = URL.createObjectURL(ms);
+    ms.addEventListener("sourceopen", async () => {
+      try {
+        const r = await fetch(url.replace("%s", "mp4"), { signal: ac.signal, credentials: "same-origin" });
+        if (!r.ok || !r.body) throw new Error(String(r.status));
+        const rd = r.body.getReader();
+        for (;;) {
+          const { value, done } = await rd.read(); if (done || dead) break;
+          if (!sb) {
+            const m = new Uint8Array(head.length + value.length); m.set(head); m.set(value, head.length); head = m;
+            const codec = avc1(head); if (!codec) { if (head.length > 512 * 1024) throw new Error("no avcC"); continue; }
+            sb = ms.addSourceBuffer(`video/mp4; codecs="${codec}"`); sb.mode = "segments"; sb.addEventListener("updateend", pump);
+            queue.push(head); head = new Uint8Array(0);
+          } else queue.push(value);
+          pump();
+        }
+      } catch (e) { if (!dead) setHls(true); }
+    }, { once: true });
+    return () => { dead = true; clearInterval(live); ac.abort(); URL.revokeObjectURL(el.src); el.removeAttribute("src"); el.load(); };
+  }, [hls, url]);
+  if (hls) return <Hls src={url.replace("%s", "m3u8")} onErr={() => errRef.current()} />;
+  return <video ref={v} className="layer" autoPlay muted playsInline />;
+}
+
 function RefreshImg({ src, every, onErr, onOk }: { src: string; every: number; onErr: () => void; onOk: () => void }) {
   const [t, setT] = useState(0);
   useEffect(() => { if (!every) return; const i = setInterval(() => setT(Date.now()), every * 1000); return () => clearInterval(i); }, [every]);
@@ -88,7 +138,7 @@ export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
     media = k === "hls" ? <Hls src={ref} onErr={onErr} /> : k === "video" ? <video className="layer" src={ref} autoPlay muted loop playsInline onError={onErr} /> : <RefreshImg src={ref} every={cam.opts?.refresh_sec || 2} onErr={onErr} onOk={() => setErr(false)} />;
   }
   else if (cam.source_type === "url" || cam.source_type === "sample") hint = "ยังไม่ได้ใส่แหล่งภาพ · ตั้งค่าที่ ตั้งค่า → กล้อง";
-  else if (cam.source_type === "go2rtc" && cam.id != null) media = <Hls src={`${API}/go2rtc/stream.m3u8?src=${encodeURIComponent(ref || cam.key)}`} onErr={onErr} />;
+  else if (cam.source_type === "go2rtc" && cam.id != null) media = <Go2rtcLive src={ref || cam.key} onErr={onErr} />;
   else if (cam.source_type === "go2rtc") hint = "บันทึกกล้องก่อน แล้วภาพสดจาก go2rtc จะแสดงที่นี่";
   else media = <Sim k={cam.key} />;
   const det = o.box ?? (o.det !== false && S?.last_detection?.source === `cam:${cam.key}` ? S.last_detection : null);
