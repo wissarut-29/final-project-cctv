@@ -550,7 +550,7 @@ def main():
     pipe = Pipeline(a.weights, vlm, conf=a.conf, vlm_every_s=a.vlm_every, keep_side=VLM_SIDE)
     pipe.model.predict(np.zeros((480, 640, 3), np.uint8), verbose=False)  # warmup YOLO
 
-    pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT") or "1883", E("MQTT_USER"), E("MQTT_PASS"),
+    pub = Publisher(E("MQTT_HOST"), E("MQTT_PORT") or "8283", E("MQTT_USER"), E("MQTT_PASS"),
                     E("MQTT_PREFIX", "cctv"), a.cam, a.mode)
     view = None
     if serve_addr:
