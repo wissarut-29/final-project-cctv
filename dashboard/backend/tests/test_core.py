@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 _tmp = tempfile.mkdtemp()
 os.environ.update(DATABASE_URL=f"sqlite:///{_tmp}/test.db", DEMO_MODE="1", INTERNAL_API_KEY="k",
-                  DEMO_PASSWORD="pw-test-1234", DEMO_PIN="246810", FW_DIR=f"{_tmp}/fw", MEDIA_DIR=f"{_tmp}/media", OTA_BASE_URL="https://box.test")
+                  DEMO_PASSWORD="pw-test-1234", DEMO_PIN="246810", FW_DIR=f"{_tmp}/fw", MEDIA_DIR=f"{_tmp}/media", OTA_BASE_URL="https://box.test", FW_OTA="1")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -404,7 +404,10 @@ def test_change_pin(c):
     set_mode(c, "away")
     assert set_mode(c, "home", pin="246810").status_code == 403  # PIN เดิมใช้ไม่ได้แล้ว
     assert set_mode(c, "home", pin="730195").status_code == 200
-    assert c.post(url, json={"current": "730195", "new": "246810"}).status_code == 200  # คืนค่าให้เทสต์อื่น
+    # ลืม PIN: ตั้งใหม่ด้วยรหัสผ่านเข้าระบบ
+    assert c.post(url, json={"password": "wrong-pass", "new": "514273"}).status_code == 403
+    assert c.post(url, json={"password": "pw-test-1234", "new": "123456"}).status_code == 422  # PIN ง่ายยังห้าม
+    assert c.post(url, json={"password": "pw-test-1234", "new": "246810"}).status_code == 200  # คืนค่าให้เทสต์อื่น
     from app.db import SessionLocal
     from app.models import User
     with SessionLocal() as db:  # ล้างตัวนับ PIN ผิดที่เกิดในเทสต์นี้
@@ -570,16 +573,30 @@ def test_demo_reset_to_zero_persists(c):
     assert c.get("/api/v1/status").json()["today"]["incidents"] > 0
 
 
-def test_demo_accounts_public_only_with_default_secrets(c):
+def test_demo_accounts_hidden_unless_asked(c):
     from app.config import settings
     anon = TestClient(app)
-    assert anon.get("/api/v1/demo/accounts").json()["items"] == []  # เทสต์ตั้ง DEMO_PASSWORD เอง → ไม่เปิดเผย
-    old = settings.demo_password
-    settings.demo_password = "demo1234"
+    assert anon.get("/api/v1/demo/accounts").json()["items"] == []  # ค่าเริ่มต้น DEMO_SHOW_ACCOUNTS=0 → ไม่เปิดเผย
+    settings.demo_show_accounts = True
     try:
         assert anon.get("/api/v1/demo/accounts").json()["items"][0]["username"] == "owner"
     finally:
-        settings.demo_password = old
+        settings.demo_show_accounts = False
+
+
+def test_demo_secrets_random_when_unset(tmp_path):
+    """repo เป็น public: ไม่ตั้ง DEMO_PASSWORD/DEMO_PIN = สุ่มใหม่ ไม่ใช้รหัสตั้งต้น"""
+    from app.config import settings
+    from app.demo import demo_secrets
+    from app.security import weak_pin
+    old = settings.demo_password, settings.demo_pin, settings.fw_dir
+    settings.demo_password, settings.demo_pin, settings.fw_dir = "", "", tmp_path / "fw"
+    try:
+        pw, pin = demo_secrets()
+        assert len(pw) >= 12 and weak_pin(pin) is None and pw != "demo1234"
+        assert pin in (tmp_path / "demo_accounts.txt").read_text(encoding="utf-8")
+    finally:
+        settings.demo_password, settings.demo_pin, settings.fw_dir = old
 
 
 def test_esp32_commands_and_settings(c):
@@ -724,3 +741,26 @@ def test_camera_light_and_backup_siren():
     assert g.calls == ["start"]
     ctl2.apply(False, False)
     assert g.calls == ["start", "stop"]
+
+
+def test_internal_fw_upload_needs_api_key(c):
+    """ผู้ดูแลส่งเฟิร์มแวร์ผ่าน /internal ด้วย API key (ใช้เฉพาะช่วงทดสอบ)"""
+    good = bytes([0xE9]) + b"\x00" * 100 + b"AIIDS_FW=1.4.1\x00" + b"\x01" * 50
+    hdr = {"Content-Type": "application/octet-stream"}
+    assert c.post("/internal/esp32/firmware", content=good, headers=hdr).status_code == 401
+    r = c.post("/internal/esp32/firmware", content=good, headers={**hdr, **K})
+    assert r.status_code == 200 and r.json()["stored"]["version"] == "1.4.1"
+    assert c.get("/internal/esp32/firmware", headers=K).json()["stored"]["version"] == "1.4.1"
+
+
+def test_fw_ota_off_hides_all_firmware_routes(c):
+    """FW_OTA=0 (ค่าเริ่มต้น · ติดตั้งจริง) = ปิดอัปเดตเฟิร์มแวร์จากแดชบอร์ดและ /internal ทั้งชุด"""
+    from app.config import settings
+    settings.fw_ota = False
+    try:
+        assert c.get("/api/v1/esp32/firmware").status_code == 404
+        assert c.post("/api/v1/esp32/firmware/install", json={"pin": "246810"}).status_code == 404
+        assert c.get("/internal/esp32/firmware", headers=K).status_code == 404
+        assert c.get("/fw/abc.bin").status_code == 404
+    finally:
+        settings.fw_ota = True

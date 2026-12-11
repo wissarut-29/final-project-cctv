@@ -127,3 +127,22 @@ def test_on_ack_triggers_sound_check_only_for_fresh_successful_on(env):
     rt.siren = None
     s.tick()
     assert not s.on_ack({"cmd_id": sent[-1][1]["cmd_id"], "ok": True, "siren": False})   # ack ปิด ไม่ตรวจ
+
+
+def test_volume_level_maps_to_pwm_and_is_sent_with_on(env, monkeypatch):
+    """ระดับเสียง 1–10 (ไม่มี 0) → duty ในคำสั่ง on · 10 = ดังเต็ม 100% · คำสั่ง off ไม่มี duty"""
+    from app import esp32_link
+    from app.config import settings
+    monkeypatch.setattr(settings, "siren_vol_min_duty", 50)
+    assert [esp32_link.volume_duty(v) for v in (1, 5, 10)] == [50, 72, 100]
+    assert esp32_link.volume_duty(0) == 50 and esp32_link.volume_duty(99) == 100   # กันค่าหลุดช่วง
+    s, sent, clock = env
+    s.volume = lambda: 3
+    siren()
+    s.tick()
+    assert sent[0][1]["volume"] == 3 and sent[0][1]["duty"] == 61 and rt.siren_duty == 61
+    s.on_ack({"cmd_id": sent[0][1]["cmd_id"], "ok": True, "siren": True})
+    rt.siren = None
+    s.tick()
+    assert sent[-1][1]["action"] == "off" and "duty" not in sent[-1][1]
+    rt.siren_duty = 100

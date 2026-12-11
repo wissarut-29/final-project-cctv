@@ -1,5 +1,6 @@
 """โหมดสาธิต (DEMO_MODE=1): อุปกรณ์จำลอง, ข้อมูลย้อนหลัง, ปุ่มเล่นฉาก · ปิดได้ตอนติดตั้งจริง"""
 import asyncio
+import logging
 import random
 from datetime import timedelta
 
@@ -15,10 +16,12 @@ from .pipeline_in import handle_event, handle_heartbeat, handle_vlm, push_status
 from .runtime import Runtime, rt
 from .scenarios import SCENES
 from .schemas import EventIn, HeartbeatIn, VlmIn
-from .security import hash_secret
+from .security import hash_secret, weak_pin
 from .services import current_mode, get_setting, set_setting
 from .timeutil import bkk_day_start, now
 from .ws import hub
+
+log = logging.getLogger("aiids.demo")
 
 
 class LocalBus:
@@ -86,14 +89,35 @@ async def virtual_devices():
         await asyncio.sleep(5)
 
 
+def demo_secrets() -> tuple[str, str]:
+    """รหัสบัญชีสาธิต · ไม่ได้ตั้ง DEMO_PASSWORD/DEMO_PIN = สุ่มใหม่ (repo เป็น public ห้ามมีรหัสตั้งต้นที่ใช้ได้จริง)"""
+    pw, pin = settings.demo_password, settings.demo_pin
+    if not pw or not pin:
+        import secrets
+        pw = pw or secrets.token_urlsafe(12)
+        while not pin or weak_pin(pin):
+            pin = "".join(secrets.choice("0123456789") for _ in range(6))
+        out = settings.fw_dir.parent / "demo_accounts.txt"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(f"owner / member\npassword: {pw}\npin: {pin}\n", encoding="utf-8")
+        try:
+            out.chmod(0o600)
+        except OSError:
+            pass
+        log.warning("สร้างบัญชีสาธิตด้วยรหัสสุ่ม ดูรหัสที่ %s", out)
+        settings.demo_password, settings.demo_pin = pw, pin
+    return pw, pin
+
+
 def ensure_users(db: Session):
     if db.scalars(select(User).limit(1)).first():
         return
+    pw, pin = demo_secrets()
     db.add_all([
         User(username="owner", display_name="เจ้าของบ้าน", role="owner",
-             password_hash=hash_secret(settings.demo_password), pin_hash=hash_secret(settings.demo_pin)),
+             password_hash=hash_secret(pw), pin_hash=hash_secret(pin)),
         User(username="member", display_name="สมาชิกในบ้าน", role="member",
-             password_hash=hash_secret(settings.demo_password), pin_hash=hash_secret(settings.demo_pin)),
+             password_hash=hash_secret(pw), pin_hash=hash_secret(pin)),
     ])
     db.commit()
 
@@ -174,12 +198,13 @@ _running: dict = {"task": None, "scene": None}
 
 @router.get("/accounts")
 def accounts():
-    """บัญชีสาธิตให้หน้าเข้าสู่ระบบแสดง (ไม่ต้องล็อกอิน) · แสดงเฉพาะโหมดสาธิตที่ยังใช้รหัสตั้งต้นตาม README
-    ถ้าตั้ง DEMO_PASSWORD/DEMO_PIN เอง จะไม่เปิดเผยรหัสบนหน้าเว็บ"""
-    if not settings.demo_mode or settings.demo_password != "demo1234" or settings.demo_pin != "246810":
+    """บัญชีสาธิตให้หน้าเข้าสู่ระบบแสดง (ไม่ต้องล็อกอิน) · แสดงเฉพาะเมื่อเปิด DEMO_MODE=1 และ DEMO_SHOW_ACCOUNTS=1 เอง
+    (เครื่องสาธิตในห้องสอบ) · เครื่องที่เปิดออกอินเทอร์เน็ตห้ามเปิด"""
+    pw, pin = settings.demo_password, settings.demo_pin
+    if not settings.demo_mode or not settings.demo_show_accounts or not pw or not pin:
         return {"items": []}
-    return {"items": [{"username": "owner", "role": "เจ้าของบ้าน", "password": "demo1234", "pin": "246810"},
-                      {"username": "member", "role": "สมาชิก", "password": "demo1234", "pin": "246810"}]}
+    return {"items": [{"username": "owner", "role": "เจ้าของบ้าน", "password": pw, "pin": pin},
+                      {"username": "member", "role": "สมาชิก", "password": pw, "pin": pin}]}
 
 
 @router.get("/scenes")
@@ -198,7 +223,7 @@ async def play(scene: int, user: User = Depends(require_role("owner", "member"))
         raise err(404, "NO_SCENE", "ไม่มีฉากนี้")
     await _stop()
     rt.siren, rt.pending, rt.last_detection, rt.spotlight_until, rt.camera_siren = None, None, None, None, False
-    rt.siren_sound = None
+    rt.siren_sound, rt.siren_current, rt.siren_duty = None, None, 100
     # ปิดเรื่องค้างก่อน ไม่ให้ฉากใหม่ไปรวมกับเรื่องของฉากก่อนตามกฎ 120 วินาที (เฉพาะโหมดสาธิต)
     with SessionLocal() as db:
         for inc in db.scalars(select(Incident).where(Incident.status != "closed")):

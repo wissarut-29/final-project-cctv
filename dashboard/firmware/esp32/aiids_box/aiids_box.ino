@@ -33,8 +33,9 @@
 #include "esp_task_wdt.h"
 #include <time.h>
 #include "driver/gpio.h"
+#include <Wire.h>
 
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.5.0"
 // เครื่องหมายให้ Backend ตรวจว่าไฟล์ .bin เป็นเฟิร์มแวร์ตู้นี้และอ่านรุ่น (firmware.py) · ห้ามลบ
 const char FW_MARK[] = "AIIDS_FW=" FW_VERSION;
 
@@ -46,6 +47,18 @@ const int LED_WIFI    = 17;
 const int LED_MQTT    = 18;
 const int LED_SIREN   = 19;  // กะพริบขณะไซเรนดัง (ย้ายจาก 32 · 8 ธ.ค.)
 const int PIN_BUTTON  = 25;  // ปุ่มปิดไซเรนในตู้ (แบบ B) INPUT_PULLUP กด = LOW
+const int PIN_VOLUME  = 33;  // PWM → MOSFET AOD4184 ฝั่ง GND ของไซเรน (ปรับเสียง · fw 1.5.0 · 11 ธ.ค.)
+const int PIN_SDA     = 21;  // INA219 วัดกระแสไซเรน
+const int PIN_SCL     = 22;
+
+// ปรับเสียง: รีเลย์ยังเป็นตัวตัดไฟหลัก (กันดังตอนบูต) · MOSFET แค่ลดเสียงตอนไซเรนเปิด
+// ยังไม่ได้ต่อ MOSFET = สายดำไซเรนเข้า GND ตรง → ขา 33 ไม่มีผลอะไร ดังเต็มเหมือนเดิม
+// ⚠️ ต่อ MOSFET แล้วต้องใช้ fw ≥ 1.5.0 เสมอ (รุ่นเก่าไม่ขับขา 33 → ไซเรนเงียบ)
+const uint32_t PWM_FREQ_HZ  = 20000;   // เหนือช่วงที่หูได้ยิน ไม่หึ่ง
+const uint8_t  PWM_BITS     = 10;
+const uint8_t  INA_ADDR     = 0x40;
+const float    INA_SHUNT_OHM = 0.1f;   // R100 บนโมดูลทั่วไป
+const uint32_t CURRENT_DELAY_MS = 800; // รอไซเรนดังเต็มที่ก่อนวัด
 
 // ยังไม่ได้ติดปุ่ม → 0 = ไม่อ่านขา 25 เลย (กันสัญญาณรบกวนปิดไซเรน) · ติดปุ่มแล้วเปลี่ยนเป็น 1
 #define USE_SILENCE_BUTTON 0
@@ -81,6 +94,11 @@ WiFiClient net;
 PubSubClient mqtt(net);
 
 bool     sirenOn = false;
+uint8_t  sirenDuty = 100;          // % ที่ป้อนไซเรน (100 = เต็ม ไม่ PWM)
+uint32_t sirenStartMs = 0;
+bool     currentSent = true;       // วัดกระแสรอบนี้แล้วหรือยัง
+bool     inaOk = false;            // เจอ INA219 บน I2C ตอนบูต
+float    lastMa = -1, lastBusV = -1;
 uint32_t sirenUntilMs = 0;
 String   sirenBy = "";
 uint32_t lastHbMs = 0, lastMqttTryMs = 0, lastWifiTryMs = 0;
@@ -94,6 +112,12 @@ bool     pullPending = false, pullBusy = false;
 String   pullId, pullUrl, pullSha;
 uint32_t pullSize = 0;
 bool     fwUnverified = false;     // รุ่นนี้เพิ่งลงผ่าน OTA ยังไม่ยืนยันว่าใช้งานได้
+// นับการหลุด (fw 1.4.1 · 11 ธ.ค. ตู้หลุด MQTT 74 ครั้งใน 11 ชม. ไม่รู้ว่าหลุด Wi-Fi หรือแค่ TCP) · ส่งใน heartbeat
+volatile uint32_t wifiDrops = 0;   // นับจากบูต
+volatile uint8_t  wifiReason = 0;  // wifi_err_reason_t ล่าสุด (เช่น 200 BEACON_TIMEOUT, 8 ASSOC_LEAVE)
+uint32_t mqttDrops = 0;            // หลุดทั้งที่ Wi-Fi ยังต่ออยู่หรือไม่ก็ได้
+int      mqttLastState = 0;        // PubSubClient state() ตอนหลุด (-4 timeout, -3 lost, -2 connect fail)
+bool     mqttWasUp = false;
 
 // ค่าที่ตั้งผ่านหน้าเว็บได้ (โหลดจาก NVS)
 Preferences prefs;
@@ -149,16 +173,71 @@ void sendEvent(const char* type, const char* detail = nullptr) {
   Serial.printf("[event] %s %s\n", type, detail ? detail : "");
 }
 
-void setSiren(bool on, uint32_t seconds, const char* by) {
+// ---------- ปรับเสียง (MOSFET) + วัดกระแส (INA219) ----------
+void volumeWrite(uint8_t pct) {
+  if (pct > 100) pct = 100;
+  ledcWrite(PIN_VOLUME, pct >= 100 ? (1 << PWM_BITS) : (uint32_t)pct * ((1 << PWM_BITS) - 1) / 100);
+}
+
+bool inaWrite(uint8_t reg, uint16_t v) {
+  Wire.beginTransmission(INA_ADDR);
+  Wire.write(reg); Wire.write(v >> 8); Wire.write(v & 0xFF);
+  return Wire.endTransmission() == 0;
+}
+
+bool inaRead(uint8_t reg, int16_t& out) {
+  Wire.beginTransmission(INA_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(INA_ADDR, (uint8_t)2) != 2) return false;
+  out = (int16_t)((Wire.read() << 8) | Wire.read());
+  return true;
+}
+
+void inaSetup() {
+  Wire.begin(PIN_SDA, PIN_SCL);
+  Wire.setTimeOut(20);
+  // 32V · ±320mV · bus 12 บิต · shunt เฉลี่ย 128 ครั้ง (~68 ms ครอบ PWM 20 kHz หลายพันรอบ) · วัดต่อเนื่อง
+  inaOk = inaWrite(0x00, 0x39FF);
+  Serial.printf("[ina219] %s\n", inaOk ? "พร้อม" : "ไม่พบ (ยังไม่ได้ต่อ = ข้ามการวัดกระแส)");
+}
+
+bool readCurrent() {
+  int16_t sh, bus;
+  if (!inaOk || !inaRead(0x01, sh) || !inaRead(0x02, bus)) { lastMa = lastBusV = -1; return false; }
+  lastMa = sh * 0.01f / INA_SHUNT_OHM;          // LSB 10 µV → mA
+  lastBusV = ((uint16_t)bus >> 3) * 0.004f;     // LSB 4 mV
+  return true;
+}
+
+void sendCurrent() {
+  JsonDocument d;
+  d["type"] = "siren_current";
+  d["ina"] = readCurrent();
+  d["ma"] = roundf(lastMa * 10) / 10;
+  d["bus_v"] = roundf(lastBusV * 100) / 100;
+  d["duty"] = sirenDuty;
+  d["siren"] = sirenOn;
+  publishJson(T_EVENT, d);
+  Serial.printf("[ina219] ไซเรน %.1f mA %.2f V (duty %u%%)\n", lastMa, lastBusV, sirenDuty);
+}
+
+void setSiren(bool on, uint32_t seconds, const char* by, uint8_t duty) {
   if (on) {
     if (seconds == 0 || seconds > SIREN_MAX_S) seconds = SIREN_MAX_S;
+    if (duty < 1 || duty > 100) duty = 100;
+    sirenDuty = duty;
+    volumeWrite(duty);                 // ตั้งระดับก่อนรีเลย์ต่อ ไม่ให้ดังเต็มแวบหนึ่ง
     digitalWrite(PIN_SIREN, LOW);
+    sirenStartMs = millis();
+    currentSent = false;
     sirenOn = true;
     sirenUntilMs = millis() + seconds * 1000UL;
     sirenBy = by;
     Serial.printf("[siren] ON %lus by %s\n", (unsigned long)seconds, by);
   } else {
     digitalWrite(PIN_SIREN, HIGH);
+    volumeWrite(0);
+    currentSent = true;
     digitalWrite(LED_SIREN, LOW);
     if (sirenOn) Serial.printf("[siren] OFF by %s\n", by);
     sirenOn = false;
@@ -187,6 +266,13 @@ void sendHeartbeat() {
   d["button"] = USE_SILENCE_BUTTON == 1;
   d["ota"] = otaReady;
   d["reset"] = resetReason();   // สาเหตุบูตครั้งล่าสุด (task_wdt = Watchdog รีเซ็ต)
+  d["wifi_drops"] = wifiDrops;
+  d["wifi_reason"] = wifiReason;
+  d["mqtt_drops"] = mqttDrops;
+  d["mqtt_state"] = mqttLastState;
+  d["ina"] = inaOk;
+  d["duty"] = sirenDuty;
+  if (sirenOn && readCurrent()) { d["siren_ma"] = roundf(lastMa * 10) / 10; d["bus_v"] = roundf(lastBusV * 100) / 100; }
   publishJson(T_HB, d);
 }
 
@@ -203,6 +289,7 @@ void ack(const char* cmdId, bool ok, const char* reason, uint32_t rxMs) {
   if (reason) d["reason"] = reason;
   d["siren"] = sirenOn;
   d["siren_left_s"] = sirenLeftS();
+  d["duty"] = sirenDuty;
   d["handle_ms"] = millis() - rxMs;
   publishJson(T_ACK, d);
 }
@@ -226,10 +313,10 @@ void handleSirenCmd(const uint8_t* payload, unsigned int len) {
     if (timeSynced() && issued > 0 && (double)time(nullptr) - issued > ttl) {
       ok = false; reason = "stale";
     } else {
-      setSiren(true, d["max_s"] | SIREN_MAX_S, d["source"] | "backend");
+      setSiren(true, d["max_s"] | SIREN_MAX_S, d["source"] | "backend", d["duty"] | 100);
     }
   } else if (strcmp(action, "off") == 0) {
-    setSiren(false, 0, "backend");
+    setSiren(false, 0, "backend", 0);
   } else {
     ok = false; reason = "bad_action";
   }
@@ -357,7 +444,7 @@ void runPullOta() {
   otaReport(pullId.c_str(), "ok", 100);
   for (int i = 0; i < 10; i++) { mqtt.loop(); delay(50); }
   Serial.println("[ota-pull] ติดตั้งแล้ว รีบูตเป็นรุ่นใหม่");
-  setSiren(false, 0, "ota");
+  setSiren(false, 0, "ota", 0);
   mqtt.disconnect();
   delay(200);
   ESP.restart();
@@ -615,7 +702,7 @@ void handleSave() {
   Serial.println("[portal] บันทึกค่าแล้ว รีบูต");
   sendMsg(200, "บันทึกแล้ว กำลังรีบูต… ไฟ Wi-Fi ที่ตู้ติดค้าง = ต่อได้แล้ว");
   delay(800);
-  setSiren(false, 0, "portal");
+  setSiren(false, 0, "portal", 0);
   ESP.restart();
 }
 
@@ -711,8 +798,15 @@ void pickMqttServer() {
 }
 
 void mqttLoop() {
-  if (mqtt.connected()) { mqtt.loop(); digitalWrite(LED_MQTT, HIGH); return; }
+  if (mqtt.connected()) { mqtt.loop(); mqttWasUp = true; digitalWrite(LED_MQTT, HIGH); return; }
   digitalWrite(LED_MQTT, LOW);
+  if (mqttWasUp) {
+    mqttWasUp = false;
+    mqttDrops++;
+    mqttLastState = mqtt.state();
+    Serial.printf("[mqtt] หลุด state=%d wifi=%s rssi=%d\n", mqttLastState,
+                  WiFi.status() == WL_CONNECTED ? "up" : "down", WiFi.RSSI());
+  }
   if (WiFi.status() != WL_CONNECTED) return;
   if (lastMqttTryMs && millis() - lastMqttTryMs < 3000) return;
   lastMqttTryMs = millis();
@@ -738,7 +832,7 @@ void otaSetup() {
   if (strlen(OTA_PASS) == 0) return;   // ไม่มีรหัส = ไม่เปิด OTA (ใครอยู่ใน Wi-Fi ก็แฟลชทับได้)
   ArduinoOTA.setHostname(DEVICE_NAME);
   ArduinoOTA.setPassword(OTA_PASS);
-  ArduinoOTA.onStart([]() { otaBusy = true; setSiren(false, 0, "ota"); Serial.println("[ota] เริ่ม"); });
+  ArduinoOTA.onStart([]() { otaBusy = true; setSiren(false, 0, "ota", 0); Serial.println("[ota] เริ่ม"); });
   ArduinoOTA.onEnd([]() { Serial.println("[ota] เสร็จ รีบูต"); });
   ArduinoOTA.onError([](ota_error_t e) { otaBusy = false; Serial.printf("[ota] ผิดพลาด %u\n", e); });
   ArduinoOTA.onProgress([](unsigned int, unsigned int) { esp_task_wdt_reset(); });   // อัปโหลดนานเกิน 30 วิได้
@@ -779,6 +873,8 @@ void printStatus() {
     mqtt.connected() ? "up" : "down", activeHost, activePort, sirenOn ? "ON" : "off", (unsigned long)sirenLeftS(),
     timeSynced() ? "synced" : "no", lastAliveMs ? (long)((millis() - lastAliveMs) / 1000) : -1L,
     otaReady ? "on" : "off", portalOn ? "on" : "off", USE_SILENCE_BUTTON, ESP.getFreeHeap());
+  if (inaOk && readCurrent()) Serial.printf("ina219: %.1f mA %.2f V · duty=%u%%\n", lastMa, lastBusV, sirenDuty);
+  else Serial.println("ina219: ไม่พบ");
 }
 
 void printWifiList() {
@@ -806,10 +902,10 @@ void serialLoop() {
     if (line == "status") printStatus();
     else if (line.startsWith("siren")) {
       int s = line.substring(5).toInt();
-      setSiren(true, s > 0 ? s : 3, "serial");
+      setSiren(true, s > 0 ? s : 3, "serial", 100);
       sendEvent("serial_siren");
     }
-    else if (line == "off") { setSiren(false, 0, "serial"); sendEvent("serial_off"); }
+    else if (line == "off") { setSiren(false, 0, "serial", 0); sendEvent("serial_off"); }
     else if (line == "led") ledTest();
     else if (line == "reboot") ESP.restart();
     else if (line == "hang") {     // ทดสอบ Watchdog (บทที่ 4): ค้างจงใจ ต้องรีเซ็ตเองใน ~30 วิ แล้ว status ขึ้น reset=task_wdt
@@ -831,6 +927,8 @@ void serialLoop() {
 // ---------- หลัก ----------
 void setup() {
   relaySafeInit();   // ต้องเป็นบรรทัดแรก
+  ledcAttach(PIN_VOLUME, PWM_FREQ_HZ, PWM_BITS);
+  volumeWrite(0);
   const int leds[] = {LED_POWER, LED_WIFI, LED_MQTT, LED_SIREN};
   for (int l : leds) { pinMode(l, OUTPUT); digitalWrite(l, LOW); }
   digitalWrite(LED_POWER, HIGH);
@@ -847,6 +945,7 @@ void setup() {
     Serial.println("[fw] รุ่นนี้เพิ่งลงผ่าน OTA · ต้องต่อ Backend ได้ใน 5 นาที ไม่งั้นย้อนกลับรุ่นเดิม");
   }
 
+  inaSetup();
   loadConfig();
   printWifiList();
 
@@ -854,6 +953,12 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(DEVICE_NAME);
   WiFi.setAutoReconnect(false);   // wifiLoop เลือก Wi-Fi เอง
+  // ปิดโหมดประหยัดไฟ Wi-Fi (ค่าเริ่มต้นเปิด): ตู้ใช้ไฟบ้าน ไม่ต้องประหยัด · modem sleep ทำให้รับคำสั่งช้า/หลุดกับเราเตอร์บางรุ่น
+  WiFi.setSleep(false);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    wifiDrops++;
+    wifiReason = info.wifi_sta_disconnected.reason;
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
 
   web.on("/", HTTP_GET, handleRoot);
@@ -887,15 +992,16 @@ void loop() {
   if (pullPending && !sirenOn) runPullOta();
 
   if (sirenOn) {
-    if ((int32_t)(millis() - sirenUntilMs) >= 0) { setSiren(false, 0, "timeout"); sendEvent("auto_off"); }
+    if ((int32_t)(millis() - sirenUntilMs) >= 0) { setSiren(false, 0, "timeout", 0); sendEvent("auto_off"); }
     else digitalWrite(LED_SIREN, (millis() / 250) % 2);
+    if (sirenOn && !currentSent && inaOk && millis() - sirenStartMs >= CURRENT_DELAY_MS) { currentSent = true; sendCurrent(); }
   }
 
 #if USE_SILENCE_BUTTON
   if (digitalRead(PIN_BUTTON) == LOW) {
     if (!buttonDownMs) buttonDownMs = millis();
     if (sirenOn && millis() - buttonDownMs >= BUTTON_HOLD_MS) {
-      setSiren(false, 0, "button");
+      setSiren(false, 0, "button", 0);
       sendEvent("local_silence");
     }
   } else buttonDownMs = 0;

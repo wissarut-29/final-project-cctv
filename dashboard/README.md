@@ -18,7 +18,7 @@ python -m venv .venv
 .venv/Scripts/python -m uvicorn app.main:app --port 8000
 ```
 
-เปิด http://localhost:8000 · บัญชีสาธิต `owner` / `demo1234` · PIN `246810` (ตั้งได้ที่ `DEMO_PASSWORD`, `DEMO_PIN`)
+เปิด http://localhost:8000 · บัญชีสาธิต `owner` / `member` · รหัสผ่านและ PIN ตั้งที่ `DEMO_PASSWORD`, `DEMO_PIN` (ไม่ตั้ง = สุ่มให้ ดูที่ `backend/data/demo_accounts.txt`) · `DEMO_SHOW_ACCOUNTS=1` ให้หน้าเข้าสู่ระบบแสดงบัญชี (เครื่องสาธิตเท่านั้น)
 
 ## เล่นฉากสาธิต (ตารางที่ 3.21)
 

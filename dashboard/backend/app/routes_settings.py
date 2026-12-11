@@ -27,6 +27,7 @@ OWNER = require_role("owner")
 class Esp32Cfg(BaseModel):
     spotlight_on_sec: int = Field(default=120, ge=10, le=1800)   # ไฟ LED ในตัวกล้องดับเองหลังเปิด (ชื่อเดิม spotlight)
     siren_test_sec: int = Field(default=3, ge=1, le=10)          # ปุ่มทดสอบไซเรนดังสั้น ๆ
+    siren_volume: int = Field(default=10, ge=1, le=10)           # ระดับเสียงไซเรนตู้ 1–10 (ไม่มี 0 ผู้ใช้สั่ง 11 ธ.ค.) ใช้ทั้งเหตุจริงและทดสอบ
     heartbeat_sec: int = Field(default=5, ge=2, le=60)           # ESP32 ส่ง heartbeat ทุกกี่วินาที (ส่งให้ตัวเชื่อมผ่าน /internal/config)
     mqtt_broker: str = Field(default="mqtt://localhost:1883", max_length=128, pattern=r"^mqtts?://[A-Za-z0-9_.\-]+(:\d{1,5})?$")
     mqtt_topic: str = Field(default="aiids/esp32", max_length=64, pattern=r"^[A-Za-z0-9_\-/]+$")

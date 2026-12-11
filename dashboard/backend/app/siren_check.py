@@ -1,4 +1,4 @@
-"""ตรวจว่าไซเรนตู้ดังจริง ด้วยไมโครโฟนของกล้อง (10 ธ.ค. 69)
+"""ตรวจว่าไซเรนตู้ดังจริง: ไมโครโฟนของกล้อง (10 ธ.ค. 69) + วัดกระแสด้วย INA219 ในตู้ (11 ธ.ค. 69)
 
 ปัญหา: ack จาก ESP32 บอกแค่ว่าบอร์ดสั่งรีเลย์แล้ว ถ้าไซเรนเสีย สายขาด ฟิวส์ขาด หรือรีเลย์ไหม้ ระบบไม่รู้
 เล่มบทที่ 1 ข้อ 1.3.1 (4)(3): ไซเรนในตัวกล้องใช้ "ในกรณีที่ช่องทางแจ้งเตือนหลักไม่สามารถใช้งานได้"
@@ -59,6 +59,21 @@ def judge(mean: float | None) -> str:
     return "ok" if mean >= settings.siren_audio_min_db else "quiet"
 
 
+async def _record(siren, action: str, fail_text: str | None = None):
+    """บันทึกผลตรวจ · fail_text = ไซเรนตู้ใช้ไม่ได้ → เปิดไซเรนกล้องสำรอง + LINE (ครั้งเดียวต่อรอบไซเรน)"""
+    inc = siren.incident_id if siren else None
+    switched = False
+    with SessionLocal() as db:
+        db.add(AlarmLog(incident_id=inc, action=action, source="system"))
+        if fail_text and siren is not None and not rt.camera_siren:
+            rt.camera_siren = switched = True          # camera.py เปิดไซเรนกล้องจนไซเรนรอบนี้จบ
+            db.add(AlarmLog(incident_id=inc, action="camera_siren_on", source="system"))
+        db.commit()
+    if switched:
+        from .notify import notify_system
+        await notify_system(fail_text)
+
+
 async def verify(siren) -> str | None:
     """เรียกหลังตู้ ack เปิดไซเรน · siren = rt.siren ตอนสั่ง (ไซเรนรอบใหม่/ดับไปแล้ว = ไม่ตัดสิน)"""
     if not enabled():
@@ -68,19 +83,42 @@ async def verify(siren) -> str | None:
     if rt.siren is not siren:                 # ไซเรนดับก่อนฟังจบ (เช่นผู้ใช้กดยกเลิก) → ผลไม่น่าเชื่อ
         return None
     result = judge(mean)
+    if result == "quiet" and rt.siren_duty < 100:
+        result = "unknown"                    # ตั้งเสียงเบาไว้ เกณฑ์ไมค์ใช้ไม่ได้ ให้ INA219 ตัดสินแทน
     rt.siren_sound = {"result": result, "mean_db": mean, "max_db": peak, "min_db": settings.siren_audio_min_db,
                       "at": iso(now())}
-    inc = siren.incident_id
     action = {"ok": "siren_sound_ok", "quiet": "siren_no_sound", "unknown": "siren_sound_na"}[result]
     log.info("ตรวจเสียงไซเรน: %s (เฉลี่ย %s dB สูงสุด %s dB เกณฑ์ %s dB)", result, mean, peak, settings.siren_audio_min_db)
-    with SessionLocal() as db:
-        db.add(AlarmLog(incident_id=inc, action=action, source="system"))
-        if result == "quiet" and not rt.camera_siren:
-            rt.camera_siren = True                     # camera.py เปิดไซเรนกล้องจนไซเรนรอบนี้จบ
-            db.add(AlarmLog(incident_id=inc, action="camera_siren_on", source="system"))
-        db.commit()
-    if result == "quiet":
-        from .notify import notify_system
-        await notify_system(f"⚠️ ไซเรนตู้ควบคุมไม่มีเสียง (ไมค์กล้องวัดได้ {mean:.0f} dB) ระบบเปิดไซเรนกล้องแทนแล้ว\n"
-                            "ตรวจไซเรน สายไซเรน ฟิวส์ และรีเลย์ในตู้")
+    await _record(siren, action, None if result != "quiet" else
+                  f"⚠️ ไซเรนตู้ควบคุมไม่มีเสียง (ไมค์กล้องวัดได้ {mean:.0f} dB) ระบบเปิดไซเรนกล้องแทนแล้ว\n"
+                  "ตรวจไซเรน สายไซเรน ฟิวส์ และรีเลย์ในตู้")
+    return result
+
+
+def judge_current(ma: float) -> str:
+    if ma < settings.siren_min_ma:
+        return "none"
+    return "over" if ma > settings.siren_max_ma else "ok"
+
+
+async def on_current(d: dict) -> str | None:
+    """event `siren_current` จากตู้ (fw ≥ 1.5.0 · INA219 วัด ~0.8 วิหลังเปิดไซเรน)
+    ไม่มีกระแส = สายขาด/ฟิวส์ขาด/ไซเรนเสีย/รีเลย์หรือ MOSFET ไม่ต่อ · กระแสเกิน = สายช็อต → ไซเรนกล้องสำรอง + LINE"""
+    siren = rt.siren
+    if siren is None or not d.get("siren"):
+        return None                           # ไซเรนดับไปแล้ว ผลไม่เกี่ยวกับรอบนี้
+    if not d.get("ina"):
+        rt.siren_current = {"result": "unknown", "at": iso(now())}
+        await _record(siren, "siren_current_na")
+        return "unknown"
+    ma = float(d.get("ma") or 0)
+    result = judge_current(ma)
+    rt.siren_current = {"result": result, "ma": ma, "bus_v": d.get("bus_v"), "duty": d.get("duty"),
+                        "min_ma": settings.siren_min_ma, "at": iso(now())}
+    log.info("กระแสไซเรน: %s %.1f mA (duty %s%%)", result, ma, d.get("duty"))
+    text = {"none": f"⚠️ ไซเรนตู้ควบคุมไม่มีกระแสไหล ({ma:.0f} mA) ไซเรนไม่ดัง ระบบเปิดไซเรนกล้องแทนแล้ว\n"
+                    "ตรวจสายไซเรน ฟิวส์ 2A รีเลย์ และ MOSFET ในตู้",
+            "over": f"⚠️ กระแสไซเรนตู้สูงผิดปกติ ({ma:.0f} mA) อาจมีสายช็อต ระบบเปิดไซเรนกล้องแทนแล้ว\n"
+                    "ปิดเบรกเกอร์แล้วตรวจสายไซเรน"}.get(result)
+    await _record(siren, {"ok": "siren_current_ok", "none": "siren_no_current", "over": "siren_overcurrent"}[result], text)
     return result

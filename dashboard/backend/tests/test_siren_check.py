@@ -118,3 +118,41 @@ def test_disabled_without_camera_url(setup, monkeypatch):
     settings, rt, _ = setup
     monkeypatch.setattr(settings, "camera_rtsp_url", "")
     assert siren_check.enabled() is False and asyncio.run(siren_check.verify(rt.siren)) is None
+
+
+@pytest.mark.parametrize("ma,result,acts,lines", [
+    (310.0, "ok", ["siren_current_ok"], 0),
+    (2.0, "none", ["siren_no_current", "camera_siren_on"], 1),        # รีเลย์คลิกแต่ไซเรนเงียบ (เจอจริง 10 ธ.ค.)
+    (1900.0, "over", ["siren_overcurrent", "camera_siren_on"], 1),
+])
+def test_ina219_current_decides_backup_siren(setup, ma, result, acts, lines):
+    from app import siren_check
+    settings, rt, sent = setup
+    d = {"type": "siren_current", "ina": True, "ma": ma, "bus_v": 11.9, "duty": 100, "siren": True}
+    assert asyncio.run(siren_check.on_current(d)) == result
+    assert rt.siren_current["ma"] == ma and len(sent) == lines and rt.camera_siren is (lines == 1)
+    assert actions()[-len(acts):] == acts
+
+
+def test_current_without_ina_or_after_siren_off_does_nothing(setup):
+    from app import siren_check
+    settings, rt, sent = setup
+    assert asyncio.run(siren_check.on_current({"type": "siren_current", "ina": False, "siren": True})) == "unknown"
+    assert asyncio.run(siren_check.on_current({"type": "siren_current", "ina": True, "ma": 0, "siren": False})) is None
+    assert rt.camera_siren is False and sent == []
+
+
+def test_second_failure_same_round_sends_one_line(setup):
+    from app import siren_check
+    settings, rt, sent = setup
+    d = {"type": "siren_current", "ina": True, "ma": 0.0, "duty": 100, "siren": True}
+    asyncio.run(siren_check.on_current(d))
+    asyncio.run(siren_check.on_current(d))
+    assert len(sent) == 1
+
+
+def test_mic_quiet_at_low_volume_is_not_a_failure(setup, monkeypatch):
+    settings, rt, sent = setup
+    monkeypatch.setattr(rt, "siren_duty", 60)
+    assert run_check(settings, rt, monkeypatch, quiet()) == "unknown"
+    assert rt.camera_siren is False and sent == []
