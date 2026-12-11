@@ -114,3 +114,16 @@ def test_ack_for_old_id_ignored(env):
     s.tick()
     s.on_ack({"cmd_id": "nope", "ok": True, "siren": True})
     assert s.cmd.done_at is None
+
+
+def test_on_ack_triggers_sound_check_only_for_fresh_successful_on(env):
+    """on_ack คืน True ครั้งเดียวเมื่อตู้ยืนยันเปิดไซเรนสำเร็จ → run() สั่งฟังเสียงไซเรนผ่านไมค์กล้อง"""
+    s, sent, clock = env
+    siren(180)
+    s.tick()
+    cid = sent[0][1]["cmd_id"]
+    assert s.on_ack({"cmd_id": cid, "ok": True, "siren": True}) is True
+    assert not s.on_ack({"cmd_id": cid, "ok": True, "siren": True})      # ack ซ้ำ ไม่ตรวจซ้ำ
+    rt.siren = None
+    s.tick()
+    assert not s.on_ack({"cmd_id": sent[-1][1]["cmd_id"], "ok": True, "siren": False})   # ack ปิด ไม่ตรวจ
