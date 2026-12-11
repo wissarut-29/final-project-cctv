@@ -44,7 +44,8 @@ class Settings:
     camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "")   # ว่าง = ไม่อัดคลิป (clip.py)
     clip_pre_s = float(os.getenv("CLIP_PRE_S", "10"))
     clip_post_s = float(os.getenv("CLIP_POST_S", "10"))
-    siren_audio_check = os.getenv("SIREN_AUDIO_CHECK", "1") == "1"      # ฟังเสียงไซเรนตู้ผ่านไมค์กล้อง (siren_check.py)
+    # ฟังเสียงไซเรนตู้ผ่านไมค์กล้อง (siren_check.py) · ปิดไว้ก่อนจนกว่าจะวัดเกณฑ์กับกล้องจริง (รีวิว #25)
+    siren_audio_check = os.getenv("SIREN_AUDIO_CHECK", "0") == "1"
     siren_audio_min_db = float(os.getenv("SIREN_AUDIO_MIN_DB", "-25"))  # ยังไม่ได้วัดกับกล้องจริง ต้องปรับ
     siren_check_sec = float(os.getenv("SIREN_CHECK_SEC", "2.5"))
     media_dir = Path(os.getenv("MEDIA_DIR", str(ROOT / "backend" / "data" / "media")))   # ภาพเหตุการณ์ (media.py)

@@ -2,7 +2,7 @@
 ไม่ใช้ YOLO/VLM: ป้อนระดับต่อเฟรมเอง แล้วสร้าง payload รูปแบบเดียวกับ live.py บรรทัด 613-621
 python scripts/e2e_model_bridge.py <team-repo> <phase>   phase = run | kill
 ต้องรัน Mosquitto (ACL ของ dashboard) + Backend ก่อน · รหัสใส่ทาง env ห้ามเขียนในไฟล์:
-  E2E_API (http://127.0.0.1:8011/api/v1) · E2E_USER (owner) · E2E_PASSWORD
+  E2E_API (http://127.0.0.1:8011/api/v1) · E2E_USER (owner) · E2E_PASSWORD · E2E_PIN (เปลี่ยนโหมด)
   E2E_MQTT_HOST (127.0.0.1) · E2E_MQTT_PORT (8283) · E2E_MQTT_USER (cctv_live) · E2E_MQTT_PASS
 """
 import json, os, sys, time
@@ -76,7 +76,7 @@ time.sleep(32)
 show("หลังครบ 30 วิ")
 
 # 3) สลับโหมดจากหน้าเว็บ -> live.py ต้องได้ cctv/mode
-r = s.put(f"{API}/mode", json={"mode": "home", "pin": "246810"})
+r = s.put(f"{API}/mode", json={"mode": "home", "pin": os.environ["E2E_PIN"]})
 print("PUT /mode home:", r.status_code)
 time.sleep(2.5)
 print("โหมดที่ live.py ได้หลังสลับ:", pub.mode)
