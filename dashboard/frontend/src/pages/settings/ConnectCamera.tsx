@@ -1,7 +1,7 @@
 /* เชื่อมกล้องจริงผ่าน go2rtc (11 ธ.ค. 2569) · ลำดับตามที่ผู้ใช้เลือก: ค้นหาอัตโนมัติ → ใส่ IP เอง → ผู้ดูแลตั้งสตรีมใน go2rtc
    รหัสกล้องส่งไป Backend ครั้งเดียวแล้วล้างทิ้ง · Backend เก็บไว้ใน go2rtc บนเครื่องแม่ข่ายเท่านั้น */
 import { useEffect, useState } from "react";
-import { Radar, RefreshCw } from "lucide-react";
+import { Lock, Radar, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
 import { useApp } from "../../state";
 import { Note } from "../../components/ui";
@@ -77,7 +77,7 @@ export function ConnectCamera({ target, setTarget }: { target: number | "new"; s
       {tab !== "stream" && (tab === "manual" || sel) && <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5"><span className="label">ชื่อผู้ใช้กล้อง</span><input className="input" value={f.username} autoComplete="off" spellCheck={false} onChange={(e) => set("username", e.target.value)} /></label>
         <label className="flex flex-col gap-1.5"><span className="label">รหัสผ่านกล้อง</span><input className="input" type="password" value={f.password} autoComplete="new-password" onChange={(e) => set("password", e.target.value)} /></label>
-        <div className="sm:col-span-2 flex flex-wrap items-center gap-3"><button className="btn btn-solid" disabled={!ready} onClick={connect}>เชื่อมต่อ</button>
+        <div className="sm:col-span-2 flex flex-wrap items-center gap-3"><button className="btn btn-solid" disabled={!ready} onClick={connect}><Lock size={16} />เชื่อมต่อ (ใส่ PIN)</button>
           <span className="text-[13px] text-muted">รหัสกล้องเก็บใน go2rtc บนเครื่องแม่ข่ายเท่านั้น ไม่เก็บในฐานข้อมูลและไม่แสดงกลับในหน้านี้</span></div>
       </div>}
 

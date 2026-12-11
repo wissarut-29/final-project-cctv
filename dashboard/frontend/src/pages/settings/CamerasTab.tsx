@@ -1,6 +1,6 @@
-/* ตั้งค่ากล้อง: แก้ทุกตัวในร่างเดียว บันทึกด้วยปุ่มเดียว · ลบกล้องถามยืนยันก่อน */
+/* ตั้งค่ากล้อง: แก้ทุกตัวในร่างเดียว บันทึกด้วยปุ่มเดียว · ปิดกล้อง = ลดการป้องกัน ต้องใส่ PIN · ลบกล้องต้องใส่ PIN */
 import { useEffect, useState } from "react";
-import { FlaskConical, Link2, Plus, Trash2, Video } from "lucide-react";
+import { FlaskConical, Link2, Lock, Plus, Trash2, Video } from "lucide-react";
 import { api } from "../../lib/api";
 import { SRC_TYPE } from "../../lib/labels";
 import { clone } from "../../lib/store";
@@ -50,11 +50,11 @@ export function CamerasTab() {
   const saveAll = () => {
     if (changed.some((d) => !d.name.trim())) return toast({ app: "sys", title: "บันทึกไม่ได้", body: "ทุกกล้องต้องมีชื่อ" });
     const go = async (p: string | null) => { await api("/cameras", { method: "PUT", body: { cameras: changed.map(payload), pin: p } }); await reloadConfig(); toast({ app: "sys", title: "บันทึกกล้องแล้ว" }); };
-    go(null).catch(showErr);
+    off ? pin("บันทึกกล้อง", "มีการปิดกล้อง ถือเป็นการลดการป้องกัน ต้องใส่ PIN", go) : go(null).catch(showErr);
   };
   const del = (d: any) => {
     if (d.id == null) return setDraft((ds) => ds.filter((x) => x !== d));
-    pin("ลบกล้อง", `ลบ "${d.name}" และพื้นที่ทั้งหมดของกล้องนี้ทันที ย้อนกลับไม่ได้`, async (p) => { await api(`/cameras/${d.id}`, { method: "DELETE", body: { pin: p } }); await reloadConfig(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: d.name }); }, { confirm: true });
+    pin("ลบกล้อง", `ลบ "${d.name}" และพื้นที่ทั้งหมดของกล้องนี้ทันที ย้อนกลับไม่ได้`, async (p) => { await api(`/cameras/${d.id}`, { method: "DELETE", body: { pin: p } }); await reloadConfig(); toast({ app: "sys", title: "ลบกล้องแล้ว", body: d.name }); });
   };
   const add = () => setDraft((ds) => [...ds, { id: null, key: `new${Date.now()}`, name: `กล้องใหม่ ${ds.filter((d) => d.id == null).length + 1}`, location: "", source_type: "url", source_ref: "", enabled: true, is_demo: false, zones: [], opts: { infer_fps: 5, infer_size: 640, stale_sec: 30, refresh_sec: 2 } }]);
   return (
@@ -90,7 +90,7 @@ export function CamerasTab() {
                   <NumField label="ถือว่าภาพขาดเมื่อเงียบ" unit="วินาที" value={o.stale_sec} min={10} max={300} disabled={dis} onChange={(v) => set(k, "opts.stale_sec", v)} />
                   {d.source_type === "url" && <NumField label="ภาพนิ่งดึงใหม่ทุก" unit="วินาที" value={o.refresh_sec} min={1} max={60} disabled={dis} onChange={(v) => set(k, "opts.refresh_sec", v)} />}
                 </fieldset>
-                <div className="sm:col-span-2 flex items-center gap-4"><div className="flex-1"><b>เปิดใช้กล้องนี้</b><div className="text-[13px] text-muted">ปิดกล้องแล้วจุดนี้จะไม่ถูกเฝ้า</div></div><Switch checked={d.enabled} disabled={dis} label={`เปิดใช้กล้อง ${d.name}`} onChange={(v) => set(k, "enabled", v)} /></div>
+                <div className="sm:col-span-2 flex items-center gap-4"><div className="flex-1"><b>เปิดใช้กล้องนี้</b><div className="text-[13px] text-muted">ปิดกล้องถือเป็นการลดการป้องกัน ตอนบันทึกต้องใส่ PIN</div></div><Switch checked={d.enabled} disabled={dis} label={`เปิดใช้กล้อง ${d.name}`} onChange={(v) => set(k, "enabled", v)} /></div>
               </div>
             </div>
           </section>);
@@ -100,8 +100,8 @@ export function CamerasTab() {
         <datalist id="g2-streams">{g2s.map((n) => <option key={n} value={n} />)}</datalist>
         <Note>ฐานข้อมูลไม่เก็บรหัสผ่านกล้อง · กล้องจริงต่อผ่าน go2rtc บนเครื่องแม่ข่าย (ใช้ "เชื่อมกล้องจริง" ด้านบน)</Note>
         <div className="sticky bottom-24 lg:bottom-4 z-20 card bg-canvas shadow-xl p-3 flex flex-wrap items-center gap-3">
-          <span className="text-sm" role="status">{changed.length ? <><b>แก้ไขแล้ว {changed.length} กล้อง</b> ยังไม่ได้บันทึก{off ? " · มีการปิดกล้อง" : ""}</> : <span className="text-muted">บันทึกครบแล้ว · ตัวตรวจจับใช้ฉบับที่ {config!.version}</span>}</span>
-          <div className="ml-auto flex gap-2"><button className="btn" disabled={!changed.length} onClick={() => setDraft(clone(config!.cameras).map(pick))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed.length} onClick={saveAll}>บันทึก</button></div>
+          <span className="text-sm" role="status">{changed.length ? <><b>แก้ไขแล้ว {changed.length} กล้อง</b> ยังไม่ได้บันทึก{off ? " · มีการปิดกล้อง ต้องใส่ PIN" : ""}</> : <span className="text-muted">บันทึกครบแล้ว · ตัวตรวจจับใช้ฉบับที่ {config!.version}</span>}</span>
+          <div className="ml-auto flex gap-2"><button className="btn" disabled={!changed.length} onClick={() => setDraft(clone(config!.cameras).map(pick))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed.length} onClick={saveAll}>{off && <Lock size={16} />}บันทึก{off ? " (ใส่ PIN)" : ""}</button></div>
         </div>
       </>}
     </div>

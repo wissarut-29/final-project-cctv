@@ -25,14 +25,14 @@ async function loadDash() {
 }
 
 export function Dashboard() {
-  const { S, config, me, setS, showErr } = useApp();
+  const { S, config, me, pin, setS, showErr } = useApp();
   const [d] = useData(loadDash);
   const front = config?.cameras.find((c) => c.key === "front") || config?.cameras[0];
   const canAct = me?.role !== "viewer";
   const changeMode = (k: string) => {
     if (k === S.mode) return;
     const go = async (p: string | null) => setS(await api("/mode", { method: "PUT", body: { mode: k, pin: p } }));
-    go(null).catch(showErr);
+    if (k === "home") pin("เปลี่ยนเป็นโหมดอยู่บ้าน", "ลดการป้องกัน: ไม่เปิดไซเรน แจ้งเฉพาะผู้บุกรุก · ต้องใส่ PIN", go); else go(null).catch(showErr);
   };
   const [hd, reloadH] = useData(() => api("/health"));
   useEffect(() => { const t = setInterval(reloadH, 10_000); return () => clearInterval(t); }, [reloadH]);
@@ -117,7 +117,7 @@ export function Dashboard() {
               <span><b className="block">{MODES[k].th}</b><span className="text-[12px] opacity-85">{k === "home" ? "ไม่เปิดไซเรน" : "ไซเรนหลัง 30 วิ"}</span></span>
             </button>))}
         </div>
-        <p className="text-[13px] text-muted mt-3"><b className="text-ink">ขณะนี้: {MODES[S.mode]?.th}</b> · {modeNote}<br />{S.mode === "home" ? "บันทึกเหตุ แจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน" : "แจ้งเหตุน่าสงสัยและผู้บุกรุก"}</p>
+        <p className="text-[13px] text-muted mt-3"><b className="text-ink">ขณะนี้: {MODES[S.mode]?.th}</b> · {modeNote}<br />{S.mode === "home" ? "บันทึกเหตุ แจ้งเฉพาะผู้บุกรุก ไม่เปิดไซเรน" : "แจ้งเหตุน่าสงสัยและผู้บุกรุก · เปลี่ยนเป็นอยู่บ้านต้องใส่ PIN"}</p>
       </Card>
 
       {/* กราฟรายชั่วโมง + คำอธิบาย VLM */}

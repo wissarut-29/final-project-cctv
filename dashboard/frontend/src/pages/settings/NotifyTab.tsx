@@ -9,7 +9,7 @@ import { useApp } from "../../state";
 import { Card, Loading, Note, NumField, QuotaBar, SaveRow, SwRow, Tile, Tiles } from "../../components/ui";
 
 export function NotifyTab() {
-  const { me, config, toast, showErr } = useApp();
+  const { me, config, pin, toast, showErr } = useApp();
   const own = me?.role === "owner";
   const [n, reload, setN] = useData(() => api("/settings/notify"), [], false);
   const [prefs, , setPrefs] = useData(() => api("/settings/notify_prefs"), [], false);
@@ -20,7 +20,7 @@ export function NotifyTab() {
   const setSound = (k: string, v: any) => { const x = { ...load("sound", sp), [k]: v }; save("sound", x); setSp(x); };
   const toggleLine = (on: boolean) => {
     const go = async (p: string | null) => { setN(await api("/settings/notify", { method: "PUT", body: { line_enabled: on, pin: p } })); toast({ app: "sys", title: on ? "เปิดส่ง LINE แล้ว" : "ปิดส่ง LINE แล้ว", body: on ? "" : "จะไม่มีการแจ้งเตือนเข้ามือถือจนกว่าจะเปิดอีกครั้ง" }); };
-    go(null).catch(showErr);
+    on ? go(null).catch(showErr) : pin("ปิดส่ง LINE", "LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีการแจ้งเตือนเข้ามือถือเลย ต้องใส่ PIN", go);
   };
   const test = async () => { try { const r = await api("/settings/notify/test", { method: "POST", body: { channel: "line" } }); reload();
     toast({ app: "line", title: r.status === "sent" ? `ส่งข้อความทดสอบถึง ${r.recipients} คนแล้ว` : r.status === "dry_run" ? "จำลองการส่งแล้ว" : "ส่งไม่สำเร็จ", body: r.error || "" }); } catch (e) { showErr(e); } };
@@ -34,7 +34,7 @@ export function NotifyTab() {
       </Tiles>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="แจ้งเตือน LINE" action={<span className={`chip ${n.line_configured ? "bg-acc-tint text-acc" : "bg-grey-tint text-grey"}`}>{n.line_configured ? "ตั้งค่าแล้ว" : "จำลองการส่ง"}</span>}>
-          <SwRow title="ส่งเข้า LINE" help="LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีแจ้งเตือนเข้ามือถือ" checked={n.line_enabled} disabled={!own} onChange={toggleLine} />
+          <SwRow title="ส่งเข้า LINE" help="LINE เป็นช่องทางแจ้งเตือนเดียว ปิดแล้วจะไม่มีแจ้งเตือนเข้ามือถือ · ปิดต้องใส่ PIN" checked={n.line_enabled} disabled={!own} onChange={toggleLine} />
           {own && <div className="flex items-center gap-4 py-3 border-b border-line"><div className="flex-1"><b>ทดสอบส่ง</b><div className="text-[13px] text-muted">ส่งจริง 1 ข้อความ (นับโควตา) · ไม่มี token = จำลอง</div></div><button className="btn btn-sm" onClick={test}><Send size={14} />ทดสอบ LINE</button></div>}
           <div className="py-3"><QuotaBar used={n.line_quota.used} limit={n.line_quota.limit} />{n.line_quota.used >= n.line_quota.limit && <p className="text-sm text-red mt-2">โควตาเต็มแล้ว ระบบส่ง LINE ไม่ได้จนกว่าจะเริ่มเดือนใหม่</p>}</div>
           <Note>ตั้งค่า token ที่ไฟล์ env/api.env บนเครื่องแม่ข่าย (ไม่เก็บในฐานข้อมูล)</Note>

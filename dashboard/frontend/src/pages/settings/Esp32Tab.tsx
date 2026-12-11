@@ -1,4 +1,4 @@
-/* ตู้ควบคุม ESP32: สถานะสด (ทุก 5 วิ) · ไฟ 4 ดวงบนฝาตู้ · สั่งงานด้วยมือ · ค่าการทำงาน · MQTT · คำสั่งล่าสุด */
+/* ตู้ควบคุม ESP32: สถานะสด (ทุก 5 วิ) · ไฟ 4 ดวงบนฝาตู้ · สั่งงานด้วยมือ (PIN) · ค่าการทำงาน · MQTT · คำสั่งล่าสุด */
 import { useEffect, useState } from "react";
 import { Eye, Siren, Upload, X } from "lucide-react";
 import { api, API, ApiError } from "../../lib/api";
@@ -48,7 +48,7 @@ export function Esp32Tab() {
           </Card>
         </div>
       </div>
-      {own && <Card title="สั่งงานด้วยมือ" action={<span className="text-muted">ทดสอบไซเรนจะดังจริง</span>}>
+      {own && <Card title="สั่งงานด้วยมือ" action={<span className="text-muted">ไซเรนและไฟ LED กล้องต้องใส่ PIN</span>}>
         <div className="flex flex-wrap gap-2"><button className="btn" onClick={() => cmd("siren")}><Siren size={16} />ทดสอบไซเรน {d.siren_test_sec} วินาที</button><button className="btn" onClick={() => cmd("spotlight")}><Eye size={16} />เปิดไฟ LED กล้อง</button><button className="btn btn-solid" onClick={() => cmd("all_off")}><X size={16} />ดับทั้งหมด</button></div>
         <div className="mt-3"><Note>ปุ่มเปลี่ยนสถานะที่ระบบถือไว้ ตู้ควบคุมทำตามเมื่อเชื่อมต่อ · {S.demo ? "โหมดสาธิต: ไม่มีตู้จริง เห็นผลบนหน้าจอเท่านั้น" : "ถ้าตู้หลุด คำสั่งจะมีผลเมื่อกลับมาออนไลน์"}</Note></div>
       </Card>}
@@ -87,7 +87,7 @@ function FirmwareCard() {
   const { pin, toast } = useApp();
   const [f, setF] = useState<any>(null);
   const [file, setFile] = useState<File | null>(null);
-  useEffect(() => { let on = true; const get = () => api("/esp32/firmware").then((r) => on && setF(r)).catch(() => {}); get(); const t = setInterval(() => !document.hidden && get(), 3000); return () => { on = false; clearInterval(t); }; }, []);
+  useEffect(() => { let on = true; const get = () => api("/esp32/firmware").then((r) => on && setF(r)).catch((e) => { if (e instanceof ApiError && e.status === 404) clearInterval(t); }); get(); const t = setInterval(() => !document.hidden && get(), 3000); return () => { on = false; clearInterval(t); }; }, []);
   if (!f) return null;
   const st = f.stored, j = f.job;
   const upload = () => file && pin("อัปโหลดเฟิร์มแวร์", `${file.name} · ${(file.size / 1024).toFixed(0)} KB · ยังไม่ส่งไปที่ตู้จนกว่าจะกดส่งอัปเดต`, async (p) => {
@@ -98,7 +98,7 @@ function FirmwareCard() {
   });
   const install = () => pin("ส่งอัปเดตไปที่ตู้", `ตู้จะดาวน์โหลด ${st.version} แล้วรีบูต (ประมาณ 1 นาที) ระหว่างนั้นไซเรนใช้ไม่ได้ · ถ้ารุ่นใหม่ต่อระบบไม่ได้ใน 5 นาที ตู้ย้อนกลับรุ่นเดิมเอง`, async (p) => {
     setF(await api("/esp32/firmware/install", { method: "POST", body: { pin: p } })); toast({ app: "sys", title: "ส่งคำสั่งอัปเดตแล้ว" });
-  }, { confirm: true });
+  });
   const busy = j && (j.state === "sent" || j.state === "downloading" || j.state === "ok");
   return (
     <Card title="อัปเดตเฟิร์มแวร์ตู้" action={<span className="text-muted">ตู้ดาวน์โหลดเอง ไม่ต้องอยู่วงเดียวกัน</span>}>

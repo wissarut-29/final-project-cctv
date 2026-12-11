@@ -1,6 +1,6 @@
 /* ระบบ (เจ้าของบ้าน): ออกจากระบบเอง · watchdog รีสตาร์ทอัตโนมัติ · อุปกรณ์และบริการ · ประวัติรีสตาร์ท · บันทึกการแก้ไข */
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
 import { api } from "../../lib/api";
 import { MODES } from "../../lib/labels";
 import { clone } from "../../lib/store";
@@ -36,11 +36,12 @@ export function SystemTab() {
   if (!wd || !wdr || !audit) return <Loading />;
   const sd = sys ?? sysCfg ?? { idle_logout_min: 0 };
   const changed = JSON.stringify(wdr) !== JSON.stringify(wd.config);
+  const reducing = (wd.config.enabled && !wdr.enabled) || Object.entries(wdr.targets).some(([k, v]) => wd.config.targets[k] && !v);
   const camName = (k: string) => config?.cameras.find((c) => c.key === k)?.name || k;
   const label = (comp: string) => wd.components.find((c: any) => c.component === comp)?.label || (comp.startsWith("cam:") ? camName(comp.slice(4)) : comp);
   const saveWd = () => { const go = async (p: string | null) => { const r = await api("/watchdog", { method: "PUT", body: { ...wdr, pin: p } }); setWd(r); setWdr(clone(r.config)); loadAudit(); toast({ app: "sys", title: "บันทึกค่า watchdog แล้ว" }); };
-    go(null).catch(showErr); };
-  const restart = (comp: string) => pin(`รีสตาร์ท ${label(comp)}`, "ระหว่างรีสตาร์ทอุปกรณ์นี้จะไม่เฝ้าระวังชั่วคราว", async (p) => {
+    reducing ? pin("บันทึกค่า watchdog", "ปิด watchdog หรือเลิกดูแลอุปกรณ์บางกลุ่ม ถือเป็นการลดการป้องกัน ต้องใส่ PIN", go) : go(null).catch(showErr); };
+  const restart = (comp: string) => pin(`รีสตาร์ท ${label(comp)}`, "ระหว่างรีสตาร์ทอุปกรณ์นี้จะไม่เฝ้าระวังชั่วคราว ยืนยันด้วย PIN", async (p) => {
     const r = await api("/watchdog/restart", { method: "POST", body: { component: comp, pin: p } }); await Promise.all([loadWd(), loadAudit()]);
     toast({ app: "sys", title: `ขอรีสตาร์ท ${label(comp)} แล้ว`, body: r.status === "simulated" ? "โหมดสาธิต: บันทึกคำขอแต่ไม่ได้สั่งอุปกรณ์จริง" : "ยังไม่มีตัวรับคำสั่ง ระบบบันทึกคำขอไว้" }); });
   const detail = (a: any) => { const m = a.meta || {}, t = a.target;
@@ -64,7 +65,7 @@ export function SystemTab() {
       </Card>
       <Card title="Watchdog รีสตาร์ทอัตโนมัติ" action={<span className={`chip ${wd.config.enabled ? "bg-acc-tint text-acc" : "bg-grey-tint text-grey"}`}>{wd.config.enabled ? "เปิดอยู่" : "ปิดอยู่"}</span>}>
         <Note>{wd.executor === "simulated" ? "โหมดสาธิต: ระบบบันทึกคำขอรีสตาร์ทไว้ แต่ไม่ได้สั่งอุปกรณ์จริง" : "ยังไม่ได้ต่อตัวรับคำสั่ง (MQTT ไปตู้ควบคุม, Docker สำหรับตัวตรวจจับ) ระบบจึงบันทึกคำขอไว้เท่านั้น"}</Note>
-        <div className="flex items-center gap-4 py-3"><div className="flex-1"><b>รีสตาร์ทเองเมื่ออุปกรณ์ค้าง</b><div className="text-[13px] text-muted">ปิดแล้วอุปกรณ์ที่ค้างจะไม่มีใครกู้จนกว่าจะมีคนมาดู</div></div><Switch checked={wdr.enabled} label="เปิด watchdog" onChange={(v) => setWdr({ ...wdr, enabled: v })} /></div>
+        <div className="flex items-center gap-4 py-3"><div className="flex-1"><b>รีสตาร์ทเองเมื่ออุปกรณ์ค้าง</b><div className="text-[13px] text-muted">ปิดแล้วอุปกรณ์ที่ค้างจะไม่มีใครกู้จนกว่าจะมีคนมาดู · ปิดต้องใส่ PIN</div></div><Switch checked={wdr.enabled} label="เปิด watchdog" onChange={(v) => setWdr({ ...wdr, enabled: v })} /></div>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-1.5"><span className="label">รีสตาร์ทเมื่อเงียบนานเกิน</span><select className="input" value={wdr.after_sec} onChange={(e) => setWdr({ ...wdr, after_sec: +e.target.value })}>{[60, 120, 300, 600, 1800].map((s) => <option key={s} value={s}>{fSec(s)}</option>)}</select></label>
           <NumField label="รีสตาร์ทเองได้ไม่เกิน" unit="ครั้งต่อชั่วโมงต่ออุปกรณ์" value={wdr.max_per_hour} min={1} max={10} onChange={(v) => setWdr({ ...wdr, max_per_hour: v })} />
@@ -72,9 +73,9 @@ export function SystemTab() {
         <div className="mt-3"><span className="label">ใช้กับ</span><div className="flex flex-wrap gap-2 mt-2">{WD_GROUPS.map(([k, v]) => <button key={k} aria-pressed={!!wdr.targets[k]} onClick={() => setWdr({ ...wdr, targets: { ...wdr.targets, [k]: !wdr.targets[k] } })}
           className={`min-h-9 rounded-full px-4 text-sm cursor-pointer ${wdr.targets[k] ? "bg-solid text-solid-ink" : "bg-canvas border border-line"}`}>{v}</button>)}</div>
           <p className="text-[13px] text-muted mt-2">ครบจำนวนครั้งแล้วระบบหยุดรีสตาร์ทเอง และบันทึกให้คนตรวจแทน กันอุปกรณ์รีสตาร์ทวนไม่จบ</p></div>
-        <div className="flex gap-2 mt-3"><button className="btn" disabled={!changed} onClick={() => setWdr(clone(wd.config))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={saveWd}>บันทึก</button></div>
+        <div className="flex gap-2 mt-3"><button className="btn" disabled={!changed} onClick={() => setWdr(clone(wd.config))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={saveWd}>{reducing && <Lock size={16} />}บันทึก{reducing ? " (ใส่ PIN)" : ""}</button></div>
       </Card>
-      <Card title="อุปกรณ์และบริการ" action={<span className="text-muted">กดรีสตาร์ทเองได้</span>}>
+      <Card title="อุปกรณ์และบริการ" action={<span className="text-muted">รีสตาร์ทด้วยตัวเองต้องใส่ PIN</span>}>
         <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>อุปกรณ์</th><th>สถานะ</th><th>ติดต่อล่าสุด</th><th>รีสตาร์ทเองใน 1 ชม.</th><th>รีสตาร์ทล่าสุด</th><th aria-label="สั่งงาน"></th></tr></thead><tbody>
           {wd.components.map((c: any) => <tr key={c.component}><td><b>{c.label}</b><div className="text-[12px] text-muted">{c.component}</div></td><td>{stateChip(c)}</td><td className="num">{c.age_s == null ? "–" : `${fSec(c.age_s)}ที่แล้ว`}</td><td className="num">{c.restarts_last_hour} / {wd.config.max_per_hour}</td><td>{c.last_restart ? fWhen(c.last_restart) : "–"}</td>
             <td><button className="btn btn-sm" onClick={() => restart(c.component)}><RefreshCw size={14} />รีสตาร์ท</button></td></tr>)}</tbody></table></div>

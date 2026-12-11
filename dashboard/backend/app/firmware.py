@@ -1,8 +1,8 @@
 """อัปเดตเฟิร์มแวร์ตู้ ESP32 แบบดึง (HTTP OTA · 10 ธ.ค. 2569)
 
 ทำไมแบบดึง: ตู้อยู่หลังเราเตอร์/hotspot เครื่องอื่นส่งเข้าไปหาตู้ไม่ได้ แต่ตู้ต่อออกมาหา broker ได้อยู่แล้ว
-1. เจ้าของอัปโหลดไฟล์ .bin ในแดชบอร์ด (หรือผู้ดูแล curl /internal/esp32/firmware บนเครื่องแม่ข่าย) · ตรวจว่าเป็นเฟิร์มแวร์ตู้ AI-IDS จากเครื่องหมาย AIIDS_FW=<รุ่น>
-2. กด "ส่งอัปเดต" → สร้างลิงก์ดาวน์โหลดใช้ครั้งเดียว อายุ 10 นาที → ส่ง aiids/cmd/ota ทาง MQTT
+1. เจ้าของอัปโหลดไฟล์ .bin ในแดชบอร์ด (ใส่ PIN · หรือผู้ดูแล curl /internal/esp32/firmware บนเครื่องแม่ข่าย) · ตรวจว่าเป็นเฟิร์มแวร์ตู้ AI-IDS จากเครื่องหมาย AIIDS_FW=<รุ่น>
+2. กด "ส่งอัปเดต" (ใส่ PIN) → สร้างลิงก์ดาวน์โหลดใช้ครั้งเดียว อายุ 10 นาที → ส่ง aiids/cmd/ota ทาง MQTT
 3. ตู้ดาวน์โหลดเองผ่าน HTTPS ตรวจ SHA-256 ที่ได้จาก MQTT ก่อนติดตั้ง · ไม่ตรง = ทิ้ง
 4. ตู้รีบูตเป็นรุ่นใหม่ · ถ้ารุ่นใหม่ต่อ Backend ไม่ได้ใน 5 นาที ตู้ย้อนกลับรุ่นเดิมเอง (rollback)
 ความถูกต้องของไฟล์มาจาก SHA-256 ใน MQTT (broker มีรหัสผ่าน + ACL) ไม่ได้มาจากลิงก์
@@ -29,7 +29,14 @@ from .runtime import rt
 from .services import audit, get_setting, set_setting
 from .timeutil import iso, now
 
-router = APIRouter()
+def ota_on():
+    """ใช้เฉพาะช่วงทดสอบ (ผู้ใช้สั่ง 10 ธ.ค. 69 · รีวิว #17): FW_OTA=0 (ค่าเริ่มต้น) = ปิดทั้งชุด เหลือ espota ในวงบ้าน
+    ติดตั้งจริงต้องเอาไฟล์นี้ + ส่วนรับ aiids/cmd/ota ในเฟิร์มแวร์ออก"""
+    if not settings.fw_ota:
+        raise err(404, "OTA_OFF", "ปิดการอัปเดตเฟิร์มแวร์จากแดชบอร์ดอยู่ (FW_OTA=0)")
+
+
+router = APIRouter(dependencies=[Depends(ota_on)])
 OWNER = require_role("owner")
 
 T_CMD_OTA = "aiids/cmd/ota"
@@ -121,7 +128,7 @@ def store(db: Session, data: bytes, user_id, ip: str | None) -> dict:
 
 @router.post("/api/v1/esp32/firmware")
 async def upload_fw(request: Request, user: User = Depends(OWNER), db: Session = Depends(get_db)):
-    """ตัวไฟล์ส่งเป็น body ตรง ๆ (application/octet-stream) · ไม่ต้องใช้ PIN แล้ว (ผู้ใช้สั่ง 11 ธ.ค. 69)"""
+    """ตัวไฟล์ส่งเป็น body ตรง ๆ (application/octet-stream) · PIN ใน header X-PIN"""
     check_pin(db, user, request.headers.get("x-pin"), request, "esp32.firmware_upload")
     if int(request.headers.get("content-length") or 0) > MAX_SIZE:
         raise err(413, "FW_TOO_BIG", "ไฟล์ใหญ่เกินช่องเฟิร์มแวร์")
@@ -171,7 +178,7 @@ def require_key(x_api_key: str | None = Header(default=None)):   # เหมื�
         raise err(401, "BAD_API_KEY", "ต้องมี X-Api-Key ที่ถูกต้อง")
 
 
-internal_router = APIRouter(prefix="/internal", dependencies=[Depends(require_key)])
+internal_router = APIRouter(prefix="/internal", dependencies=[Depends(require_key), Depends(ota_on)])
 
 
 @internal_router.get("/esp32/firmware")

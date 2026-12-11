@@ -26,8 +26,10 @@ class Settings:
     server_down_alert_sec = int(os.getenv("SERVER_DOWN_ALERT_SEC", "120"))  # บูตแล้วพบว่าหยุดไปนานกว่านี้ → ส่ง LINE
     public_base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
     demo_mode = _bool("DEMO_MODE", "1")
-    demo_password = os.getenv("DEMO_PASSWORD", "demo1234")
-    demo_pin = os.getenv("DEMO_PIN", "246810")
+    # ไม่มีค่าตั้งต้นใน repo (public · รีวิว #17) · ว่าง = สุ่มตอนสร้างบัญชีสาธิตครั้งแรก แล้วเขียนไว้ที่ backend/data/demo_accounts.txt
+    demo_password = os.getenv("DEMO_PASSWORD", "")
+    demo_pin = os.getenv("DEMO_PIN", "")
+    demo_show_accounts = os.getenv("DEMO_SHOW_ACCOUNTS", "0") == "1"   # แสดงบัญชีสาธิตบนหน้าเข้าสู่ระบบ (เครื่องสาธิตในห้องสอบเท่านั้น)
     web_dir = Path(os.getenv("WEB_DIR", str(ROOT / "web")))            # หน้าเว็บ JS เดิม (เก็บไว้ที่ /classic/ และเป็นที่อยู่ของ web/samples)
     # หน้าเว็บ React (frontend/dist) · ถ้ายังไม่ได้ build หรือตั้ง UI=classic จะใช้หน้าเว็บเดิมที่ /
     ui_dist = Path(os.getenv("UI_DIST", str(ROOT / "frontend" / "dist")))
@@ -61,6 +63,7 @@ class Settings:
     siren_max_ma = float(os.getenv("SIREN_MAX_MA", "1500"))           # สูงกว่านี้ = สายช็อต
     media_dir = Path(os.getenv("MEDIA_DIR", str(ROOT / "backend" / "data" / "media")))   # ภาพเหตุการณ์ (media.py)
     fw_dir = Path(os.getenv("FW_DIR", str(ROOT / "backend" / "data" / "firmware")))
+    fw_ota = os.getenv("FW_OTA", "0") == "1"   # อัปเดตเฟิร์มแวร์จากแดชบอร์ด/internal · เฉพาะช่วงทดสอบ ติดตั้งจริง = 0
     ota_base_url = (os.getenv("OTA_BASE_URL", "") or os.getenv("PUBLIC_BASE_URL", "")).rstrip("/")
     # ตัวแปลงข้อความจากโมเดล src/live.py (model_bridge.py) ใช้ MQTT_URL เดียวกัน · 0 = ปิด
     model_bridge = _bool("MODEL_BRIDGE", "1")

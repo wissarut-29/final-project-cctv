@@ -111,6 +111,7 @@ def test_connect_onvif_new_camera_keeps_password_out(c, fake):
     assert d["items"][0]["ip"] == "192.168.1.20" and d["items"][0]["used_by"] is None
     body = {"method": "onvif", "name": "Garage", "ip": "192.168.1.20", "xaddr": d["items"][0]["xaddr"], "profile": 1,
             "username": "camuser", "password": "right"}
+    assert c.post("/api/v1/cameras/connect", json=body).status_code == 403          # ต้องใส่ PIN
     bad = c.post("/api/v1/cameras/connect", json={**body, "password": "wrong", "pin": "246810"})
     assert bad.status_code == 422 and "รหัสผ่าน" in bad.json()["error"]["message"]
     n_before = len(c.get("/api/v1/config").json()["cameras"])

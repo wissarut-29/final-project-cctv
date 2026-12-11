@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { X, Delete } from "lucide-react";
+import { X, Delete, Lock } from "lucide-react";
 import { LV, ST, type Level } from "../lib/labels";
 import { useApp } from "../state";
 
@@ -67,7 +67,7 @@ export function SaveRow({ changed, needPin, onReset, onSave }: { changed: boolea
     <div className="flex flex-wrap items-center gap-3 pt-2">
       <span className={`text-sm ${changed ? "font-semibold" : "text-muted"}`} role="status">{changed ? "ยังไม่ได้บันทึก" : "บันทึกแล้ว"}</span>
       <div className="ml-auto flex gap-2"><button className="btn" type="button" onClick={onReset} disabled={!changed}>ยกเลิกการแก้</button>
-        <button className="btn btn-solid" type="button" onClick={onSave} disabled={!changed}>บันทึก</button></div>
+        <button className="btn btn-solid" type="button" onClick={onSave} disabled={!changed}>{needPin && <Lock size={16} />}บันทึก{needPin ? " (ใส่ PIN)" : ""}</button></div>
     </div>
   );
 }

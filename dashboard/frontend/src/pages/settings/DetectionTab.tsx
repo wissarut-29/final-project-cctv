@@ -1,5 +1,6 @@
-/* ค่าการตรวจจับ: ส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก */
+/* ค่าการตรวจจับ: ส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก · บันทึกต้องใส่ PIN */
 import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
 import { api } from "../../lib/api";
 import { OBJ_TH } from "../../lib/labels";
 import { useApp } from "../../state";
@@ -47,7 +48,7 @@ export function DetectionTab() {
               className={`min-h-9 rounded-full px-4 text-sm cursor-pointer ${on ? "bg-solid text-solid-ink" : "bg-card border border-line"}`}>{v}</button>; })}</div>
         </fieldset>
         <div className="mt-3"><Note>ค่าตัวตรวจจับส่งให้ pipeline ทาง /internal/config ทุกครั้งที่บันทึก · ต้องตรวจจับบุคคลเสมอ</Note></div>
-        {own && <div className="flex gap-2 mt-3"><button className="btn" disabled={!changed} onClick={() => setD({ ...config!.detection })}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={save}>บันทึก</button></div>}
+        {own && <div className="flex gap-2 mt-3"><button className="btn" disabled={!changed} onClick={() => setD({ ...config!.detection })}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={save}><Lock size={16} />บันทึก (ใส่ PIN)</button></div>}
       </div>
     </Card>
   );
