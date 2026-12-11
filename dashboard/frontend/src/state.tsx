@@ -20,7 +20,8 @@ type Ctx = {
   scenes: { id: number; name: string }[] | null; running: number | null; demoSeed: boolean; setDemoSeed: (b: boolean) => void;
   sysCfg: any; setSysCfg: (c: any) => void;
   toasts: Toast[]; toast: (t: Omit<Toast, "id">) => void; dismiss: (id: number) => void;
-  pin: (title: string, desc: string, submit: (pin: string) => Promise<unknown>) => void; pinReq: PinReq | null; closePin: () => void;
+  /* ผู้ใช้สั่ง 11 ธ.ค. 69: ถาม PIN แค่ปิด/ยกเลิกไซเรน (need) · ที่เหลือทำเลย ยกเว้นงานย้อนกลับไม่ได้ถามยืนยันธรรมดา (confirm) */
+  pin: (title: string, desc: string, submit: (pin: string) => Promise<unknown>, opt?: { need?: boolean; confirm?: boolean }) => void; pinReq: PinReq | null; closePin: () => void;
   theme: "light" | "dark"; setTheme: (t: "light" | "dark") => void;
   tick: number; dataVer: number; bump: () => void; configVer: number;
   showErr: (e: unknown) => void; logout: () => Promise<void>;
@@ -135,7 +136,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const unknown = !wsOk || Date.now() - lastMsg > 12000;
   const value = useMemo<Ctx>(() => ({
     me, setMe, booted, S, setS, unknown, wsOk, config, reloadConfig, scenes, running, demoSeed, setDemoSeed, sysCfg, setSysCfg,
-    toasts, toast, dismiss, pin: (title, desc, submit) => setPinReq({ title, desc, submit }), pinReq, closePin: () => setPinReq(null),
+    toasts, toast, dismiss, pin: (title, desc, submit, opt) => {
+      if (opt?.need) return setPinReq({ title, desc, submit });
+      if (opt?.confirm && !window.confirm(`${title}\n\n${desc}`)) return;
+      submit("").catch(showErr);
+    }, pinReq, closePin: () => setPinReq(null),
     theme, setTheme, tick, dataVer, bump, configVer, showErr, logout,
   }), [me, booted, S, unknown, wsOk, config, reloadConfig, scenes, running, demoSeed, sysCfg, toasts, toast, pinReq, theme, tick, dataVer, bump, configVer, showErr, logout]);
   return <C.Provider value={value}>{children}</C.Provider>;

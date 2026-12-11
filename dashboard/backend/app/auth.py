@@ -58,8 +58,15 @@ def require_role(*roles):
     return dep
 
 
+# ผู้ใช้สั่ง 11 ธ.ค. 69: ใช้ PIN แค่ตอนปิด/ยกเลิกไซเรน (+ เปลี่ยน PIN ด้วย PIN เดิม) · จุดอื่นไม่ถาม แต่ยังบันทึก audit ตามเดิม
+PIN_ACTIONS = {"siren.silence", "siren.cancel", "auth.pin_change"}
+
+
 def check_pin(db: Session, user: User, pin: str | None, request: Request, action: str):
-    """ต้องกรอกทุกครั้ง · ผิด 5 ครั้ง ล็อก 15 นาที (ตัวนับต่อบัญชี) · ห้ามเก็บค่า PIN ลง log."""
+    """ต้องกรอกทุกครั้ง · ผิด 5 ครั้ง ล็อก 15 นาที (ตัวนับต่อบัญชี) · ห้ามเก็บค่า PIN ลง log.
+    action ที่ไม่อยู่ใน PIN_ACTIONS ผ่านเลย (ไม่ต้องส่ง pin)"""
+    if action not in PIN_ACTIONS:
+        return
     if user.pin_locked_until and user.pin_locked_until > now():
         raise err(423, "PIN_LOCKED", "ใส่ PIN ผิดหลายครั้ง บัญชีนี้ใส่ PIN ไม่ได้ชั่วคราว 15 นาที")
     if not pin or not verify_secret(pin, user.pin_hash):

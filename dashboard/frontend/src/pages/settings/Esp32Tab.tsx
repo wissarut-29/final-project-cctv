@@ -1,4 +1,4 @@
-/* ตู้ควบคุม ESP32: สถานะสด (ทุก 5 วิ) · ไฟ 4 ดวงบนฝาตู้ · สั่งงานด้วยมือ (PIN) · ค่าการทำงาน · MQTT · คำสั่งล่าสุด */
+/* ตู้ควบคุม ESP32: สถานะสด (ทุก 5 วิ) · ไฟ 4 ดวงบนฝาตู้ · สั่งงานด้วยมือ · ค่าการทำงาน · MQTT · คำสั่งล่าสุด */
 import { useEffect, useState } from "react";
 import { Eye, Siren, Upload, X } from "lucide-react";
 import { api, API, ApiError } from "../../lib/api";
@@ -28,7 +28,8 @@ export function Esp32Tab() {
     else pin(target === "siren" ? "ทดสอบไซเรน" : "เปิดไฟ LED กล้อง", target === "siren" ? `ไซเรนจะดัง ${d.siren_test_sec} วินาที เสียงดังถึงบ้านข้างเคียง` : `ไฟ LED กล้องจะเปิด ${d.spotlight_on_sec} วินาทีแล้วดับเอง`, go);
   };
   const kv: [string, string, string?][] = [["การเชื่อมต่อ", e.online ? "ออนไลน์" : "ขาดการติดต่อ", e.online ? "text-acc" : "text-red"], ["ติดต่อล่าสุด", e.seen ? fT(e.seen) : "ยังไม่เคย"], ["สัญญาณ Wi-Fi", m.rssi != null ? `${m.rssi} dBm` : "–"], ["เฟิร์มแวร์", m.firmware || "–"], ["IP", m.ip || "–"], ["เปิดเครื่องมาแล้ว", fUptime(m.uptime_s)],
-    ["เสียงไซเรนล่าสุด (ไมค์กล้อง)", !m.siren_sound ? "ยังไม่เคยตรวจ" : m.siren_sound.result === "ok" ? `ดังจริง ${Math.round(m.siren_sound.mean_db)} dB` : m.siren_sound.result === "quiet" ? `ไม่มีเสียง ${Math.round(m.siren_sound.mean_db)} dB` : "ตรวจไม่ได้", !m.siren_sound ? undefined : m.siren_sound.result === "ok" ? "text-acc" : m.siren_sound.result === "quiet" ? "text-red" : undefined]];
+    ["เสียงไซเรนล่าสุด (ไมค์กล้อง)", !m.siren_sound ? "ยังไม่เคยตรวจ" : m.siren_sound.result === "ok" ? `ดังจริง ${Math.round(m.siren_sound.mean_db)} dB` : m.siren_sound.result === "quiet" ? `ไม่มีเสียง ${Math.round(m.siren_sound.mean_db)} dB` : "ตรวจไม่ได้", !m.siren_sound ? undefined : m.siren_sound.result === "ok" ? "text-acc" : m.siren_sound.result === "quiet" ? "text-red" : undefined],
+    ["กระแสไซเรนล่าสุด (INA219)", m.ina === false ? "ยังไม่ได้ต่อ INA219" : !m.siren_current ? "ยังไม่เคยวัด" : m.siren_current.result === "ok" ? `ปกติ ${Math.round(m.siren_current.ma)} mA` : m.siren_current.result === "none" ? `ไม่มีกระแส ${Math.round(m.siren_current.ma)} mA` : m.siren_current.result === "over" ? `เกิน ${Math.round(m.siren_current.ma)} mA` : "วัดไม่ได้", !m.siren_current ? undefined : m.siren_current.result === "ok" ? "text-acc" : m.siren_current.result === "unknown" ? undefined : "text-red"]];
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -47,7 +48,7 @@ export function Esp32Tab() {
           </Card>
         </div>
       </div>
-      {own && <Card title="สั่งงานด้วยมือ" action={<span className="text-muted">ไซเรนและไฟ LED กล้องต้องใส่ PIN</span>}>
+      {own && <Card title="สั่งงานด้วยมือ" action={<span className="text-muted">ทดสอบไซเรนจะดังจริง</span>}>
         <div className="flex flex-wrap gap-2"><button className="btn" onClick={() => cmd("siren")}><Siren size={16} />ทดสอบไซเรน {d.siren_test_sec} วินาที</button><button className="btn" onClick={() => cmd("spotlight")}><Eye size={16} />เปิดไฟ LED กล้อง</button><button className="btn btn-solid" onClick={() => cmd("all_off")}><X size={16} />ดับทั้งหมด</button></div>
         <div className="mt-3"><Note>ปุ่มเปลี่ยนสถานะที่ระบบถือไว้ ตู้ควบคุมทำตามเมื่อเชื่อมต่อ · {S.demo ? "โหมดสาธิต: ไม่มีตู้จริง เห็นผลบนหน้าจอเท่านั้น" : "ถ้าตู้หลุด คำสั่งจะมีผลเมื่อกลับมาออนไลน์"}</Note></div>
       </Card>}
@@ -56,6 +57,11 @@ export function Esp32Tab() {
         <div className="grid gap-4 md:grid-cols-3">
           <NumField label="ไฟ LED กล้องดับเองหลังเปิด" unit="วินาที" value={d.spotlight_on_sec} min={10} max={1800} help="ใช้ทั้งตอนระบบสั่งและตอนกดเอง" disabled={!own} onChange={(v) => setD({ ...d, spotlight_on_sec: v })} />
           <NumField label="ทดสอบไซเรนนาน" unit="วินาที" value={d.siren_test_sec} min={1} max={10} help="สั้นพอไม่รบกวนบ้านข้างเคียง" disabled={!own} onChange={(v) => setD({ ...d, siren_test_sec: v })} />
+          <label className="flex flex-col gap-1.5 md:col-span-3"><span className="label">ระดับเสียงไซเรนตู้ <b className="num">{d.siren_volume}</b> / 10</span>
+            <input type="range" min={1} max={10} step={1} value={d.siren_volume} disabled={!own} className="w-full accent-[var(--acc)]" onChange={(ev) => setD({ ...d, siren_volume: Number(ev.target.value) })} />
+            <span className="flex justify-between text-[12px] text-muted num"><span>1 เบาสุด</span><span>10 ดังเต็ม</span></span>
+            <span className="text-[13px] text-muted">ใช้ทั้งตอนเกิดเหตุจริงและตอนกดทดสอบ · ต้องต่อ MOSFET ในตู้และใช้เฟิร์มแวร์ 1.5.0 ขึ้นไป ไม่อย่างนั้นดังเต็มเท่าเดิม</span>
+            {d.siren_volume < 10 && <Note>ตั้งเบากว่า 10 อยู่ ไซเรนจะไล่ผู้บุกรุกและเรียกเพื่อนบ้านได้น้อยลง · อย่าลืมปรับกลับเป็น 10 หลังทดสอบ</Note>}</label>
           <NumField label="ตู้ส่งสัญญาณชีพทุก" unit="วินาที" value={d.heartbeat_sec} min={2} max={60} help="ต้องสั้นกว่าเวลาที่ถือว่าหลุด" disabled={!own} onChange={(v) => setD({ ...d, heartbeat_sec: v })} />
           <label className="flex flex-col gap-1.5 md:col-span-2"><span className="label">MQTT Broker</span><input className="input" value={d.mqtt_broker} spellCheck={false} disabled={!own} onChange={(ev) => setD({ ...d, mqtt_broker: ev.target.value.trim() })} /><span className="text-[13px] text-muted">เช่น mqtt://192.168.1.2:1883 · ห้ามใส่รหัสผ่าน</span></label>
           <label className="flex flex-col gap-1.5"><span className="label">Topic</span><input className="input" value={d.mqtt_topic} spellCheck={false} disabled={!own} onChange={(ev) => setD({ ...d, mqtt_topic: ev.target.value.trim() })} /></label>
@@ -92,7 +98,7 @@ function FirmwareCard() {
   });
   const install = () => pin("ส่งอัปเดตไปที่ตู้", `ตู้จะดาวน์โหลด ${st.version} แล้วรีบูต (ประมาณ 1 นาที) ระหว่างนั้นไซเรนใช้ไม่ได้ · ถ้ารุ่นใหม่ต่อระบบไม่ได้ใน 5 นาที ตู้ย้อนกลับรุ่นเดิมเอง`, async (p) => {
     setF(await api("/esp32/firmware/install", { method: "POST", body: { pin: p } })); toast({ app: "sys", title: "ส่งคำสั่งอัปเดตแล้ว" });
-  });
+  }, { confirm: true });
   const busy = j && (j.state === "sent" || j.state === "downloading" || j.state === "ok");
   return (
     <Card title="อัปเดตเฟิร์มแวร์ตู้" action={<span className="text-muted">ตู้ดาวน์โหลดเอง ไม่ต้องอยู่วงเดียวกัน</span>}>

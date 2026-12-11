@@ -198,7 +198,7 @@ async def play(scene: int, user: User = Depends(require_role("owner", "member"))
         raise err(404, "NO_SCENE", "ไม่มีฉากนี้")
     await _stop()
     rt.siren, rt.pending, rt.last_detection, rt.spotlight_until, rt.camera_siren = None, None, None, None, False
-    rt.siren_sound = None
+    rt.siren_sound, rt.siren_current, rt.siren_duty = None, None, 100
     # ปิดเรื่องค้างก่อน ไม่ให้ฉากใหม่ไปรวมกับเรื่องของฉากก่อนตามกฎ 120 วินาที (เฉพาะโหมดสาธิต)
     with SessionLocal() as db:
         for inc in db.scalars(select(Incident).where(Incident.status != "closed")):

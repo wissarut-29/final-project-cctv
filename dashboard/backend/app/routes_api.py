@@ -75,15 +75,31 @@ def change_password(body: PasswordIn, request: Request, user: User = Depends(cur
 @router.post("/auth/pin")
 def change_pin(body: PinChangeIn, request: Request, user: User = Depends(require_role("owner", "member")),
                db: Session = Depends(get_db)):
-    """เปลี่ยน PIN ตัวเอง · ต้องใส่ PIN เดิม (ผิดนับรวมกับการล็อก 5 ครั้ง / 15 นาที) · ห้าม PIN ง่าย · ไม่เก็บค่า PIN ลง log"""
-    check_pin(db, user, body.current, request, "auth.pin_change")
+    """เปลี่ยน PIN ตัวเอง · ใส่ PIN เดิม หรือรหัสผ่านเข้าระบบ (ลืม PIN · ผู้ใช้สั่ง 11 ธ.ค. 69)
+    ผิดนับรวมกับการล็อก 5 ครั้ง / 15 นาที · ห้าม PIN ง่าย · ไม่เก็บค่า PIN/รหัสลง log"""
+    if body.password is not None:
+        if user.pin_locked_until and user.pin_locked_until > now():
+            raise err(423, "PIN_LOCKED", "ใส่ผิดหลายครั้ง เปลี่ยน PIN ไม่ได้ชั่วคราว 15 นาที")
+        if not verify_secret(body.password, user.password_hash):
+            user.failed_pin_count += 1
+            audit(db, user.id, "auth.pin_reset_fail", ip=client_ip(request))
+            if user.failed_pin_count >= LOCK_AFTER:
+                user.pin_locked_until, user.failed_pin_count = lock_time(), 0
+                audit(db, user.id, "auth.lockout", "pin", ip=client_ip(request))
+            db.commit()
+            raise err(403, "BAD_PASSWORD", "รหัสผ่านไม่ถูกต้อง")
+        user.failed_pin_count = 0
+        how = "password"
+    else:
+        check_pin(db, user, body.current, request, "auth.pin_change")
+        how = "pin"
     bad = weak_pin(body.new)
     if bad:
         raise err(422, "WEAK_PIN", bad)
-    if body.new == body.current:
+    if how == "pin" and body.new == body.current:
         raise err(422, "SAME_PIN", "PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม")
     user.pin_hash = hash_secret(body.new)
-    audit(db, user.id, "auth.pin_change", ip=client_ip(request))
+    audit(db, user.id, "auth.pin_change", how, ip=client_ip(request))
     db.commit()
     return {"ok": True}
 

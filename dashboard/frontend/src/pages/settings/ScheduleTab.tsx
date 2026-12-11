@@ -1,6 +1,6 @@
-/* ตารางโหมด (แบบเทอร์โมสตัท): เปลี่ยนเฉพาะตอนถึงเวลาเริ่ม · บันทึกต้องใส่ PIN */
+/* ตารางโหมด (แบบเทอร์โมสตัท): เปลี่ยนเฉพาะตอนถึงเวลาเริ่ม */
 import { useEffect, useState } from "react";
-import { Lock, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { DAYS, MODES } from "../../lib/labels";
 import { clone } from "../../lib/store";
@@ -53,7 +53,7 @@ export function ScheduleTab() {
             <div className="ml-auto flex items-center gap-2"><Switch checked={r.enabled} disabled={!own} label="เปิดใช้กฎนี้" onChange={(v) => upd(i, { enabled: v })} />
               {own && <button className="size-10 grid place-items-center rounded-full cursor-pointer hover:bg-card" aria-label="ลบกฎ" onClick={() => setDraft(draft.filter((_, k) => k !== i))}><Trash2 size={16} /></button>}</div>
           </div>))}</div> : <p className="text-muted">ยังไม่มีกฎ · โหมดจะเปลี่ยนเฉพาะเมื่อกดเอง</p>}
-        {own && <div className="flex gap-2 mt-4"><button className="btn" disabled={!changed} onClick={() => setDraft(clone(sched.rules))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={save}><Lock size={16} />บันทึก (ใส่ PIN)</button></div>}
+        {own && <div className="flex gap-2 mt-4"><button className="btn" disabled={!changed} onClick={() => setDraft(clone(sched.rules))}>ยกเลิกการแก้</button><button className="btn btn-solid" disabled={!changed} onClick={save}>บันทึก</button></div>}
       </Card>
     </div>
   );

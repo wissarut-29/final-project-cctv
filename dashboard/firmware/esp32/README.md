@@ -91,7 +91,7 @@ ESP32 ต่อเข้าพอร์ต 1883 ของเครื่อง�
 | `aiids/cmd/siren` | Backend → ESP32 (QoS 1, ห้าม retain) | `{cmd_id, action:on/off, issued_at, ttl_s, max_s, source}` |
 | `aiids/backend/alive` | Backend → ESP32 ทุก 5 วิ | `{ts}` |
 | `aiids/esp32/ack` | ESP32 → | `{cmd_id, ok, reason, siren, siren_left_s, handle_ms}` |
-| `aiids/esp32/heartbeat` | ESP32 → ทุก 5 วิ | `{fw, uptime_s, rssi, ip, ssid, siren, siren_left_s, free_heap, time_synced, backend_seen_s, button, ota, reset}` (reset = สาเหตุบูตล่าสุด เช่น power_on / software / task_wdt / brownout) |
+| `aiids/esp32/heartbeat` | ESP32 → ทุก 5 วิ | `{fw, uptime_s, rssi, ip, ssid, siren, siren_left_s, free_heap, time_synced, backend_seen_s, button, ota, reset, wifi_drops, wifi_reason, mqtt_drops, mqtt_state}` (reset = สาเหตุบูตล่าสุด เช่น power_on / software / task_wdt / brownout · fw 1.4.1+: นับการหลุดตั้งแต่บูต, wifi_reason = `wifi_err_reason_t` ล่าสุด เช่น 200 beacon timeout, mqtt_state = `PubSubClient::state()` ตอนหลุด เช่น -3 connection lost) |
 | `aiids/esp32/status` | ESP32 → retained | `online` / `offline` (LWT) |
 | `aiids/esp32/event` | ESP32 → | `{type: auto_off / local_silence / serial_siren / serial_off / backend_lost_line / fw_confirmed / boot}` (boot ส่งครั้งเดียวต่อการบูต detail = สาเหตุบูต) |
 | `aiids/cmd/ota` | Backend → ESP32 (QoS 1, ห้าม retain) | `{cmd_id, url, sha256, size, version, issued_at}` (fw 1.3.0+) |

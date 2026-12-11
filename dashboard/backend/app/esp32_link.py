@@ -34,6 +34,20 @@ CMD_TTL_S = 30
 MISMATCH_GRACE_S = 6
 
 
+def volume_duty(level: int) -> int:
+    """ระดับเสียง 1–10 → PWM % (10 = 100 ดังเต็ม · 1 = SIREN_VOL_MIN_DUTY) · ไม่มีระดับ 0"""
+    level = min(10, max(1, int(level)))
+    lo = min(100, max(1, settings.siren_vol_min_duty))
+    return round(lo + (100 - lo) * (level - 1) / 9)
+
+
+def saved_volume() -> int:
+    from .db import SessionLocal
+    from .services import get_setting
+    with SessionLocal() as db:
+        return int((get_setting(db, "esp32") or {}).get("siren_volume", 10))
+
+
 @dataclass
 class Cmd:
     cmd_id: str
@@ -49,8 +63,8 @@ class Cmd:
 class SirenSync:
     """ตรรกะล้วน ไม่แตะเครือข่าย (ทดสอบได้) · publish(topic, payload_str, qos) ถูกฉีดเข้ามา"""
 
-    def __init__(self, publish, clock=time.time, ack_timeout=2.0, max_retry=3):
-        self.publish, self.clock = publish, clock
+    def __init__(self, publish, clock=time.time, ack_timeout=2.0, max_retry=3, volume=lambda: 10):
+        self.publish, self.clock, self.volume = publish, clock, volume
         self.ack_timeout, self.max_retry = ack_timeout, max_retry
         self.cmd: Cmd | None = None
         self.reported: bool | None = None     # สถานะไซเรนจริงล่าสุดจาก ESP32
@@ -66,8 +80,12 @@ class SirenSync:
         return True, max(1, math.ceil(left))
 
     def _send(self, c: Cmd):
-        self.publish(T_CMD_SIREN, json.dumps({"cmd_id": c.cmd_id, "action": c.action, "issued_at": c.issued_at,
-                                              "ttl_s": CMD_TTL_S, "max_s": c.max_s, "source": "backend"}), 1)
+        d = {"cmd_id": c.cmd_id, "action": c.action, "issued_at": c.issued_at, "ttl_s": CMD_TTL_S, "max_s": c.max_s,
+             "source": "backend"}
+        if c.action == "on":
+            d["volume"] = level = self.volume()
+            d["duty"] = rt.siren_duty = volume_duty(level)
+        self.publish(T_CMD_SIREN, json.dumps(d), 1)
 
     def tick(self) -> str | None:
         """เรียกถี่ ๆ (ทุก ~0.1 วินาที) · คืน 'noack' ครั้งเดียวเมื่อส่งครบแล้ว ESP32 ไม่ตอบ"""
@@ -161,7 +179,7 @@ async def run():
     cl.loop_start()
 
     checks: set[asyncio.Task] = set()   # งานฟังเสียงไซเรนที่กำลังทำ (กัน GC เก็บทิ้งกลางทาง)
-    sync = SirenSync(lambda topic, payload, qos: cl.publish(topic, payload, qos=qos),
+    sync = SirenSync(lambda topic, payload, qos: cl.publish(topic, payload, qos=qos), volume=saved_volume,
                      ack_timeout=settings.esp32_ack_timeout_sec, max_retry=settings.esp32_max_retry)
     last_alive = 0.0
     try:
@@ -187,11 +205,14 @@ async def run():
                         checks = {t for t in checks if not t.done()}
                 elif topic == T_HB:
                     sync.on_heartbeat(d)
-                    d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"), siren_sound=rt.siren_sound)
+                    d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"), siren_sound=rt.siren_sound,
+                             siren_current=rt.siren_current)
                     with SessionLocal() as db:
                         await handle_heartbeat(db, HeartbeatIn(component="esp32", status="ok", metrics=d))
                 elif topic == firmware.T_OTA:
                     firmware.on_report(d)
+                elif topic == T_EVENT and d.get("type") == "siren_current":
+                    await siren_check.on_current(d)       # INA219: มีกระแสไหลผ่านไซเรนจริงไหม
                 elif topic == T_EVENT and d.get("type") == "local_silence":
                     with SessionLocal() as db:   # กดปุ่มในตู้ (แบบ B) → ปิดไซเรนรอบนี้ ไม่เปลี่ยนโหมด
                         siren_off(db, source="local")

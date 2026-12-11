@@ -1,7 +1,7 @@
 /* ตัวแก้รั้วเสมือนและพื้นที่บนภาพกล้อง (พิกัด 0..1 บน viewBox 1600×900)
    กดปุ่มเพื่อเพิ่ม · ลากในพื้นที่เพื่อย้าย · ลากจุดขาวเพื่อปรับรูปร่าง · คลิกจุดกลางเส้นเพื่อเพิ่มจุด · Delete ลบ · ลูกศรเลื่อน (Shift ไกลขึ้น) */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Lock, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { MODES, ZK } from "../../lib/labels";
 import { clone, load, save } from "../../lib/store";
@@ -93,7 +93,7 @@ export function ZonesTab() {
     return <g key={i} data-zi={i} opacity={op} style={{ cursor: ed ? "move" : "pointer" }}><polygon points={pts} fill={st.fill} stroke={st.stroke} strokeWidth={selected ? 7 : 4} strokeDasharray={st.dash} />{label}</g>;
   }), [zones, sel, ed]);
 
-  const saveAll = () => pin("บันทึกพื้นที่", "การแก้รั้วเสมือนและพื้นที่ต้องใส่ PIN · ตัวตรวจจับจะโหลดฉบับใหม่ทันที", async (p) => {
+  const saveAll = () => pin("บันทึกพื้นที่", "ตัวตรวจจับจะโหลดฉบับใหม่ทันที", async (p) => {
     const r = await api(`/cameras/${cam.id}/zones`, { method: "PUT", body: { zones, pin: p } });
     await reloadConfig(); setDirty(false); toast({ app: "sys", title: "บันทึกพื้นที่แล้ว", body: `ตัวตรวจจับใช้ฉบับที่ ${r.version}` });
   });
@@ -153,7 +153,7 @@ export function ZonesTab() {
         </Card>}
         <div className="card p-5 flex flex-col gap-3">
           <span className={`text-sm ${dirty ? "text-amber font-semibold" : "text-muted"}`}>{dirty ? "ยังไม่ได้บันทึก" : `ตัวตรวจจับใช้พื้นที่ฉบับที่ ${config!.version}`}</span>
-          <div className="flex gap-2"><button className="btn flex-1" disabled={!dirty} onClick={() => reset()}>ยกเลิกการแก้</button><button className="btn btn-solid flex-1" disabled={!ed || !dirty} onClick={saveAll}><Lock size={16} />บันทึก (ใส่ PIN)</button></div>
+          <div className="flex gap-2"><button className="btn flex-1" disabled={!dirty} onClick={() => reset()}>ยกเลิกการแก้</button><button className="btn btn-solid flex-1" disabled={!ed || !dirty} onClick={saveAll}>บันทึก</button></div>
         </div>
       </div>
     </div>

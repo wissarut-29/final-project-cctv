@@ -1,4 +1,4 @@
-/* ข้อมูลและการเก็บ (เจ้าของบ้าน): จำนวนข้อมูล · ระยะเก็บ (ลดต้องใส่ PIN) · ล้างข้อมูล (PIN · ย้อนกลับไม่ได้) */
+/* ข้อมูลและการเก็บ (เจ้าของบ้าน): จำนวนข้อมูล · ระยะเก็บ · ล้างข้อมูล (ถามยืนยัน · ย้อนกลับไม่ได้) */
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
@@ -17,9 +17,9 @@ export function DataTab() {
   const changed = JSON.stringify(rd) !== JSON.stringify(d.retention);
   const reducing = ["incidents_days", "notify_log_days", "audit_days"].some((k) => rd[k] < d.retention[k]);
   const save = () => { const go = async (p: string | null) => { setD(await api("/settings/retention", { method: "PUT", body: { ...rd, pin: p } })); setR(null); toast({ app: "sys", title: "บันทึกระยะเก็บข้อมูลแล้ว" }); };
-    reducing ? pin("ลดระยะเก็บข้อมูล", "หลักฐานเก่าจะถูกลบเร็วขึ้น ต้องใส่ PIN", go) : go(null).catch(showErr); };
+    go(null).catch(showErr); };
   const purge = (scope: string) => pin(scope === "test" ? "ลบฉากทดสอบ" : "ลบข้อมูลที่เกินกำหนด", scope === "test" ? `ลบเหตุจากฉากทดสอบ ${d.counts.test_incidents} เรื่อง ย้อนกลับไม่ได้` : "ลบตามระยะเก็บที่ตั้งไว้ ย้อนกลับไม่ได้", async (p) => {
-    const x = await api("/data/purge", { method: "POST", body: { scope, pin: p } }); setD(x.stats); toast({ app: "sys", title: "ลบข้อมูลแล้ว", body: `เหตุการณ์ ${x.incidents} · แจ้งเตือน ${x.notifications} · บันทึก ${x.audit}` }); });
+    const x = await api("/data/purge", { method: "POST", body: { scope, pin: p } }); setD(x.stats); toast({ app: "sys", title: "ลบข้อมูลแล้ว", body: `เหตุการณ์ ${x.incidents} · แจ้งเตือน ${x.notifications} · บันทึก ${x.audit}` }); }, { confirm: true });
   const exp = d.expired;
   return (
     <div className="flex flex-col gap-4">
@@ -36,7 +36,7 @@ export function DataTab() {
         <SwRow title="ล้างข้อมูลที่เกินกำหนดเองทุกวัน 03:00" help="ปิดไว้ถ้าต้องการเก็บไว้ตรวจก่อนลบเอง" checked={rd.auto_purge} onChange={(v) => setR({ ...rd, auto_purge: v })} />
         <SaveRow changed={changed} needPin={reducing} onReset={() => setR(null)} onSave={save} />
       </Card>
-      <Card title="ล้างข้อมูล" action={<span className="text-muted">ต้องใส่ PIN · ย้อนกลับไม่ได้</span>}>
+      <Card title="ล้างข้อมูล" action={<span className="text-muted">ย้อนกลับไม่ได้</span>}>
         <div className="flex flex-col gap-2">
           <div className="row-item flex-wrap"><div className="flex-1 min-w-[220px]"><b>ลบข้อมูลที่เกินระยะเก็บตอนนี้</b><p className="text-[13px] text-muted">ตามค่าที่บันทึกไว้ด้านบน · เหตุการณ์ {exp.incidents} เรื่อง, แจ้งเตือน {exp.notifications}, บันทึกการแก้ไข {exp.audit}</p></div>
             <button className="btn" disabled={!(exp.incidents + exp.notifications + exp.audit)} onClick={() => purge("expired")}><Trash2 size={16} />ลบที่เกินกำหนด</button></div>

@@ -118,19 +118,21 @@ def test_bad_bbox_rejected(c):
     assert c.post("/internal/events", json=ev("SUSPICIOUS", "hacking"), headers=K).status_code == 422
 
 
-def test_mode_home_needs_pin_and_locks_after_5(c):
+def test_mode_home_no_pin_and_pin_locks_after_5(c):
+    """ผู้ใช้สั่ง 11 ธ.ค. 69: เปลี่ยนเป็นอยู่บ้านไม่ต้องใช้ PIN · PIN เหลือแค่ปิด/ยกเลิกไซเรน (ล็อกเมื่อผิด 5 ครั้งเหมือนเดิม)"""
     set_mode(c, "away")
-    assert c.put("/api/v1/mode", json={"mode": "home"}).status_code == 403  # ไม่ใส่ PIN นับเป็นผิดครั้งที่ 1
-    for _ in range(4):  # ผิดครั้งที่ 2–5 → ครั้งที่ 5 ล็อก
-        assert set_mode(c, "home", pin="111222").status_code == 403
-    assert set_mode(c, "home").status_code == 423  # PIN ถูกก็ยังใช้ไม่ได้ระหว่างล็อก
+    assert c.put("/api/v1/mode", json={"mode": "home"}).status_code == 200
+    url = "/api/v1/auth/pin"
+    for _ in range(5):  # ผิดครั้งที่ 1–5 → ครั้งที่ 5 ล็อก
+        assert c.post(url, json={"current": "111222", "new": "730195"}).status_code == 403
+    assert c.post(url, json={"current": "246810", "new": "730195"}).status_code == 423  # PIN ถูกก็ยังใช้ไม่ได้ระหว่างล็อก
     from app.db import SessionLocal
     from app.models import User
     with SessionLocal() as db:
         u = db.query(User).filter_by(username="owner").one()
         u.pin_locked_until = None
         db.commit()
-    assert set_mode(c, "home").status_code == 200
+    assert c.post(url, json={"current": "246810", "new": "246810"}).status_code == 422  # ปลดล็อกแล้วใช้ได้ (ซ้ำ PIN เดิม = 422)
 
 
 def test_arm_without_pin(c):
@@ -308,8 +310,7 @@ def test_zones_save_needs_pin_and_bumps_version(c):
     v0 = c.get("/api/v1/config").json()["version"]
     zones = [{"name": "รั้วใหม่", "kind": "fence_line", "points": [[0.1, 0.7], [0.9, 0.65]], "direction": "both"},
              {"name": "หน้าประตู", "kind": "watch", "points": [[0.5, 0.6], [0.9, 0.6], [0.9, 0.95]], "dwell_sec": 60}]
-    assert c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": zones}).status_code == 403
-    r = c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": zones, "pin": "246810"})
+    r = c.put(f"/api/v1/cameras/{cam['id']}/zones", json={"zones": zones})  # ไม่ต้องใช้ PIN แล้ว
     assert r.status_code == 200 and r.json()["version"] == v0 + 1
     cfg = c.get("/internal/config", headers=K).json()
     front = next(x for x in cfg["cameras"] if x["key"] == "front")
@@ -328,8 +329,7 @@ def test_camera_add_and_disable_needs_pin(c):
     r = c.post("/api/v1/cameras", json={"name": "Back Yard", "source_type": "demo"}).json()
     assert r["key"].startswith("back")
     body = {"name": "Back Yard", "source_type": "demo", "enabled": False}
-    assert c.put(f"/api/v1/cameras/{r['id']}", json=body).status_code == 403
-    assert c.put(f"/api/v1/cameras/{r['id']}", json={**body, "pin": "246810"}).json()["enabled"] is False
+    assert c.put(f"/api/v1/cameras/{r['id']}", json=body).json()["enabled"] is False  # ไม่ต้องใช้ PIN แล้ว
     url = f"/api/v1/cameras/{r['id']}"
     assert c.request("DELETE", url, params={"pin": "246810"}).status_code == 422  # PIN ใน query ไม่รับแล้ว
     assert c.request("DELETE", url, headers={"X-Pin": "246810"}).status_code == 422
@@ -339,7 +339,6 @@ def test_camera_add_and_disable_needs_pin(c):
 def test_detection_settings(c):
     body = {"dwell_sec_default": 60, "siren_delay_sec": 45, "vlm_timeout_sec": 10, "min_confidence": 0.6, "confirm_frames": 3,
             "siren_max_sec": 120}
-    assert c.put("/api/v1/settings/detection", json=body).status_code == 403
     bad = {**body, "vlm_timeout_sec": 20, "siren_delay_sec": 15, "pin": "246810"}  # VLM ต้องตอบก่อนไซเรน
     assert c.put("/api/v1/settings/detection", json=bad).status_code == 422
     assert c.put("/api/v1/settings/detection", json={**body, "pin": "246810"}).json()["siren_delay_sec"] == 45
@@ -402,9 +401,11 @@ def test_change_pin(c):
     assert c.post(url, json={"current": "246810", "new": "246810"}).status_code == 422  # ซ้ำ PIN เดิม
     assert c.post(url, json={"current": "246810", "new": "730195"}).status_code == 200
     set_mode(c, "away")
-    assert set_mode(c, "home", pin="246810").status_code == 403  # PIN เดิมใช้ไม่ได้แล้ว
-    assert set_mode(c, "home", pin="730195").status_code == 200
-    assert c.post(url, json={"current": "730195", "new": "246810"}).status_code == 200  # คืนค่าให้เทสต์อื่น
+    assert c.post(url, json={"current": "246810", "new": "514273"}).status_code == 403  # PIN เดิมใช้ไม่ได้แล้ว
+    # ลืม PIN: ตั้งใหม่ด้วยรหัสผ่านเข้าระบบ
+    assert c.post(url, json={"password": "wrong-pass", "new": "514273"}).status_code == 403
+    assert c.post(url, json={"password": "pw-test-1234", "new": "123456"}).status_code == 422  # PIN ง่ายยังห้าม
+    assert c.post(url, json={"password": "pw-test-1234", "new": "246810"}).status_code == 200  # คืนค่าให้เทสต์อื่น
     from app.db import SessionLocal
     from app.models import User
     with SessionLocal() as db:  # ล้างตัวนับ PIN ผิดที่เกิดในเทสต์นี้
@@ -498,8 +499,7 @@ def test_cameras_bulk_save_one_pin(c):
     # ปิดกล้องในชุดต้องใส่ PIN
     porch = next(x for x in got if x["name"] == "Porch")
     off = [{**{k: porch[k] for k in ("id", "name", "source_type", "source_ref")}, "enabled": False}]
-    assert c.put("/api/v1/cameras", json={"cameras": off}).status_code == 403
-    assert c.put("/api/v1/cameras", json={"cameras": off, "pin": "246810"}).status_code == 200
+    assert c.put("/api/v1/cameras", json={"cameras": off}).status_code == 200  # ไม่ต้องใช้ PIN แล้ว
     c.request("DELETE", f"/api/v1/cameras/{porch['id']}", json={"pin": "246810"})
 
 
@@ -527,10 +527,8 @@ def test_watchdog_api_pin_rules(c):
     cfg = c.get("/api/v1/watchdog").json()["config"]
     body = {k: cfg[k] for k in ("enabled", "after_sec", "max_per_hour", "targets")}
     assert c.put("/api/v1/watchdog", json={**body, "after_sec": 180}).status_code == 200  # ไม่ได้ลดการป้องกัน ไม่ต้องใส่ PIN
-    assert c.put("/api/v1/watchdog", json={**body, "enabled": False}).status_code == 403
-    assert c.put("/api/v1/watchdog", json={**body, "enabled": False, "pin": "246810"}).json()["config"]["enabled"] is False
+    assert c.put("/api/v1/watchdog", json={**body, "enabled": False}).json()["config"]["enabled"] is False
     c.put("/api/v1/watchdog", json={**body, "pin": "246810"})
-    assert c.post("/api/v1/watchdog/restart", json={"component": "pipeline"}).status_code == 403
     assert c.post("/api/v1/watchdog/restart", json={"component": "nope", "pin": "246810"}).status_code == 404
     r = c.post("/api/v1/watchdog/restart", json={"component": "pipeline", "pin": "246810"}).json()
     assert r["kind"] == "manual" and r["status"] == "simulated"
@@ -585,8 +583,7 @@ def test_demo_accounts_public_only_with_default_secrets(c):
 def test_esp32_commands_and_settings(c):
     s = c.get("/api/v1/esp32").json()
     assert s["config"]["siren_test_sec"] == 3
-    assert c.post("/api/v1/esp32/test", json={"target": "siren"}).status_code == 403  # ไม่มี PIN
-    r = c.post("/api/v1/esp32/test", json={"target": "siren", "pin": "246810"}).json()
+    r = c.post("/api/v1/esp32/test", json={"target": "siren"}).json()  # ไม่ต้องใช้ PIN แล้ว
     assert r["siren"]["test"] is True and c.get("/api/v1/status").json()["siren"] is not None
     assert c.post("/api/v1/esp32/test", json={"target": "all_off"}).json()["siren"] is None
     r = c.put("/api/v1/settings/esp32", json={**s["config"], "spotlight_on_sec": 60}).json()
@@ -604,11 +601,9 @@ def test_notify_test_and_prefs(c):
 def test_retention_and_purge(c):
     st = c.get("/api/v1/data/stats").json()
     r = st["retention"]
-    assert c.put("/api/v1/settings/retention", json={**r, "incidents_days": 30}).status_code == 403  # ลดระยะเก็บต้องใส่ PIN
-    assert c.put("/api/v1/settings/retention", json={**r, "incidents_days": 30, "pin": "246810"}).status_code == 200
+    assert c.put("/api/v1/settings/retention", json={**r, "incidents_days": 30}).status_code == 200  # ไม่ต้องใช้ PIN แล้ว
     c.put("/api/v1/settings/retention", json={**r, "pin": "246810"})
-    assert c.post("/api/v1/data/purge", json={"scope": "test"}).status_code == 403
-    out = c.post("/api/v1/data/purge", json={"scope": "test", "pin": "246810"}).json()
+    out = c.post("/api/v1/data/purge", json={"scope": "test"}).json()
     assert out["stats"]["counts"]["test_incidents"] == 0
     c.post("/api/v1/demo/reset?seed=true")
 
@@ -634,7 +629,6 @@ def test_esp32_firmware_pull_ota(c):
     good = bytes([0xE9]) + b"\x00" * 100 + b"AIIDS_FW=1.3.0\x00" + b"\x01" * 50
     up = lambda data, pin="246810": c.post("/api/v1/esp32/firmware", content=data,
                                            headers={"Content-Type": "application/octet-stream", "X-PIN": pin})
-    assert up(good, pin="000000").status_code == 403
     assert up(b"hello").status_code == 400
     assert up(bad).status_code == 400
     r = up(good).json()
@@ -644,7 +638,6 @@ def test_esp32_firmware_pull_ota(c):
     firmware.publish = lambda t, p, q: sent.append((t, js.loads(p)))
     rt.heartbeats["esp32"] = {"status": "ok", "metrics": {"fw": "1.2.1"}, "ts": now()}
     try:
-        assert c.post("/api/v1/esp32/firmware/install", json={"pin": "000000"}).status_code == 403
         j = c.post("/api/v1/esp32/firmware/install", json={"pin": "246810"}).json()["job"]
         assert j["state"] == "sent" and j["version"] == "1.3.0"
         topic, cmd = sent[-1]
@@ -724,3 +717,23 @@ def test_camera_light_and_backup_siren():
     assert g.calls == ["start"]
     ctl2.apply(False, False)
     assert g.calls == ["start", "stop"]
+
+
+def test_siren_still_needs_pin_and_internal_fw(c):
+    """PIN เหลือแค่ปิด/ยกเลิกไซเรน · ผู้ดูแลส่งเฟิร์มแวร์ผ่าน /internal ด้วย API key (ไม่ต้องล็อกอิน)"""
+    from app.auth import PIN_ACTIONS
+    assert {"siren.silence", "siren.cancel"} <= PIN_ACTIONS and "mode.home" not in PIN_ACTIONS
+    assert c.post("/api/v1/alarm/silence", json={}).status_code == 403   # ไม่มี PIN
+    assert c.post("/api/v1/alarm/cancel", json={}).status_code == 403
+    from app.db import SessionLocal
+    from app.models import User
+    with SessionLocal() as db:
+        u = db.query(User).filter_by(username="owner").one()
+        u.failed_pin_count, u.pin_locked_until = 0, None
+        db.commit()
+    good = bytes([0xE9]) + b"\x00" * 100 + b"AIIDS_FW=1.4.1\x00" + b"\x01" * 50
+    hdr = {"Content-Type": "application/octet-stream"}
+    assert c.post("/internal/esp32/firmware", content=good, headers=hdr).status_code == 401
+    r = c.post("/internal/esp32/firmware", content=good, headers={**hdr, **K})
+    assert r.status_code == 200 and r.json()["stored"]["version"] == "1.4.1"
+    assert c.get("/internal/esp32/firmware", headers=K).json()["stored"]["version"] == "1.4.1"
