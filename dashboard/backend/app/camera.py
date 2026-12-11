@@ -7,8 +7,10 @@
 ทำแบบเดียวกับ esp32_link: Backend ถือสถานะที่ต้องการ งานนี้ทำให้กล้องตรงตาม ทุก 1 วินาที · สั่งไม่สำเร็จ → ลองใหม่ทุก 10 วินาที
 ไม่ตั้ง TAPO_HOST = จำลอง (บันทึก log เท่านั้น)
 
-ยังไม่ได้ทดสอบกับกล้องจริง (10 ธ.ค.): ไม่รู้ว่า C320WS รับ force_wtl_state ไหม และสั่ง manual alarm ได้ไหมตอนปิดการแจ้งเตือนในตัวกล้อง
-→ ไฟลองแบบ force white lamp ก่อน ไม่ได้ค่อยใช้ manual alarm แบบไฟอย่างเดียว · ตั้งค่า alarm แล้วคืนค่าเดิมเสมอ
+ทดสอบกล้องจริง C320WS fw 1.6.6 (11 ธ.ค.): ต้องใช้ user admin + รหัสบัญชี TP-Link (บัญชีกล้อง third-party ตั้งค่าไม่ได้)
+- ไฟ: force_wtl_state ไม่รองรับ (สั่งแล้วไม่ error แต่ไฟไม่ติด) · ใช้ reverseWhitelampStatus ได้ ติด 30 วิแล้วดับเอง
+  → อ่าน getWhitelampStatus แล้วสลับเมื่อไม่ตรง และสั่งซ้ำทุก REFRESH_S ระหว่างที่ต้องการไฟ
+- ไซเรน: setAlarm (method "set" แบบเก่า) ได้ METHOD_DO_NOT_EXIST → ข้ามไปสั่ง manual alarm ตามค่าที่ตั้งในกล้อง (ยังไม่ได้ทดสอบเสียงจริง)
 """
 import asyncio
 import logging
@@ -20,6 +22,7 @@ from .timeutil import now
 
 log = logging.getLogger("camera")
 RETRY_S = 10
+REFRESH_S = 3                  # ไฟกล้องดับเองหลัง 30 วิ → เช็ค+สั่งซ้ำทุก 3 วิ (มืดไม่เกิน ~3 วิ ทุก 30 วิ)
 
 
 class TapoCtl:
@@ -28,8 +31,7 @@ class TapoCtl:
     def __init__(self, factory=None):
         self.factory = factory or self._connect
         self.cam = None
-        self.light_mode = None        # "whitelamp" / "alarm" (หาเองครั้งแรก)
-        self.saved_alarm = None       # ค่า alarm เดิมของกล้อง คืนให้ตอนปิด
+        self.saved_alarm = None       # ค่า alarm เดิมของกล้อง คืนให้ตอนปิด (เฉพาะเมื่อ setAlarm สำเร็จ)
         self.alarm_on = False
 
     @staticmethod
@@ -43,11 +45,20 @@ class TapoCtl:
             self.cam = self.factory()
         return self.cam
 
+    def _lamp(self, on: bool):
+        c = self._c()
+        if bool(c.getWhitelampStatus().get("status")) != on:
+            c.reverseWhitelampStatus()
+
     def _alarm(self, sound: bool, light: bool):
         c = self._c()
-        if self.saved_alarm is None:
-            self.saved_alarm = c.getAlarm()
-        c.setAlarm(True, soundEnabled=sound, lightEnabled=light)
+        if not self.alarm_on:
+            saved = c.getAlarm()
+            try:
+                c.setAlarm(True, soundEnabled=sound, lightEnabled=light)
+                self.saved_alarm = saved
+            except Exception as e:       # C320WS fw 1.6.6 ไม่มี method set แบบเก่า → ใช้ค่าที่ตั้งในกล้อง
+                log.warning("กล้องไม่รับ setAlarm (%s) → สั่ง manual alarm ตามค่าในกล้อง", e)
         c.startManualAlarm()
         self.alarm_on = True
 
@@ -62,27 +73,14 @@ class TapoCtl:
             self.saved_alarm = None
 
     def apply(self, light: bool, siren: bool):
-        """ตั้งกล้องให้ตรงสถานะ · โยน exception ถ้าสั่งไม่ได้ (ผู้เรียกลองใหม่)"""
+        """ตั้งกล้องให้ตรงสถานะ · เรียกซ้ำได้ · โยน exception ถ้าสั่งไม่ได้ (ผู้เรียกลองใหม่)"""
         try:
             if siren:                                    # ไซเรนสำรอง: เสียง + ไฟ
                 self._alarm(sound=True, light=True)
                 return
-            if self.alarm_on and (not light or self.light_mode != "alarm"):
+            if self.alarm_on:
                 self._alarm_stop()
-            if light:
-                if self.light_mode in (None, "whitelamp"):
-                    try:
-                        self._c().setForceWhitelampState(True)
-                        self.light_mode = "whitelamp"
-                        return
-                    except Exception as e:
-                        if self.light_mode == "whitelamp":
-                            raise
-                        log.warning("กล้องไม่รับ force white lamp (%s) → ใช้ manual alarm แบบไฟอย่างเดียว", e)
-                        self.light_mode = "alarm"
-                self._alarm(sound=False, light=True)
-            elif self.light_mode == "whitelamp":
-                self._c().setForceWhitelampState(False)
+            self._lamp(light)
         except Exception:
             self.cam = None                              # session หมดอายุ/กล้องรีบูต → ต่อใหม่รอบหน้า
             raise
@@ -100,18 +98,20 @@ async def run(ctl: TapoCtl | None = None):
     """งานเบื้องหลัง (เริ่มใน main.lifespan เสมอ · ไม่มี TAPO_HOST = จำลอง)"""
     ctl = ctl or TapoCtl()
     have = (False, False)
-    fail_at = 0.0
+    fail_at = ok_at = 0.0
     while True:
         want = wanted()
-        if want != have and (not fail_at or time.time() - fail_at >= RETRY_S):
+        refresh = want == (True, False) and settings.tapo_host and time.time() - ok_at >= REFRESH_S
+        if (want != have or refresh) and (not fail_at or time.time() - fail_at >= RETRY_S):
             if not settings.tapo_host:
                 log.info("กล้อง (จำลอง ไม่ได้ตั้ง TAPO_HOST): ไฟ=%s ไซเรนสำรอง=%s", *want)
                 have = want
             else:
                 try:
                     await asyncio.to_thread(ctl.apply, *want)
-                    log.info("กล้อง: ไฟ=%s ไซเรนสำรอง=%s", *want)
-                    have, fail_at = want, 0.0
+                    if want != have:
+                        log.info("กล้อง: ไฟ=%s ไซเรนสำรอง=%s", *want)
+                    have, fail_at, ok_at = want, 0.0, time.time()
                     rt.heartbeats["tapo"] = {"status": "ok", "metrics": {"light": want[0], "siren": want[1]}, "ts": now()}
                 except Exception as e:
                     fail_at = time.time()

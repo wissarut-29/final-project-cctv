@@ -68,21 +68,28 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
   );
 }
 function PinChangeDialog({ onClose }: { onClose: () => void }) {
-  const { toast } = useApp(); const [msg, setMsg] = useState("");
+  /* ลืม PIN (ผู้ใช้สั่ง 11 ธ.ค. 69): ตั้ง PIN ใหม่ด้วยรหัสผ่านเข้าระบบแทน PIN เดิม */
+  const { toast } = useApp(); const [msg, setMsg] = useState(""); const [forgot, setForgot] = useState(false);
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     if (f.get("n1") !== f.get("n2")) return setMsg("PIN ใหม่ทั้งสองช่องไม่ตรงกัน");
-    try { await api("/auth/pin", { method: "POST", body: { current: f.get("cur"), new: f.get("n1") } }); onClose(); toast({ app: "sys", title: "เปลี่ยน PIN แล้ว", body: "ครั้งถัดไปให้ใช้ PIN ใหม่" }); }
+    const body = forgot ? { password: f.get("pw"), new: f.get("n1") } : { current: f.get("cur"), new: f.get("n1") };
+    try { await api("/auth/pin", { method: "POST", body }); onClose(); toast({ app: "sys", title: forgot ? "ตั้ง PIN ใหม่แล้ว" : "เปลี่ยน PIN แล้ว", body: "ครั้งถัดไปให้ใช้ PIN ใหม่" }); }
     catch (er) { setMsg((er as Error).message); }
   };
   const pinIn = (name: string, label: string, ac: string) => <label className="flex flex-col gap-1"><span className="label">{label}</span><input name={name} className="input num" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete={ac} required /></label>;
   return (
-    <Modal title="เปลี่ยน PIN" onClose={onClose}>
+    <Modal title={forgot ? "ลืม PIN · ตั้งใหม่" : "เปลี่ยน PIN"} onClose={onClose}>
       <form className="flex flex-col gap-3" onSubmit={submit}>
-        {pinIn("cur", "PIN เดิม", "current-password")}{pinIn("n1", "PIN ใหม่ (ตัวเลข 6 หลัก)", "new-password")}{pinIn("n2", "ยืนยัน PIN ใหม่", "new-password")}
+        {forgot
+          ? <label className="flex flex-col gap-1"><span className="label">รหัสผ่านเข้าระบบ</span><input name="pw" className="input" type="password" autoComplete="current-password" required /></label>
+          : pinIn("cur", "PIN เดิม", "current-password")}
+        <button type="button" className="self-start text-[13px] underline text-muted cursor-pointer" onClick={() => { setForgot(!forgot); setMsg(""); }}>
+          {forgot ? "จำ PIN เดิมได้" : "ลืม PIN? ใช้รหัสผ่านเข้าระบบแทน"}</button>
+        {pinIn("n1", "PIN ใหม่ (ตัวเลข 6 หลัก)", "new-password")}{pinIn("n2", "ยืนยัน PIN ใหม่", "new-password")}
         <p className="text-sm text-red min-h-5" role="alert">{msg}</p>
-        <p className="text-[13px] text-muted">PIN ใช้ยืนยันก่อนเปลี่ยนเป็นโหมดอยู่บ้าน ยกเลิกหรือปิดไซเรน และแก้ค่าที่ลดการป้องกัน · ห้ามเลขเรียงหรือเลขซ้ำ · ใส่ PIN เดิมผิด 5 ครั้งจะล็อก 15 นาที</p>
-        <div className="flex gap-2"><button type="button" className="btn flex-1" onClick={onClose}>ยกเลิก</button><button className="btn btn-solid flex-1">เปลี่ยน PIN</button></div>
+        <p className="text-[13px] text-muted">PIN ใช้ยืนยันก่อนเปลี่ยนเป็นโหมดอยู่บ้าน ยกเลิกหรือปิดไซเรน และแก้ค่าที่ลดการป้องกัน · ห้ามเลขเรียงหรือเลขซ้ำ · ใส่ผิด 5 ครั้งจะล็อก 15 นาที</p>
+        <div className="flex gap-2"><button type="button" className="btn flex-1" onClick={onClose}>ยกเลิก</button><button className="btn btn-solid flex-1">{forgot ? "ตั้ง PIN ใหม่" : "เปลี่ยน PIN"}</button></div>
       </form>
     </Modal>
   );

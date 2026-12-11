@@ -26,8 +26,10 @@ class Settings:
     server_down_alert_sec = int(os.getenv("SERVER_DOWN_ALERT_SEC", "120"))  # บูตแล้วพบว่าหยุดไปนานกว่านี้ → ส่ง LINE
     public_base_url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
     demo_mode = _bool("DEMO_MODE", "1")
-    demo_password = os.getenv("DEMO_PASSWORD", "demo1234")
-    demo_pin = os.getenv("DEMO_PIN", "246810")
+    # ไม่มีค่าตั้งต้นใน repo (public · รีวิว #17) · ว่าง = สุ่มตอนสร้างบัญชีสาธิตครั้งแรก แล้วเขียนไว้ที่ backend/data/demo_accounts.txt
+    demo_password = os.getenv("DEMO_PASSWORD", "")
+    demo_pin = os.getenv("DEMO_PIN", "")
+    demo_show_accounts = os.getenv("DEMO_SHOW_ACCOUNTS", "0") == "1"   # แสดงบัญชีสาธิตบนหน้าเข้าสู่ระบบ (เครื่องสาธิตในห้องสอบเท่านั้น)
     web_dir = Path(os.getenv("WEB_DIR", str(ROOT / "web")))            # หน้าเว็บ JS เดิม (เก็บไว้ที่ /classic/ และเป็นที่อยู่ของ web/samples)
     # หน้าเว็บ React (frontend/dist) · ถ้ายังไม่ได้ build หรือตั้ง UI=classic จะใช้หน้าเว็บเดิมที่ /
     ui_dist = Path(os.getenv("UI_DIST", str(ROOT / "frontend" / "dist")))
@@ -41,11 +43,27 @@ class Settings:
     tapo_host = os.getenv("TAPO_HOST", "")
     tapo_user = os.getenv("TAPO_USER", "admin")
     tapo_password = os.getenv("TAPO_PASSWORD", "")
-    camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "")   # ว่าง = ไม่อัดคลิป (clip.py)
+    # go2rtc (go2rtc.py): ตัวเดียวที่ต่อกล้อง · ว่าง = ไม่มีภาพสดจริง/ค้นหากล้องไม่ได้
+    go2rtc_url = os.getenv("GO2RTC_URL", "").rstrip("/")
+    go2rtc_user = os.getenv("GO2RTC_USER", "")
+    go2rtc_password = os.getenv("GO2RTC_PASSWORD", "")
+    go2rtc_rtsp = os.getenv("GO2RTC_RTSP", "").rstrip("/")             # rtsp://user:pass@127.0.0.1:8285 (ส่งต่อให้ตัวอัดคลิป/โมเดล)
+    camera_scan_subnet = os.getenv("CAMERA_SCAN_SUBNET", "")          # ว่าง = /24 ของการ์ดที่ออกเน็ต
+    # ว่าง = อ่านสตรีม front จาก go2rtc (ถ้าตั้ง GO2RTC_RTSP) ไม่งั้นไม่อัดคลิป (clip.py)
+    camera_rtsp_url = os.getenv("CAMERA_RTSP_URL", "") or (f"{go2rtc_rtsp}/front" if go2rtc_rtsp else "")
     clip_pre_s = float(os.getenv("CLIP_PRE_S", "10"))
     clip_post_s = float(os.getenv("CLIP_POST_S", "10"))
+    # ฟังเสียงไซเรนตู้ผ่านไมค์กล้อง (siren_check.py) · ปิดไว้ก่อนจนกว่าจะวัดเกณฑ์กับกล้องจริง (รีวิว #25)
+    siren_audio_check = os.getenv("SIREN_AUDIO_CHECK", "0") == "1"
+    siren_audio_min_db = float(os.getenv("SIREN_AUDIO_MIN_DB", "-25"))  # ยังไม่ได้วัดกับกล้องจริง ต้องปรับ
+    siren_check_sec = float(os.getenv("SIREN_CHECK_SEC", "2.5"))
+    # ปรับเสียงไซเรน (MOSFET · fw 1.5.0) และวัดกระแส (INA219) · ค่ายังไม่ได้วัดกับวงจรจริง
+    siren_vol_min_duty = int(os.getenv("SIREN_VOL_MIN_DUTY", "50"))   # ระดับ 1 = PWM กี่ % (ต่ำกว่านี้ไซเรนอาจเงียบ)
+    siren_min_ma = float(os.getenv("SIREN_MIN_MA", "40"))             # ไซเรนเปิดแต่กระแสต่ำกว่านี้ = สาย/ฟิวส์/ไซเรนเสีย
+    siren_max_ma = float(os.getenv("SIREN_MAX_MA", "1500"))           # สูงกว่านี้ = สายช็อต
     media_dir = Path(os.getenv("MEDIA_DIR", str(ROOT / "backend" / "data" / "media")))   # ภาพเหตุการณ์ (media.py)
     fw_dir = Path(os.getenv("FW_DIR", str(ROOT / "backend" / "data" / "firmware")))
+    fw_ota = os.getenv("FW_OTA", "0") == "1"   # อัปเดตเฟิร์มแวร์จากแดชบอร์ด/internal · เฉพาะช่วงทดสอบ ติดตั้งจริง = 0
     ota_base_url = (os.getenv("OTA_BASE_URL", "") or os.getenv("PUBLIC_BASE_URL", "")).rstrip("/")
     # ตัวแปลงข้อความจากโมเดล src/live.py (model_bridge.py) ใช้ MQTT_URL เดียวกัน · 0 = ปิด
     model_bridge = _bool("MODEL_BRIDGE", "1")

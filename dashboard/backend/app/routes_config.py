@@ -174,6 +174,9 @@ async def delete_camera(cam_id: int, body: PinIn, request: Request, user: User =
     check_pin(db, user, body.pin, request, "camera.delete")
     for z in db.scalars(select(Zone).where(Zone.camera_id == cam_id)):
         db.delete(z)
+    if c.source_type == "go2rtc":
+        from .routes_go2rtc import forget        # import ข้างในกัน import วน
+        await forget(db, c.key, c.source_ref)
     db.delete(c)
     audit(db, user.id, "camera.delete", c.key, ip=client_ip(request))
     await changed(db, "cameras")

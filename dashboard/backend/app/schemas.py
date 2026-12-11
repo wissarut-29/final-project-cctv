@@ -80,7 +80,8 @@ class PasswordIn(BaseModel):
 
 
 class PinChangeIn(BaseModel):
-    current: str = Field(max_length=16)
+    current: str | None = Field(default=None, max_length=16)    # PIN เดิม
+    password: str | None = Field(default=None, max_length=128)  # หรือรหัสผ่านเข้าระบบ (กรณีลืม PIN)
     new: str = Field(max_length=16)
 
 
