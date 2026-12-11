@@ -23,6 +23,7 @@ from .routes_api import router as api_router
 from .routes_line import router as line_router
 from .firmware import router as firmware_router
 from .media import router as media_router
+from .routes_go2rtc import router as go2rtc_router
 from .routes_internal import router as internal_router
 from .runtime import rt
 from .services import build_status, get_setting, set_setting, siren_off
@@ -164,6 +165,7 @@ app.include_router(settings_router)
 app.include_router(line_router)
 app.include_router(firmware_router)
 app.include_router(media_router)
+app.include_router(go2rtc_router)
 
 
 @app.get("/healthz")

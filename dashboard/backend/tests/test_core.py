@@ -675,21 +675,24 @@ def test_camera_light_and_backup_siren():
     from app.runtime import Siren
     from app.timeutil import now
 
-    class Fake:
-        def __init__(self, whitelamp=True):
-            self.calls, self.whitelamp = [], whitelamp
+    class Fake:                                              # ตามกล้องจริง C320WS fw 1.6.6
+        def __init__(self, set_ok=True):
+            self.calls, self.lamp, self.set_ok = [], 0, set_ok
         def getAlarm(self):
             return {"enabled": "off", "alarm_mode": ["sound", "light"]}
         def setAlarm(self, enabled, soundEnabled=True, lightEnabled=True):
+            if not self.set_ok:
+                raise RuntimeError("METHOD_DO_NOT_EXIST")
             self.calls.append(("setAlarm", enabled, soundEnabled, lightEnabled))
         def startManualAlarm(self):
             self.calls.append("start")
         def stopManualAlarm(self):
             self.calls.append("stop")
-        def setForceWhitelampState(self, on):
-            if not self.whitelamp:
-                raise RuntimeError("unsupported")
-            self.calls.append(("wtl", on))
+        def getWhitelampStatus(self):
+            return {"status": self.lamp, "rest_time": 30 if self.lamp else 0}
+        def reverseWhitelampStatus(self):
+            self.lamp ^= 1
+            self.calls.append(("lamp", self.lamp))
 
     rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
     assert camera.wanted() == (False, False)
@@ -704,15 +707,20 @@ def test_camera_light_and_backup_siren():
     f = Fake()
     ctl = camera.TapoCtl(factory=lambda: f)
     ctl.apply(True, False)
-    assert f.calls == [("wtl", True)]
+    assert f.calls == [("lamp", 1)]
+    ctl.apply(True, False)                                   # ไฟยังติด → ไม่สลับซ้ำ
+    assert f.calls == [("lamp", 1)]
+    f.lamp = 0                                               # กล้องดับเองหลัง 30 วิ → สั่งซ้ำแล้วติดใหม่
+    ctl.apply(True, False)
+    assert f.calls[-1] == ("lamp", 1)
     ctl.apply(True, True)                                    # ไซเรนสำรอง: เสียง + ไฟ
     assert f.calls[-2:] == [("setAlarm", True, True, True), "start"]
-    ctl.apply(False, False)                                  # หยุด + คืนค่าเดิม (ปิดการแจ้งเตือนในตัวกล้อง) + ปิดไฟ
-    assert f.calls[-3:] == ["stop", ("setAlarm", False, True, True), ("wtl", False)]
+    ctl.apply(False, False)                                  # หยุด + คืนค่าเดิม + ปิดไฟ
+    assert f.calls[-3:] == ["stop", ("setAlarm", False, True, True), ("lamp", 0)]
 
-    g = Fake(whitelamp=False)                                # กล้องไม่รับ force white lamp → ใช้ alarm แบบไฟอย่างเดียว
+    g = Fake(set_ok=False)                                   # setAlarm ไม่ได้ → manual alarm ตามค่าในกล้อง ไม่คืนค่า
     ctl2 = camera.TapoCtl(factory=lambda: g)
-    ctl2.apply(True, False)
-    assert g.calls == [("setAlarm", True, False, True), "start"] and ctl2.light_mode == "alarm"
+    ctl2.apply(False, True)
+    assert g.calls == ["start"]
     ctl2.apply(False, False)
-    assert g.calls[-2:] == ["stop", ("setAlarm", False, True, True)]
+    assert g.calls == ["start", "stop"]
