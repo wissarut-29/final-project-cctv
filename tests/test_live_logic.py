@@ -12,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from live import (AlertState, LiveView, TamperDetector, mask_url, parse_addr, parse_points,  # noqa: E402
-                  update_key, vlm_bump_for)  # noqa: E402
+                  live_behavior, rule_uncertain, update_key, vlm_bump_for)  # noqa: E402
 from pipeline import Track  # noqa: E402
 from vlm_client import BehaviorResult  # noqa: E402
 
@@ -150,6 +150,73 @@ class VLMBumpTest(unittest.TestCase):
         cur = vlm_bump_for(hi, H, "normal")
         lo = track_with(BehaviorResult("loitering", 0.9, "", 1.0))
         self.assertIs(vlm_bump_for(lo, H, "normal", cur), cur)
+
+
+class VLMGateTest(unittest.TestCase):
+    """โหมดรันสดเรียก VLM เฉพาะเมื่อผลจากกฎยังไม่แน่ชัด (บทที่ 1 หัวข้อ 1.1)"""
+
+    def test_certain_rule_skips_vlm(self):
+        self.assertFalse(rule_uncertain(track_with(objs={"parcel_foodbag"}), H))   # delivery
+        tr = track_with()
+        tr.t0, tr.last_t = 0.0, 25.0                                               # loitering
+        self.assertFalse(rule_uncertain(tr, H))
+
+    def test_uncertain_rule_calls_vlm(self):
+        self.assertTrue(rule_uncertain(track_with(), H))                                       # passing
+        self.assertTrue(rule_uncertain(track_with(objs={"parcel_foodbag", "masked_face"}), H))  # unclear
+        self.assertTrue(rule_uncertain(track_with(objs={"helmet", "motorcycle"}), H))          # passing
+        self.assertTrue(rule_uncertain(track_with(objs={"masked_face"}), H))                   # face_covered
+        self.assertTrue(rule_uncertain(track_with(objs={"helmet"}), H))                        # face_covered
+        tr = track_with()
+        tr.max_rise = 0.2 * H                                                       # fence_climbing
+        self.assertTrue(rule_uncertain(tr, H))
+
+    def test_loitering_by_turns_only_is_uncertain(self):
+        tr = track_with()
+        tr.t0, tr.last_t = 0.0, 8.0
+        for i in range(60):                       # เดินซ้ายขวาสลับไปมา -> กฎนับว่าวนเวียน แต่อยู่ไม่ถึง 20 วินาที
+            tr.centers.append((100 + (i // 5 % 2) * 0.1 * H, 300, 100, 200))
+        self.assertEqual(tr.rule_behavior(H), "loitering")
+        self.assertTrue(rule_uncertain(tr, H))
+        tr.vlm = BehaviorResult("passing", 0.9, "", 1.0)
+        tr.vlm_rule = "loitering"
+        self.assertEqual(live_behavior(tr, H), ("passing", "VLM"))
+        tr.last_t = 25.0                          # อยู่เกิน 20 วินาที -> แน่ชัด ใช้กฎ
+        self.assertFalse(rule_uncertain(tr, H))
+        self.assertEqual(live_behavior(tr, H), ("loitering", "rule"))
+
+    def test_certain_rule_wins_over_vlm(self):
+        tr = track_with(BehaviorResult("loitering", 0.9, "", 1.0), objs={"parcel_foodbag"})
+        self.assertEqual(live_behavior(tr, H), ("delivery", "rule"))
+        self.assertIsNone(vlm_bump_for(tr, H, "normal"))
+
+    def test_false_helmet_corrected_by_vlm(self):
+        """กรณี walk_340: YOLO เห็นหมวก/หน้ากากผิด กฎบอกปิดบังใบหน้า -> ส่ง VLM แล้วเชื่อ VLM"""
+        tr = track_with(BehaviorResult("passing", 0.9, "", 1.0), objs={"helmet"})
+        tr.vlm_rule = "face_covered"
+        self.assertEqual(live_behavior(tr, H), ("passing", "VLM"))
+
+    def test_uncertain_rule_uses_vlm(self):
+        tr = track_with(BehaviorResult("delivery", 0.9, "", 1.0), objs={"parcel_foodbag", "masked_face"})
+        self.assertEqual(live_behavior(tr, H), ("delivery", "VLM"))
+        tr = track_with(BehaviorResult("fence_climbing", 0.9, "", 1.0))
+        tr.vlm_rule = "passing"
+        self.assertEqual(live_behavior(tr, H), ("fence_climbing", "VLM"))
+
+    def test_no_vlm_falls_back_to_rule(self):
+        self.assertEqual(live_behavior(track_with(), H), ("passing", "rule"))
+        bad = BehaviorResult("unclear", 0.0, "", 1.0, error="timeout")
+        self.assertEqual(live_behavior(track_with(bad), H), ("passing", "rule"))
+
+    def test_stale_vlm_does_not_hide_intruder(self):
+        """VLM ตอบ "เดินผ่าน" ตอนกฎยังไม่เจออะไร แล้วตัวยกขึ้นเกินเกณฑ์ -> ต้องเป็นปีนรั้วจากกฎ จนกว่า VLM จะดูใหม่"""
+        tr = track_with(BehaviorResult("passing", 0.9, "", 1.0))
+        tr.vlm_rule = "passing"
+        self.assertEqual(live_behavior(tr, H), ("passing", "VLM"))
+        tr.max_rise = 0.2 * H
+        self.assertEqual(live_behavior(tr, H), ("fence_climbing", "rule"))
+        tr.vlm_rule = "fence_climbing"                  # VLM ดูภาพชุดใหม่แล้วยังตอบเดินผ่าน -> เชื่อ VLM
+        self.assertEqual(live_behavior(tr, H), ("passing", "VLM"))
 
 
 class ParsePointsTest(unittest.TestCase):

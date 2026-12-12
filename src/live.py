@@ -7,6 +7,8 @@
 ใช้ตรรกะชุดเดียวกับ src/pipeline.py (Track, กฎ, prompt ของ Qwen3-VL) ต่างกันที่
 - อ่านภาพจากกล้องใน thread แยก เก็บไว้แค่ภาพล่าสุด (ประมวลผลไม่ทันก็ข้ามเฟรม ภาพไม่ล่าช้าสะสม)
   สัญญาณหลุดจะต่อใหม่เอง ไฟล์วิดีโอจะถูกเล่นตามความเร็วจริงเหมือนเป็นกล้อง
+- เรียก Qwen3-VL เฉพาะคนที่ผลจากกฎยังไม่แน่ชัด (บทที่ 1 หัวข้อ 1.1, ดู RULE_CERTAIN)
+  ส่วน src/pipeline.py ที่ใช้ทดลองเรียกกับทุกคน เพื่อวัดความแม่นของ VLM เอง
 - เรียก Qwen3-VL ใน thread แยก YOLO ทำงานต่อได้ระหว่างรอผล
 - Qwen3-VL ล้มเหลวจะไม่หยุดระบบ (ระบบเฝ้าบ้านต้องทำงานต่อ) แต่ใช้กฎแทน แจ้งใน log, status
   และทุกเหตุการณ์มี decided_by บอกว่าตัดสินด้วย VLM หรือกฎ
@@ -467,12 +469,59 @@ class TamperDetector:
         return self.blocked
 
 
+# ผลเบื้องต้นจากกฎที่ถือว่า "แน่ชัดแล้ว" ไม่ต้องเรียก Qwen3-VL (บทที่ 1 หัวข้อ 1.1: เรียก VLM เฉพาะกรณี
+# ที่ผลการจำแนกเบื้องต้นยังไม่แน่ชัด) คือผลที่กฎได้จากหลักฐานที่ YOLO/tracker เห็นจริง
+#   delivery     = เจอพัสดุหรือถุงอาหาร และไม่มีใบหน้าที่ปิดบัง (ระดับปกติ ไม่มีการแจ้งเตือน)
+#   loitering    = อยู่ในภาพนานกว่า LOITER_CERTAIN_S วินาที (นับจากเวลาจริง)
+# ที่เหลือถือว่ายังไม่แน่ชัด ส่งให้ VLM
+#   face_covered   = หมวกนิรภัย/หน้ากากเป็นวัตถุเล็ก YOLO ตรวจผิดได้ง่าย (เช่น walk_340 ในชุด holdout
+#                    กฎบอกปิดบังใบหน้า แต่ VLM ตอบถูกว่าเดินผ่าน) ถ้าเชื่อกฎจะแจ้ง "น่าสงสัย" ผิด
+#   loitering ที่มาจากการเดินกลับไปกลับมา 3 ครั้งอย่างเดียว = กรอบสั่นหรือหมายเลขแทร็กสลับก็นับได้
+#   unclear        = มีพัสดุ/รถจักรยานยนต์ แต่ใบหน้าถูกปิด กฎแยกไรเดอร์กับคนร้ายปลอมตัวไม่ออก
+#   passing        = กฎไม่เจอหลักฐานอะไรเลย (คนปีนรั้วที่ตัวยกขึ้นไม่ถึงเกณฑ์ก็ตกมาอยู่ตรงนี้)
+#   fence_climbing = ระดับผู้บุกรุกที่นำไปสู่ไซเรน ให้ VLM ยืนยันก่อน ระบบหลังบ้านรอผลนี้ไม่เกิน 10 วินาที
+# การทดลองในบทที่ 4 (src/pipeline.py) ยังเรียก VLM กับทุกคนเหมือนเดิม เพื่อวัดความแม่นของ VLM เอง
+RULE_CERTAIN = frozenset({"delivery", "loitering"})
+LOITER_CERTAIN_S = 20.0     # ต้องตรงกับเกณฑ์เวลาของ loitering ใน Track.rule_behavior (src/pipeline.py)
+
+
+def rule_certain(tr, H: int, rb: str | None = None) -> bool:
+    """ผลจากกฎของ track นี้แน่ชัดแล้ว ไม่ต้องส่งให้ Qwen3-VL"""
+    rb = tr.rule_behavior(H) if rb is None else rb
+    if rb == "loitering":
+        return tr.last_t - tr.t0 > LOITER_CERTAIN_S
+    return rb in RULE_CERTAIN
+
+
+def rule_uncertain(tr, H: int) -> bool:
+    """ผลจากกฎของ track นี้ยังไม่แน่ชัด -> ต้องส่งให้ Qwen3-VL"""
+    return not rule_certain(tr, H)
+
+
+def live_behavior(tr, H: int):
+    """พฤติกรรมที่ระบบใช้งานจริงใช้ คืน (พฤติกรรม, "rule" หรือ "VLM")
+    - กฎแน่ชัด -> ใช้กฎ (แม้เคยมีผล VLM จากตอนที่ยังไม่แน่ชัด)
+    - กฎยังไม่แน่ชัด -> ใช้ผล VLM ถ้ามีและตอบได้ ไม่งั้นใช้กฎ
+    - ผล VLM ที่ได้ก่อนกฎจะเจอหลักฐานที่รุนแรงกว่า (เช่น เดินผ่าน -> ตัวยกขึ้นเกินเกณฑ์) ใช้ไม่ได้
+      จนกว่า VLM จะดูภาพชุดใหม่ ไม่งั้นคำตอบเก่า "เดินผ่าน" จะบังผู้บุกรุก"""
+    rb = tr.rule_behavior(H)
+    if rule_certain(tr, H, rb):
+        return rb, "rule"
+    v = tr.vlm
+    if v is None or v.error or v.behavior == "unclear":
+        return rb, "rule"
+    seen = getattr(tr, "vlm_rule", None)    # ผลจากกฎตอนที่ส่งภาพชุดนั้นให้ VLM
+    if seen is not None and LEVEL_RANK[SEVERITY.get(rb, "suspicious")] > LEVEL_RANK[SEVERITY.get(seen, "suspicious")]:
+        return rb, "rule"
+    return v.behavior, "VLM"
+
+
 def vlm_bump_for(tr, H: int, alert_level: str, current=None):
     """ผล VLM ที่เพิ่งได้ของ track นี้ควรใช้ยกระดับ/ยืนยันเหตุการณ์ไหม คืน (tr, ระดับ, พฤติกรรม) หรือ current เดิม
-    ใช้ได้เฉพาะเมื่อ VLM ตัดสินเองจริง ถ้า VLM ล้มเหลวหรือตอบ unclear, Track.behavior จะถอยไปใช้กฎ
+    ใช้ได้เฉพาะเมื่อ VLM ตัดสินเองจริง ถ้า VLM ล้มเหลวหรือตอบ unclear หรือกฎแน่ชัดแล้ว live_behavior จะใช้กฎ
     ซึ่งห้ามนับเป็นผลของ VLM (ไม่งั้นข้ามการยืนยัน 3 เฟรม และระบบหลังบ้านเข้าใจว่า VLM ยืนยันแล้ว)
     ผลจากกฎยังถูกประเมินตามปกติในแต่ละเฟรมอยู่แล้ว"""
-    beh, src = tr.behavior(H)
+    beh, src = live_behavior(tr, H)
     if src != "VLM":
         return current
     lv = SEVERITY.get(beh, "suspicious")
@@ -624,13 +673,15 @@ def main():
                 if tid in tracks:
                     tr = tracks[tid]
                     tr.vlm = res
+                    tr.vlm_rule = getattr(tr, "vlm_pending_rule", None)
                     vlm_bump = vlm_bump_for(tr, H, alert.level, vlm_bump)
 
-            # ส่งงานให้ VLM: คนที่ใหญ่สุดที่ถึงเวลาตรวจ
+            # ส่งงานให้ VLM: คนที่ใหญ่สุดที่ถึงเวลาตรวจ และผลจากกฎยังไม่แน่ชัด (ดู RULE_CERTAIN)
             if worker is not None and not worker.busy.is_set():
                 due = [p for p in persons if p[3] in tracks
                        and tracks[p[3]].n >= pipe.vlm_first_frames
-                       and now - tracks[p[3]].vlm_at >= pipe.vlm_every_s]
+                       and now - tracks[p[3]].vlm_at >= pipe.vlm_every_s
+                       and rule_uncertain(tracks[p[3]], H)]
                 if due:
                     b, _, _, tid = max(due, key=lambda p: (p[0][2] - p[0][0]) * (p[0][3] - p[0][1]))
                     tr = tracks[tid]
@@ -642,6 +693,7 @@ def main():
                     if worker.submit(tid, [f for f, _ in tr.frames], [bb for _, bb in tr.frames], ctx,
                                      pipe.frame_scale):
                         tr.vlm_at = now
+                        tr.vlm_pending_rule = tr.rule_behavior(H)
 
             # ระดับของเฟรม = ระดับของคนที่รุนแรงสุด (นับเฉพาะ track ที่เห็นมาแล้ว >= 5 เฟรม กันกรอบหลอกแวบเดียว)
             plist, flevel, top = [], "normal", None
@@ -649,7 +701,7 @@ def main():
                 tr = tracks.get(tid)
                 if tr is None:
                     continue
-                beh, src = tr.behavior(H)
+                beh, src = live_behavior(tr, H)
                 lv = SEVERITY.get(beh, "suspicious") if tr.n >= 5 else "normal"
                 plist.append((b, lv, f"ID{tid} {s:.2f} {beh} ({src})"))
                 key = (LEVEL_RANK[lv], tr.n)
