@@ -98,17 +98,19 @@ class Track:
         self.vlm = None                  # BehaviorResult ล่าสุด
         self.vlm_at = -1e9               # เวลาวิดีโอที่เรียก VLM ล่าสุด
         self.max_rise = 0.0
+        # ตั้งโดย src/zones.py เฉพาะโหมดรันสดที่มีพื้นที่จากแดชบอร์ด (การทดลองในบทที่ 4 ไม่มี = กฎแบบเดิม)
+        self.zone_time, self.zone_limit = 0.0, None     # เวลาที่อยู่ในพื้นที่เฝ้าระวัง / เกณฑ์ (None = ไม่มีพื้นที่)
+        self.crossed = False                            # เท้าข้ามแนวรั้วตามทิศที่ตั้ง
 
     def rule_behavior(self, H):
         """กฎเบื้องต้นจาก YOLO + tracker (ใช้เมื่อยังไม่มีผล VLM)"""
-        dwell = self.last_t - self.t0
         xs = [c[0] for c in self.centers]
         turns = 0
         if len(xs) > 10:
             dx = np.diff(np.array(xs[::5]))
             d = np.sign(dx[np.abs(dx) > 0.03 * H])  # นับเฉพาะการเคลื่อนที่จริง ไม่นับกรอบสั่น
             turns = int(np.sum(d[1:] != d[:-1])) if len(d) > 1 else 0
-        if self.max_rise > 0.15 * H:
+        if self.max_rise > 0.15 * H or self.crossed:
             return "fence_climbing"
         carrier = {"parcel_foodbag", "motorcycle"} & self.objs
         if carrier and "masked_face" in self.objs:
@@ -119,9 +121,16 @@ class Track:
             return "face_covered"
         if "parcel_foodbag" in self.objs:
             return "delivery"
-        if dwell > 20 or turns >= 3:
+        if self.loiter_exceeded() or turns >= 3:
             return "loitering"
         return "passing"
+
+    def loiter_exceeded(self) -> bool:
+        """อยู่นานเกินเกณฑ์: มีพื้นที่เฝ้าระวัง = เวลาที่เท้าอยู่ในพื้นที่เกินเกณฑ์ของพื้นที่
+        ไม่มี = อยู่ในภาพนานกว่า 20 วินาที (เกณฑ์เดิมที่ใช้ในการทดลอง)"""
+        if self.zone_limit is not None:
+            return self.zone_time > self.zone_limit
+        return self.last_t - self.t0 > 20
 
     def behavior(self, H):
         if self.vlm is not None and self.vlm.behavior != "unclear" and not self.vlm.error:
