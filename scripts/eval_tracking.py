@@ -232,6 +232,9 @@ def cmd_eval(a):
         print("ยังไม่มีเฉลยหรือผลติดตาม:", ", ".join(missing))
         if not a.partial:
             sys.exit(1)
+    if not per:
+        print("ยังไม่มีเฉลยสักคลิปใน", GT_DIR)
+        sys.exit(1)
     table = [{"set": s, "clips": len(v), **add_counts(v)} for s, v in by_set.items()]
     table.append({"set": "total", "clips": len(per), **add_counts(per)})
     out = pred_dir.parent
@@ -245,6 +248,19 @@ def cmd_eval(a):
     for t in table:
         print(f"{t['set']:8s} clips={t['clips']:2d} GT={t['GT']:5d} FN={t['FN']:4d} FP={t['FP']:4d} "
               f"IDSW={t['IDSW']:3d} MOTA={t['MOTA']:.3f}")
+
+
+def cmd_check(a):
+    """ตรวจไฟล์ที่ CVAT export (ยังไม่แก้อะไร) ว่าตรงกับกรอบตั้งต้นทุกกรอบ: เลขเฟรม, คอลัมน์ และป้ายถูกต้อง"""
+    import tempfile
+    with zipfile.ZipFile(MOT_DIR / a.clip / f"{a.clip}_pregt_mot.zip") as z, tempfile.TemporaryDirectory() as td:
+        ref = read_mot(z.extract("gt/gt.txt", td))
+    r = clear_mot(read_mot(a.exported), ref)
+    n_ref = sum(len(v) for v in ref.values())
+    ok = r["GT"] == n_ref and r["FN"] == r["FP"] == r["IDSW"] == 0
+    print(f"exported={r['GT']} pregt={n_ref} FN={r['FN']} FP={r['FP']} IDSW={r['IDSW']} ->",
+          "ผ่าน ใช้ CVAT ทำเฉลยได้" if ok else "ไม่ผ่าน: เลขเฟรมหรือรูปแบบไฟล์ไม่ตรง ห้ามเริ่มทำเฉลย")
+    sys.exit(0 if ok else 1)
 
 
 def main():
@@ -262,8 +278,11 @@ def main():
     e = sub.add_parser("eval", help="คำนวณ MOTA")
     e.add_argument("--name", default="YOLO26l")
     e.add_argument("--partial", action="store_true", help="คำนวณเฉพาะคลิปที่มีเฉลยแล้ว")
+    c = sub.add_parser("check", help="ตรวจไฟล์ export จาก CVAT ก่อนเริ่มทำเฉลย")
+    c.add_argument("--clip", default="climb_074")
+    c.add_argument("exported", help="gt/gt.txt ที่ export จาก CVAT โดยยังไม่แก้")
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "track": cmd_track, "eval": cmd_eval}[a.cmd](a)
+    {"prepare": cmd_prepare, "track": cmd_track, "eval": cmd_eval, "check": cmd_check}[a.cmd](a)
 
 
 if __name__ == "__main__":
