@@ -69,7 +69,7 @@ scp "<user>@<ip ของเซิร์ฟเวอร์>:cctv/ai-home-intrude
 วาดที่หน้า ตั้งค่า > พื้นที่ ของแดชบอร์ด แล้วตั้งใน `.env` ของ live.py:
 
 ```
-BACKEND_URL=http://127.0.0.1:8000     # backend ของแดชบอร์ดบนเครื่องเดียวกัน
+BACKEND_URL=http://127.0.0.1:8200     # backend ของแดชบอร์ดบนเซิร์ฟเวอร์ (~/ai-ids-dashboard, ไม่ใช่ 8000)
 INTERNAL_API_KEY=                      # ค่าเดียวกับ INTERNAL_API_KEY ใน env ของ backend (ขอจาก SoSick41)
 BACKEND_CAM=front                      # key ของกล้องในหน้าตั้งค่ากล้อง (ไม่ตั้ง = ใช้ CAM_ID)
 ```
