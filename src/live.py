@@ -42,6 +42,7 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pipeline import LEVEL_RANK, LEVEL_TH, ROOT, Pipeline  # noqa: E402
 from vlm_client import BEHAVIOR_TH, SEVERITY, BehaviorVLM  # noqa: E402
+from zones import ZoneSet, ZoneSource, load_file, wait_first  # noqa: E402
 
 
 VLM_SIDE = 640   # ด้านยาวของภาพที่ส่งให้ Qwen3-VL
@@ -267,19 +268,20 @@ class VLMWorker(threading.Thread):
         self.busy = threading.Event()
         self.pending_tid = None     # track ที่รอผลอยู่ (ห้ามลบ track นี้ระหว่างรอ)
 
-    def submit(self, tid, frames, boxes, ctx, scale: float = 1.0) -> bool:
-        """scale = อัตราส่วนของภาพที่เก็บไว้ (ย่อแล้ว) เทียบกับภาพกล้อง ใช้ย่อพิกัดแนวรั้วให้ตรงกับภาพ"""
+    def submit(self, tid, frames, boxes, ctx, scale: float = 1.0, fence=None) -> bool:
+        """scale = อัตราส่วนของภาพที่เก็บไว้ (ย่อแล้ว) เทียบกับภาพกล้อง ใช้ย่อพิกัดแนวรั้วให้ตรงกับภาพ
+        fence = แนวรั้วจากแดชบอร์ด (พิกเซลของภาพกล้อง) ไม่ส่ง = ใช้ FENCE จาก .env"""
         if self.busy.is_set():
             return False
         self.busy.set()
         self.pending_tid = tid
-        self.jobs.put((tid, frames, boxes, ctx, scale))
+        self.jobs.put((tid, frames, boxes, ctx, scale, fence))
         return True
 
     def run(self):
         while True:
-            tid, frames, boxes, ctx, scale = self.jobs.get()
-            fence = self.fence
+            tid, frames, boxes, ctx, scale, fence = self.jobs.get()
+            fence = fence or self.fence
             if fence and scale != 1.0:
                 fence = [(x * scale, y * scale) for x, y in fence]
             try:
@@ -472,7 +474,8 @@ class TamperDetector:
 # ผลเบื้องต้นจากกฎที่ถือว่า "แน่ชัดแล้ว" ไม่ต้องเรียก Qwen3-VL (บทที่ 1 หัวข้อ 1.1: เรียก VLM เฉพาะกรณี
 # ที่ผลการจำแนกเบื้องต้นยังไม่แน่ชัด) คือผลที่กฎได้จากหลักฐานที่ YOLO/tracker เห็นจริง
 #   delivery     = เจอพัสดุหรือถุงอาหาร และไม่มีใบหน้าที่ปิดบัง (ระดับปกติ ไม่มีการแจ้งเตือน)
-#   loitering    = อยู่ในภาพนานกว่า LOITER_CERTAIN_S วินาที (นับจากเวลาจริง)
+#   loitering    = อยู่นานเกินเกณฑ์ (Track.loiter_exceeded): มีพื้นที่เฝ้าระวังจากแดชบอร์ด = เวลาที่เท้าอยู่ใน
+#                  พื้นที่เกิน dwell_sec ของพื้นที่, ไม่มี = อยู่ในภาพนานกว่า LOITER_CERTAIN_S วินาที (นับจากเวลาจริง)
 # ที่เหลือถือว่ายังไม่แน่ชัด ส่งให้ VLM
 #   face_covered   = หมวกนิรภัย/หน้ากากเป็นวัตถุเล็ก YOLO ตรวจผิดได้ง่าย (เช่น walk_340 ในชุด holdout
 #                    กฎบอกปิดบังใบหน้า แต่ VLM ตอบถูกว่าเดินผ่าน) ถ้าเชื่อกฎจะแจ้ง "น่าสงสัย" ผิด
@@ -480,6 +483,7 @@ class TamperDetector:
 #   unclear        = มีพัสดุ/รถจักรยานยนต์ แต่ใบหน้าถูกปิด กฎแยกไรเดอร์กับคนร้ายปลอมตัวไม่ออก
 #   passing        = กฎไม่เจอหลักฐานอะไรเลย (คนปีนรั้วที่ตัวยกขึ้นไม่ถึงเกณฑ์ก็ตกมาอยู่ตรงนี้)
 #   fence_climbing = ระดับผู้บุกรุกที่นำไปสู่ไซเรน ให้ VLM ยืนยันก่อน ระบบหลังบ้านรอผลนี้ไม่เกิน 10 วินาที
+#                    (ทั้งตัวยกขึ้นเกินเกณฑ์ และเท้าข้ามแนวรั้วที่วาดบนแดชบอร์ด)
 # การทดลองในบทที่ 4 (src/pipeline.py) ยังเรียก VLM กับทุกคนเหมือนเดิม เพื่อวัดความแม่นของ VLM เอง
 RULE_CERTAIN = frozenset({"delivery", "loitering"})
 LOITER_CERTAIN_S = 20.0     # ต้องตรงกับเกณฑ์เวลาของ loitering ใน Track.rule_behavior (src/pipeline.py)
@@ -489,7 +493,7 @@ def rule_certain(tr, H: int, rb: str | None = None) -> bool:
     """ผลจากกฎของ track นี้แน่ชัดแล้ว ไม่ต้องส่งให้ Qwen3-VL"""
     rb = tr.rule_behavior(H) if rb is None else rb
     if rb == "loitering":
-        return tr.last_t - tr.t0 > LOITER_CERTAIN_S
+        return tr.loiter_exceeded()
     return rb in RULE_CERTAIN
 
 
@@ -544,7 +548,14 @@ def main():
     ap.add_argument("--weights", default=E("YOLO_WEIGHTS"), help="ไฟล์ best.pt (ค่าเริ่มต้น YOLO_WEIGHTS)")
     ap.add_argument("--cam", default=E("CAM_ID", "tapo1"))
     ap.add_argument("--mode", default=E("MODE", "away"), help="home หรือ away (ไม่สนตัวพิมพ์เล็ก-ใหญ่)")
-    ap.add_argument("--fence", default=E("FENCE"), help='แนวรั้วในภาพ เช่น "0,420;1280,380"')
+    ap.add_argument("--fence", default=E("FENCE"),
+                    help='แนวรั้วสำรองให้ VLM เมื่อแดชบอร์ดไม่มีแนวรั้ว (พิกเซล) เช่น "0,420;1280,380"')
+    ap.add_argument("--backend", default=E("BACKEND_URL"),
+                    help="ระบบหลังบ้าน เช่น http://127.0.0.1:8000 โหลดแนวรั้ว/พื้นที่จาก /internal/config")
+    ap.add_argument("--backend-cam", default=E("BACKEND_CAM"),
+                    help="key ของกล้องตัวนี้ในระบบหลังบ้าน (ค่าเริ่มต้น = --cam)")
+    ap.add_argument("--zones", default=E("ZONES_FILE"),
+                    help="ไฟล์ JSON ของพื้นที่ (ทดสอบโดยไม่มีระบบหลังบ้าน) รูปแบบเดียวกับ /internal/config")
     ap.add_argument("--vlm-model", default=E("VLM_MODEL", "qwen3-vl:8b-instruct"))
     ap.add_argument("--ollama", default=E("OLLAMA_HOST", "http://localhost:11434"))
     ap.add_argument("--no-vlm", action="store_true", help="ใช้กฎอย่างเดียว ไม่เรียก Qwen3-VL")
@@ -586,6 +597,21 @@ def main():
         except ValueError as e:
             sys.exit(f"--serve ผิดรูปแบบ: {e}")
 
+    cam_key = a.backend_cam or a.cam
+    zsrc, zstatic = None, ZoneSet()
+    if a.zones:
+        try:
+            zstatic = load_file(a.zones, cam_key)
+        except (OSError, ValueError, TypeError) as e:
+            sys.exit(f"อ่านไฟล์พื้นที่ {a.zones} ไม่ได้: {e}")
+        log(f"พื้นที่จากไฟล์: {zstatic.summary()}")
+    elif a.backend:
+        if not E("INTERNAL_API_KEY"):
+            sys.exit("ตั้ง BACKEND_URL แล้วต้องตั้ง INTERNAL_API_KEY (ค่าเดียวกับของระบบหลังบ้าน) ด้วย")
+        zsrc = ZoneSource(a.backend, E("INTERNAL_API_KEY"), cam_key, log=log)
+        wait_first(zsrc)
+        zsrc.start()
+
     vlm = worker = None
     if not a.no_vlm:
         vlm = BehaviorVLM(model=a.vlm_model, host=a.ollama, max_frames=6, max_side=VLM_SIDE)
@@ -623,7 +649,8 @@ def main():
     n_frames, t_stat, cam_ok, vlm_errs, vlm_calls, vlm_streak = 0, time.monotonic(), False, 0, 0, 0
     writer = None
     log(f"เริ่มทำงาน กล้อง={a.cam} โหมด={a.mode} VLM={'ปิด' if a.no_vlm else a.vlm_model} "
-        f"แนวรั้ว={'มี' if fence else 'ไม่มี'}")
+        f"แนวรั้วสำรอง={'มี' if fence else 'ไม่มี'} พื้นที่จาก="
+        f"{'แดชบอร์ด ' + cam_key if zsrc else ('ไฟล์' if a.zones else 'ไม่มี')}")
     try:
         while True:
             if grab.connected != cam_ok:
@@ -650,9 +677,19 @@ def main():
                 log("มีสิ่งบดบังหน้ากล้อง" if pub.blocked else "หน้ากล้องกลับมาปกติ")
                 pub.status("online", mode=pub.mode)    # กลายเป็น camera_blocked เองเมื่อถูกบัง
 
+            zs = zsrc.zones if zsrc is not None else zstatic
+            mode = pub.mode
+            frame = zs.mask_privacy(frame, mode)     # บังก่อน YOLO, VLM และภาพเหตุการณ์
             r = pipe.model.track(frame, persist=True, tracker="bytetrack.yaml", conf=a.conf, verbose=False)[0]
             persons, objects = pipe._split(r)
             pipe.observe(tracks, persons, objects, frame, now)
+            if zs:
+                # ติดตามทุกคน รวมคนในพื้นที่ยกเว้น (เช่น ทางเท้าที่ชิดรั้ว) ไม่งั้นจะไม่รู้ว่าคนที่เดินจากทางเท้า
+                # เข้ามาในบ้านมาจากด้านนอกรั้ว แล้วไม่นับว่าข้ามแนวรั้ว · ตัดคนในพื้นที่ยกเว้นตอนจัดระดับและส่ง VLM แทน
+                for b, _, _, tid in persons:
+                    if tid in tracks:
+                        zs.update(tracks[tid], b, now, mode, W, H)
+                persons = [p for p in persons if not zs.ignored(p[0], mode, W, H)]
 
             # รับผล VLM ที่เสร็จแล้ว
             vlm_bump = None
@@ -688,10 +725,16 @@ def main():
                     ctx = {"dwell_seconds": round(tr.last_t - tr.t0, 1), "objects_detected": sorted(tr.objs),
                            "vertical_rise_px": round(tr.max_rise, 1), "frame_height_px": H,
                            "camera_mode": pub.mode}
-                    if not fence:
+                    if tr.zone_limit is not None and tr.zone_limit != float("inf"):
+                        ctx["seconds_in_watch_zone"] = round(tr.zone_time, 1)
+                        ctx["watch_zone_limit_s"] = tr.zone_limit
+                    if tr.crossed:
+                        ctx["feet_crossed_fence_line"] = True
+                    zfence = zs.vlm_fence(mode, W, H, getattr(tr, "cross_id", None))
+                    if not (zfence or fence):
                         ctx["note"] = "no fence line is drawn; judge the fence/wall/gate from the image itself"
                     if worker.submit(tid, [f for f, _ in tr.frames], [bb for _, bb in tr.frames], ctx,
-                                     pipe.frame_scale):
+                                     pipe.frame_scale, zfence):
                         tr.vlm_at = now
                         tr.vlm_pending_rule = tr.rule_behavior(H)
 
@@ -739,6 +782,8 @@ def main():
             if need_vis:
                 banner = f"{a.cam}  {datetime.now():%d/%m/%Y %H:%M:%S}  โหมด {pub.mode}"
                 vis = pipe.drawer.draw(frame, plist, [(b, c, s) for b, c, s, _ in objects], alert.level, banner)
+                if zs:
+                    zs.draw(vis, mode)
 
             if state:
                 lv = alert.level
@@ -805,6 +850,8 @@ def main():
         log("หยุดตามคำสั่ง")
     finally:
         grab.stop_flag.set()
+        if zsrc is not None:
+            zsrc.stop_flag.set()
         if writer is not None:
             writer.release()
         if a.show:
