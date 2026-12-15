@@ -52,6 +52,11 @@ desktop.ini
 /results/**
 !/results/**/
 !/results/**/summary*.json
+# ผลการติดตาม (ตารางที่ 4.18): เฉลยที่คนแก้ + ผลของแบบจำลอง เป็นตัวเลขล้วน
+!/results/tracking/gt/*.txt
+!/results/*/tracking/pred/*.txt
+!/results/*/tracking/per_clip.csv
+!/results/*/tracking/track_config.json
 
 # ไฟล์บทของเล่ม: fffalafair ดูแลใน thesis-book/ ไฟล์ที่สคริปต์สร้างไว้ที่ root ไม่เก็บใน repo
 /บทที่*.docx

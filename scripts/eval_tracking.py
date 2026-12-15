@@ -211,7 +211,8 @@ def cmd_track(a):
             write_mot(out / f"{path.stem}.txt", rows)
             print(f"{path.stem:12s} boxes={len(rows):5d} ids={len({r[1] for r in rows})}", flush=True)
     (out.parent / "track_config.json").write_text(json.dumps(
-        {"weights": str(a.weights), "tracker": "bytetrack.yaml (ค่าเริ่มต้น Ultralytics)", "conf": conf,
+        {"weights": Path(a.weights).resolve().relative_to(ROOT).as_posix() if Path(a.weights).resolve().is_relative_to(ROOT)
+         else Path(a.weights).name, "tracker": "bytetrack.yaml (ค่าเริ่มต้น Ultralytics)", "conf": conf,
          "class": "person"}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
