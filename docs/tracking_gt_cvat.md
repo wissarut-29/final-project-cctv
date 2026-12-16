@@ -20,27 +20,29 @@
 - `<clip>_images.zip` ภาพทุกเฟรม สำหรับสร้างงาน (task) ใน CVAT
 - `<clip>_pregt_mot.zip` กรอบตั้งต้นรูปแบบ MOT 1.1 (`gt/gt.txt` + `gt/labels.txt` มีป้าย `person`)
 
-## ขั้นที่ 0: ตรวจว่า CVAT อ่านและเขียนไฟล์ตรงกับสคริปต์ (ทำครั้งเดียว ก่อนเริ่มทำเฉลย)
+## CVAT บนเครื่องของ wissarut (ตั้งไว้แล้ว 16 ธ.ค. 2569)
 
-ทำข้อ 1-3 ด้านล่างกับ `climb_074` แล้ว **export ทันทีโดยไม่แก้อะไร** (ข้อ 5) จากนั้น
+- CVAT v2.86.0 ติดตั้งด้วย Docker ที่ `D:\final-project-cctv\cvat` เปิดที่ http://localhost:8080
+  (เปิดเฉพาะในเครื่อง ตาม `docker-compose.override.yml`) ปิด/เปิดด้วย `docker compose stop` / `docker compose start`
+- โปรเจกต์ `tracking-gt` (ป้าย `person`) มีงานครบ 22 คลิป ชื่องานตรงกับชื่อคลิป subset = original / holdout
+  นำเข้ากรอบตั้งต้นไว้แล้วทุกงาน เปิดงานแล้วเริ่มแก้ได้เลย
+- **ขั้นที่ 0 ผ่านแล้ว:** นำเข้ากรอบตั้งต้นของ `climb_074` แล้ว export ทันที ได้กรอบตรงกันครบ 83 กรอบ
+  (`eval_tracking.py check`: FN = FP = IDSW = 0) และแทร็กที่วาดเองด้วย keyframe 2 จุด
+  export ออกมาครบทุกเฟรมจนถึงเฟรมที่กด Outside ค่ากลางถูกต้อง
+- ถ้าต้องตั้ง CVAT ใหม่ ให้สร้างงานจาก `<clip>_images.zip` (ไม่ใช่ .avi) แล้ว Upload annotations
+  รูปแบบ MOT 1.1 ด้วย `<clip>_pregt_mot.zip` และทำขั้นที่ 0 ซ้ำด้วย
+  `python scripts/eval_tracking.py check <gt.txt ที่ export> --clip climb_074`
+
+## ขั้นตอนต่อคลิป
+
+1. เปิดงานในโปรเจกต์ `tracking-gt` แก้ตามกติกาด้านล่าง แล้ว Save บ่อย ๆ
+2. แก้ครบทั้งคลิปแล้ว ตั้งสถานะงาน (job state) เป็น **completed**
+3. ดึงเฉลยทุกคลิปที่ completed แล้วด้วยคำสั่งเดียว ได้ไฟล์ `results/tracking/gt/<clip>.txt`
 
 ```
-python scripts/eval_tracking.py check path/to/exported/gt/gt.txt --clip climb_074
+$env:CVAT_TOKEN = "<token>"   # สร้าง: docker exec cvat_server bash -ic "python3 ~/manage.py drf_create_token admin"
+python scripts/cvat_export_gt.py
 ```
-
-ต้องขึ้น "ผ่าน" (FN = FP = IDSW = 0 และจำนวนกรอบเท่ากัน 83) ถ้าไม่ผ่าน แปลว่าเลขเฟรมเลื่อน
-หรือ CVAT ใช้เลขป้าย/คอลัมน์ต่างจากที่สคริปต์คิด ห้ามเริ่มทำเฉลยจนกว่าจะแก้
-
-## ขั้นตอนใน CVAT (ทำทีละคลิป)
-
-1. สร้าง Project ชื่อ `tracking-gt` มีป้ายเดียวคือ `person` (ชนิด Any หรือ Rectangle)
-2. Create task ใน Project นี้ ตั้งชื่อตามคลิป เช่น `climb_074` แล้วเลือกไฟล์ `climb_074_images.zip`
-   ไม่ต้องตั้ง frame step / start / stop
-3. เปิดงาน แล้ว **Menu > Upload annotations > MOT 1.1** เลือก `climb_074_pregt_mot.zip`
-   ตรวจเฟรมแรก ๆ ว่ากรอบตรงตัวคน (ถ้าเลื่อนไปหนึ่งเฟรมทั้งคลิป ให้หยุดแล้วแจ้ง)
-4. แก้ตามกติกาด้านล่าง แล้ว Save
-5. **Menu > Export task dataset > MOT 1.1** (ไม่ต้องติ๊ก Save images)
-   แตก zip แล้วคัดลอก `gt/gt.txt` ไปไว้ที่ `results/tracking/gt/climb_074.txt`
 
 ## กติกาการแก้เฉลย
 
