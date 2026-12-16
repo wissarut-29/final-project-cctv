@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from eval_tracking import add_counts, clear_mot, read_mot, write_mot  # noqa: E402
+from eval_tracking import add_counts, clear_mot, drop_frames, read_ignore, read_mot, write_mot  # noqa: E402
 
 
 def box(tid, x, y=0, w=10, h=20):
@@ -91,6 +91,19 @@ def test_mot_file_roundtrip_and_ignored_rows(tmp_path):
         f.write("2,4,0,0,5,5,0,1,1.0\n")  # not_ignored = 0 -> ข้าม
     assert read_mot(p) == {1: [(3, 10.0, 20.0, 30.0, 60.0)]}
     assert p.read_text().splitlines()[0] == "1,3,10.00,20.00,20.00,40.00,1,1,1.0"
+
+
+def test_ignored_frames_dropped_from_gt_and_pred(tmp_path):
+    gt = {f: [box(1, f)] for f in range(4, 7)}
+    pred = {f: [box(9, f)] for f in range(1, 7)}  # เฟรม 1-3 เป็นภาพละลาย ไม่มีเฉลย แต่แบบจำลองมีกรอบ
+    assert clear_mot(gt, pred)["FP"] == 3
+    p = tmp_path / "ignore_frames.json"
+    p.write_text('{"_note": "x", "clip_a": [[1, 3]]}', encoding="utf-8")
+    rng = read_ignore(p)
+    assert rng == {"clip_a": [(1, 3)]}
+    r = clear_mot(drop_frames(gt, rng["clip_a"]), drop_frames(pred, rng["clip_a"]))
+    assert (r["GT"], r["FN"], r["FP"], r["IDSW"], r["MOTA"]) == (3, 0, 0, 0, 1.0)
+    assert read_ignore(tmp_path / "missing.json") == {}
 
 
 def test_add_counts():

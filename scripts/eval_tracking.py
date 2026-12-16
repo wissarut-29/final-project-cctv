@@ -10,6 +10,8 @@
        และ data/mot/<clip>/<clip>_pregt_mot.zip (นำเข้าใน CVAT รูปแบบ MOT 1.1)
     2) คนแก้กรอบและหมายเลขใน CVAT แล้ว export รูปแบบ MOT 1.1 นำ gt/gt.txt มาไว้ที่
        results/tracking/gt/<clip>.txt   (ดู docs/tracking_gt_cvat.md)
+       เฟรมที่เป็นเอฟเฟกต์ตัดต่อ (ภาพละลาย/เฟดเปลี่ยนช็อต) ไม่ใส่เฉลย และระบุช่วงเฟรมใน
+       results/tracking/ignore_frames.json  ขั้น eval จะตัดเฟรมเหล่านั้นออกทั้งจากเฉลยและผลของแบบจำลอง
     3) python scripts/eval_tracking.py track     รัน YOLO26l + ByteTrack (ค่าเดียวกับ pipeline) -> results/YOLO26l/tracking/pred/
     4) python scripts/eval_tracking.py eval      เทียบกับเฉลย -> results/YOLO26l/tracking/summary.json, per_clip.csv
 
@@ -29,6 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 MOT_DIR = ROOT / "data" / "mot"
 GT_DIR = ROOT / "results" / "tracking" / "gt"
+IGNORE_FILE = ROOT / "results" / "tracking" / "ignore_frames.json"
 IOU_TH = 0.5
 _BIG = 1e6
 
@@ -77,6 +80,19 @@ def read_mot(path):
         x, y, w, h = map(float, p[2:6])
         out.setdefault(fr, []).append((tid, x, y, x + w, y + h))
     return out
+
+
+def read_ignore(path=IGNORE_FILE):
+    """{clip: [[first, last], ...]} เลขเฟรมเริ่มที่ 1 รวมปลายทั้งสองข้าง คีย์ที่ขึ้นต้นด้วย _ เป็นหมายเหตุ"""
+    if not Path(path).exists():
+        return {}
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {k: [tuple(r) for r in v] for k, v in data.items() if not k.startswith("_")}
+
+
+def drop_frames(frames, ranges):
+    """ตัดเฟรมที่อยู่ในช่วง ranges ออกจาก {frame: [...]}"""
+    return {f: v for f, v in frames.items() if not any(a <= f <= b for a, b in ranges)}
 
 
 # ---------------------------------------------------------------------------
@@ -219,13 +235,15 @@ def cmd_track(a):
 def cmd_eval(a):
     pred_dir = ROOT / "results" / a.name / "tracking" / "pred"
     per, by_set, missing = [], {}, []
+    ignore = read_ignore()
     for set_name, paths in clip_sets().items():
         for path in paths:
             g, p = GT_DIR / f"{path.stem}.txt", pred_dir / f"{path.stem}.txt"
             if not g.exists() or not p.exists():
                 missing.append(path.stem)
                 continue
-            r = clear_mot(read_mot(g), read_mot(p))
+            rng = ignore.get(path.stem, [])
+            r = clear_mot(drop_frames(read_mot(g), rng), drop_frames(read_mot(p), rng))
             per.append({"set": set_name, "clip": path.stem, **r})
             by_set.setdefault(set_name, []).append(r)
     if missing:
@@ -243,7 +261,7 @@ def cmd_eval(a):
         w.writeheader()
         w.writerows(per)
     (out / "summary.json").write_text(json.dumps(
-        {"iou_threshold": IOU_TH, "table_4_18": table, "missing": missing}, ensure_ascii=False, indent=1),
+        {"iou_threshold": IOU_TH, "ignored_frames": ignore, "table_4_18": table, "missing": missing}, ensure_ascii=False, indent=1),
         encoding="utf-8")
     for t in table:
         print(f"{t['set']:8s} clips={t['clips']:2d} GT={t['GT']:5d} FN={t['FN']:4d} FP={t['FP']:4d} "
