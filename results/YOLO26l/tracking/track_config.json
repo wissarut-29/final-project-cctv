@@ -1,0 +1,6 @@
+{
+ "weights": "runs/compare/YOLO26l/weights/best.pt",
+ "tracker": "bytetrack.yaml (ค่าเริ่มต้น Ultralytics)",
+ "conf": 0.3,
+ "class": "person"
+}
