@@ -54,6 +54,7 @@ desktop.ini
 !/results/**/summary*.json
 # ผลการติดตาม (ตารางที่ 4.18): เฉลยที่คนแก้ + ผลของแบบจำลอง เป็นตัวเลขล้วน
 !/results/tracking/gt/*.txt
+!/results/tracking/ignore_frames.json
 !/results/*/tracking/pred/*.txt
 !/results/*/tracking/per_clip.csv
 !/results/*/tracking/track_config.json
