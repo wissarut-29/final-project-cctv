@@ -179,7 +179,9 @@ def pick_evenly(items: Sequence, k: int) -> list[int]:
 class BehaviorVLM:
     def __init__(self, model: str = "qwen3-vl:8b-instruct", host: str = "http://localhost:11434",
                  max_frames: int = 6, max_side: int = 768, timeout: float = 120.0,
-                 keep_alive: str = "30m", num_ctx: int = 8192):
+                 keep_alive: str = "5m", num_ctx: int = 8192):
+        # keep_alive 5m ตามกติกา GPU ของเครื่องแม่ข่าย (ปล่อย VRAM หลังว่าง 5 นาที)
+        # ค่านี้ส่งไปกับทุกคำขอ จึงมีผลเหนือ OLLAMA_KEEP_ALIVE ของเซิร์ฟเวอร์
         self.model, self.host = model, host.rstrip("/")
         self.max_frames, self.max_side = max_frames, max_side
         self.timeout, self.keep_alive, self.num_ctx = timeout, keep_alive, num_ctx
