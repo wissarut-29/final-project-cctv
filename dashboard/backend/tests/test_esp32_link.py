@@ -140,7 +140,7 @@ def test_volume_level_maps_to_pwm_and_is_sent_with_on(env, monkeypatch):
     s.volume = lambda: 3
     siren()
     s.tick()
-    assert sent[0][1]["volume"] == 3 and sent[0][1]["duty"] == 58 and rt.siren_duty == 58
+    assert sent[0][1]["volume"] == 3 and sent[0][1]["duty"] == 58 and sent[0][1]["pwm_hz"] == settings.siren_pwm_hz and rt.siren_duty == 58
     s.on_ack({"cmd_id": sent[0][1]["cmd_id"], "ok": True, "siren": True})
     rt.siren = None
     s.tick()

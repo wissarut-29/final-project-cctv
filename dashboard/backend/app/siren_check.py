@@ -115,7 +115,7 @@ async def on_current(d: dict) -> str | None:
     result = judge_current(ma, float(d.get("duty") or 100))
     rt.siren_current = {"result": result, "ma": ma, "bus_v": d.get("bus_v"), "duty": d.get("duty"),
                         "min_ma": settings.siren_min_ma, "at": iso(now())}
-    log.info("กระแสไซเรน: %s %.1f mA (duty %s%%)", result, ma, d.get("duty"))
+    log.info("กระแสไซเรน: %s %.1f mA (duty %s%% · %s Hz · %s V)", result, ma, d.get("duty"), d.get("pwm_hz"), d.get("bus_v"))
     text = {"none": f"⚠️ ไซเรนตู้ควบคุมไม่มีกระแสไหล ({ma:.0f} mA) ไซเรนไม่ดัง ระบบเปิดไซเรนกล้องแทนแล้ว\n"
                     "ตรวจสายไซเรน ฟิวส์ 2A รีเลย์ และ MOSFET ในตู้",
             "over": f"⚠️ กระแสไซเรนตู้สูงผิดปกติ ({ma:.0f} mA) อาจมีสายช็อต ระบบเปิดไซเรนกล้องแทนแล้ว\n"

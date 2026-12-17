@@ -59,6 +59,7 @@ class Settings:
     siren_check_sec = float(os.getenv("SIREN_CHECK_SEC", "2.5"))
     # ปรับเสียงไซเรน (MOSFET · fw 1.5.0) และวัดกระแส (INA219) · ค่ายังไม่ได้วัดกับวงจรจริง
     siren_vol_min_duty = int(os.getenv("SIREN_VOL_MIN_DUTY", "10"))   # ระดับ 1 = PWM กี่ % (ต่ำกว่านี้ไซเรนอาจเงียบ)
+    siren_pwm_hz = int(os.getenv("SIREN_PWM_HZ", "100"))              # ความถี่หรี่เสียง (fw ≥ 1.5.3 · 20–19000)
     siren_min_ma = float(os.getenv("SIREN_MIN_MA", "40"))             # ไซเรนเปิดแต่กระแสต่ำกว่านี้ = สาย/ฟิวส์/ไซเรนเสีย
     siren_max_ma = float(os.getenv("SIREN_MAX_MA", "1500"))           # สูงกว่านี้ = สายช็อต
     media_dir = Path(os.getenv("MEDIA_DIR", str(ROOT / "backend" / "data" / "media")))   # ภาพเหตุการณ์ (media.py)

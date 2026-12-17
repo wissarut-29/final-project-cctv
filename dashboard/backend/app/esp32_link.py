@@ -86,6 +86,7 @@ class SirenSync:
         if c.action == "on":
             d["volume"] = level = self.volume()
             d["duty"] = rt.siren_duty = volume_duty(level)
+            d["pwm_hz"] = settings.siren_pwm_hz
         self.publish(T_CMD_SIREN, json.dumps(d), 1)
 
     def tick(self) -> str | None:
