@@ -74,7 +74,7 @@ def vlm_detect(img: Image.Image, model: str, host: str) -> list[tuple[int, list[
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": PROMPT, "images": [encode(img)]}],
-        "format": SCHEMA, "stream": False, "keep_alive": "60m",
+        "format": SCHEMA, "stream": False, "keep_alive": "5m",  # กติกา GPU ของเครื่องแม่ข่าย
         "options": {"temperature": 0, "num_ctx": 4096},
     }
     req = urllib.request.Request(host + "/api/chat", data=json.dumps(payload).encode(),
