@@ -35,13 +35,13 @@
 #include "driver/gpio.h"
 #include <Wire.h>
 
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.1"
 // เครื่องหมายให้ Backend ตรวจว่าไฟล์ .bin เป็นเฟิร์มแวร์ตู้นี้และอ่านรุ่น (firmware.py) · ห้ามลบ
 const char FW_MARK[] = "AIIDS_FW=" FW_VERSION;
 
 // ---------- ขา (ไฟล์วงจรตู้ + ตัดสิน 22 ต.ค./6 พ.ย. 69) ----------
-const int PIN_SIREN   = 26;  // รีเลย์ไซเรน Active LOW
-const int PIN_RELAY2  = 27;  // รีเลย์ตัวที่ 2 (สปอตไลต์ ตัดแล้ว) ตั้ง HIGH = ปิดตลอด
+const int PIN_SIREN   = 27;  // รีเลย์ไซเรน Active LOW (ย้ายจาก 26 · 18 ธ.ค. · ขา 26 ของบอร์ดในตู้ดึงลงได้แค่ 0.4 V รีเลย์ไม่สับ)
+const int PIN_RELAY2  = 26;  // ขาไซเรนเดิม ไม่ใช้แล้ว ตั้ง HIGH = ปิดตลอด
 const int LED_POWER   = 16;  // ไฟเลี้ยง: ติดเมื่อเฟิร์มแวร์ทำงาน
 const int LED_WIFI    = 17;
 const int LED_MQTT    = 18;
@@ -152,6 +152,7 @@ void relaySafeInit() {
   }
   pinMode(PIN_SIREN, OUTPUT);  digitalWrite(PIN_SIREN, HIGH);
   pinMode(PIN_RELAY2, OUTPUT); digitalWrite(PIN_RELAY2, HIGH);
+  gpio_set_drive_capability((gpio_num_t)PIN_SIREN, GPIO_DRIVE_CAP_3);   // แรงขับสูงสุด: ออปโต้รีเลย์ใช้ไฟ 3.3 V มีแรงดันเหลือน้อย
 }
 
 bool timeSynced() { return time(nullptr) > 1700000000; }
