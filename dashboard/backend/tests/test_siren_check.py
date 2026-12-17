@@ -156,3 +156,11 @@ def test_mic_quiet_at_low_volume_is_not_a_failure(setup, monkeypatch):
     monkeypatch.setattr(rt, "siren_duty", 60)
     assert run_check(settings, rt, monkeypatch, quiet()) == "unknown"
     assert rt.camera_siren is False and sent == []
+
+
+def test_current_threshold_scales_with_volume(monkeypatch):
+    """เสียงเบา กระแสเฉลี่ยน้อยลงตาม PWM ต้องไม่ฟ้องว่าไซเรนเสีย"""
+    monkeypatch.setattr(settings, "siren_min_ma", 40)
+    assert siren_check.judge_current(28, 10) == "ok"
+    assert siren_check.judge_current(28, 100) == "none"
+    assert siren_check.judge_current(-0.1, 10) == "none"

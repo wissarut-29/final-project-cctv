@@ -35,10 +35,11 @@ MISMATCH_GRACE_S = 6
 
 
 def volume_duty(level: int) -> int:
-    """ระดับเสียง 1–10 → PWM % (10 = 100 ดังเต็ม · 1 = SIREN_VOL_MIN_DUTY) · ไม่มีระดับ 0"""
+    """ระดับเสียง 1–10 → PWM % (10 = 100 ดังเต็ม · 1 = SIREN_VOL_MIN_DUTY) · ไม่มีระดับ 0
+    หูได้ยินเป็นสัดส่วน ไม่ใช่เส้นตรง → แต่ละระดับคูณเท่ากัน (18 ธ.ค. · แบบเส้นตรงฟังแทบไม่ต่างกัน)"""
     level = min(10, max(1, int(level)))
     lo = min(100, max(1, settings.siren_vol_min_duty))
-    return round(lo + (100 - lo) * (level - 1) / 9)
+    return round(lo * (100 / lo) ** ((level - 1) / 9))
 
 
 def saved_volume() -> int:

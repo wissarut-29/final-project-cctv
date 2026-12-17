@@ -35,7 +35,7 @@
 #include "driver/gpio.h"
 #include <Wire.h>
 
-#define FW_VERSION "1.5.1"
+#define FW_VERSION "1.5.2"
 // เครื่องหมายให้ Backend ตรวจว่าไฟล์ .bin เป็นเฟิร์มแวร์ตู้นี้และอ่านรุ่น (firmware.py) · ห้ามลบ
 const char FW_MARK[] = "AIIDS_FW=" FW_VERSION;
 
@@ -54,7 +54,7 @@ const int PIN_SCL     = 22;
 // ปรับเสียง: รีเลย์ยังเป็นตัวตัดไฟหลัก (กันดังตอนบูต) · MOSFET แค่ลดเสียงตอนไซเรนเปิด
 // ยังไม่ได้ต่อ MOSFET = สายดำไซเรนเข้า GND ตรง → ขา 33 ไม่มีผลอะไร ดังเต็มเหมือนเดิม
 // ⚠️ ต่อ MOSFET แล้วต้องใช้ fw ≥ 1.5.0 เสมอ (รุ่นเก่าไม่ขับขา 33 → ไซเรนเงียบ)
-const uint32_t PWM_FREQ_HZ  = 20000;   // เหนือช่วงที่หูได้ยิน ไม่หึ่ง
+const uint32_t PWM_FREQ_HZ  = 1000;    // ออปโต้บนโมดูล MOSFET ปิดช้า · 20 kHz แล้วสั่ง 50% ได้กระแส 81% (18 ธ.ค.)
 const uint8_t  PWM_BITS     = 10;
 const uint8_t  INA_ADDR     = 0x40;
 const float    INA_SHUNT_OHM = 0.1f;   // R100 บนโมดูลทั่วไป
