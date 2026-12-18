@@ -27,7 +27,7 @@ from .media import router as media_router
 from .routes_go2rtc import router as go2rtc_router
 from .routes_internal import router as internal_router
 from .runtime import rt
-from .services import build_status, get_setting, set_setting, siren_off
+from .services import build_status, get_setting, set_setting
 from .timeutil import iso, now
 from .security import token_id
 from . import watchdog
@@ -39,15 +39,30 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("main")
 
 
+def expire_siren() -> bool:
+    """ไซเรนครบเวลา → ล้างสถานะก่อน แล้วค่อยบันทึก · ฐานข้อมูลล่มก็ต้องล้าง ไม่งั้น esp32_link จะสั่งเปิดซ้ำ"""
+    s = rt.siren
+    if s is None or s.ends_at > now():
+        return False
+    rt.siren = None
+    try:
+        with SessionLocal() as db:
+            db.add(models.AlarmLog(incident_id=s.incident_id, action="siren_off", source="system"))
+            db.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("ไซเรนดับตามเวลาแล้ว แต่บันทึกลงฐานข้อมูลไม่ได้")
+    return True
+
+
 async def ticker():
     """ทุก 1 วินาที: ไซเรนดับเองครบเวลา · ทุก 5 วินาที: ส่ง status.tick · ทุก 15 วินาที: ปิด incident ที่เงียบ."""
     n, last_minute = 0, None
     while True:
         await asyncio.sleep(1)
         n += 1
+        changed = expire_siren()  # ต้องมาก่อนงานที่ใช้ฐานข้อมูล
         try:
             with SessionLocal() as db:
-                changed = False
                 minute = now().strftime("%Y%m%d%H%M")
                 if minute != last_minute:
                     last_minute = minute
@@ -57,9 +72,6 @@ async def ticker():
                     if apply_due(db):  # ถึงเวลาตามตารางโหมด
                         changed = True
                     set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
-                if rt.siren and rt.siren.ends_at <= now():
-                    siren_off(db, source="system")
-                    changed = True
                 if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
                     changed = True
                 if n % 15 == 0 and watchdog.tick(db):

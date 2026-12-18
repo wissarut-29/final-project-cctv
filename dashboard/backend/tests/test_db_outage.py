@@ -127,3 +127,40 @@ def test_saved_volume_uses_last_known_level(monkeypatch):
     monkeypatch.setattr(app.db, "SessionLocal", Down())
     monkeypatch.setattr(esp32_link, "_volume", 4)
     assert esp32_link.saved_volume() == 4
+
+
+def test_expired_siren_is_cleared_while_db_down(monkeypatch):
+    """ฐานข้อมูลล่มแล้วไซเรนหมดเวลา → rt.siren ต้องว่าง ไม่งั้นตัวเชื่อมตู้จะสั่งเปิดซ้ำเรื่อย ๆ"""
+    down = Down()
+    monkeypatch.setattr(main, "SessionLocal", down)
+    rt.siren = Siren(incident_id=None, started_at=now() - timedelta(seconds=180), ends_at=now() - timedelta(seconds=1))
+
+    async def go():
+        t = asyncio.create_task(main.ticker())
+        await until(lambda: down.calls >= 2, t)
+        await stop(t)
+    asyncio.run(go())
+    assert rt.siren is None
+
+
+def test_expired_siren_is_cleared_and_logged_when_minute_job_fails(monkeypatch):
+    """งานประจำนาทีพลาดทุกรอบ → ไซเรนยังต้องดับตามเวลา และบันทึกได้ถ้าฐานข้อมูลเขียนได้"""
+    from app.models import AlarmLog
+    main.Base.metadata.create_all(main.engine)
+
+    def due(db):
+        raise ConnectionError("db down")
+    monkeypatch.setattr(main, "apply_due", due)
+
+    def offs():
+        with main.SessionLocal() as db:
+            return db.query(AlarmLog).filter_by(action="siren_off", source="system").count()
+    before = offs()
+    rt.siren = Siren(incident_id=None, started_at=now() - timedelta(seconds=180), ends_at=now() - timedelta(seconds=1))
+
+    async def go():
+        t = asyncio.create_task(main.ticker())
+        await until(lambda: rt.siren is None, t, sec=3)
+        await stop(t)
+    asyncio.run(go())
+    assert offs() == before + 1
