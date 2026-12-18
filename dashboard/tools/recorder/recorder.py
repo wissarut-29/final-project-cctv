@@ -89,6 +89,8 @@ def finish(result):
 
 def pump_log(pipe):
     for line in pipe:  # ห้ามให้รหัสใน URL หลุดลง log
+        if "Non-monotonic DTS" in line:  # กล้องส่งเวลาซ้ำทุก 2 วินาที ffmpeg เลื่อนให้ 1 ms ไม่มีผลกับภาพ
+            continue
         print("ffmpeg:", re.sub(r"//[^/@\s]+@", "//***@", line.rstrip()), flush=True)
 
 
