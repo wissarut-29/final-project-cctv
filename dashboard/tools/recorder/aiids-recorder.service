@@ -1,0 +1,15 @@
+[Unit]
+Description=AI-IDS dataset recorder (manual start, no GPU, no ports)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/aiids-recorder/recorder.py run
+Environment=PYTHONUNBUFFERED=1
+# REC_ENV_FILE=... (ไฟล์ที่มี CAMERA_RTSP_URL) และ REC_VENV=... ตั้งในไฟล์นี้ ไม่เก็บใน repo
+EnvironmentFile=%h/.config/aiids-recorder.env
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=20
+Nice=10
+MemoryMax=1G
+CPUQuota=100%
