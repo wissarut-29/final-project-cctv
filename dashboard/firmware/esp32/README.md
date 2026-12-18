@@ -9,8 +9,10 @@ ESP32 ไม่ตัดสินเหตุเอง แค่รับคำ�
 
 | GPIO | ต่อกับ | หมายเหตุ |
 |---|---|---|
-| 26 | รีเลย์ไซเรน (IN1) | Active LOW · ตั้ง HIGH ก่อนเป็น output กันดังตอนบูต |
-| 27 | รีเลย์ตัวที่ 2 (IN2) | ไม่ใช้ (สปอตไลต์ตัดแล้ว) ตั้ง HIGH ตลอด |
+| 27 | รีเลย์ไซเรน (IN1) | Active LOW · ตั้ง HIGH ก่อนเป็น output กันดังตอนบูต · **ย้ายจาก GPIO26 ตั้งแต่ fw 1.5.1 (18 ธ.ค. 69)** เพราะขา 26 ของบอร์ดในตู้ดึงแรงดันลงได้แค่ 0.4 V รีเลย์ไม่สับ |
+| 26 | ไม่ใช้ | ขาไซเรนเดิม ตั้ง HIGH ตลอด |
+| 33 | MOSFET หรี่เสียงไซเรน (PWM) | fw 1.5.0+ · ความถี่ตั้งจาก Backend (`SIREN_PWM_HZ`, fw 1.5.3+) |
+| 21 / 22 | INA219 SDA / SCL | วัดกระแสไซเรน (0x40) |
 | 16 | LED ไฟเลี้ยง | ติดเมื่อเฟิร์มแวร์ทำงาน |
 | 17 | LED Wi-Fi | ติด = ต่อ Wi-Fi ได้ |
 | 18 | LED MQTT | ติด = ต่อ broker ได้ |
@@ -88,12 +90,12 @@ ESP32 ต่อเข้าพอร์ต 1883 ของเครื่อง�
 
 | หัวข้อ | ทิศ | ข้อมูล |
 |---|---|---|
-| `aiids/cmd/siren` | Backend → ESP32 (QoS 1, ห้าม retain) | `{cmd_id, action:on/off, issued_at, ttl_s, max_s, source}` |
+| `aiids/cmd/siren` | Backend → ESP32 (QoS 1, ห้าม retain) | `{cmd_id, action:on/off, issued_at, ttl_s, max_s, source, volume, duty, pwm_hz}` (duty = fw 1.5.0+, pwm_hz = fw 1.5.3+) |
 | `aiids/backend/alive` | Backend → ESP32 ทุก 5 วิ | `{ts}` |
 | `aiids/esp32/ack` | ESP32 → | `{cmd_id, ok, reason, siren, siren_left_s, handle_ms}` |
 | `aiids/esp32/heartbeat` | ESP32 → ทุก 5 วิ | `{fw, uptime_s, rssi, ip, ssid, siren, siren_left_s, free_heap, time_synced, backend_seen_s, button, ota, reset, wifi_drops, wifi_reason, mqtt_drops, mqtt_state}` (reset = สาเหตุบูตล่าสุด เช่น power_on / software / task_wdt / brownout · fw 1.4.1+: นับการหลุดตั้งแต่บูต, wifi_reason = `wifi_err_reason_t` ล่าสุด เช่น 200 beacon timeout, mqtt_state = `PubSubClient::state()` ตอนหลุด เช่น -3 connection lost) |
 | `aiids/esp32/status` | ESP32 → retained | `online` / `offline` (LWT) |
-| `aiids/esp32/event` | ESP32 → | `{type: auto_off / local_silence / serial_siren / serial_off / backend_lost_line / fw_confirmed / boot}` (boot ส่งครั้งเดียวต่อการบูต detail = สาเหตุบูต) |
+| `aiids/esp32/event` | ESP32 → | `{type: auto_off / local_silence / serial_siren / serial_off / backend_lost_line / fw_confirmed / boot / siren_current}` (boot ส่งครั้งเดียวต่อการบูต detail = สาเหตุบูต) |
 | `aiids/cmd/ota` | Backend → ESP32 (QoS 1, ห้าม retain) | `{cmd_id, url, sha256, size, version, issued_at}` (fw 1.3.0+) |
 | `aiids/esp32/ota` | ESP32 → | `{cmd_id, state: rejected / downloading / fail / ok, pct, reason, fw}` |
 
@@ -153,12 +155,16 @@ Task Watchdog ของ ESP32 ดู `loop()`: ค้างเกิน **30 ว
 
 **ผลจริง 10 ธ.ค. 69 (บอร์ดเปล่า ยังไม่ต่อรีเลย์ · ตู้ต่อ hotspot คอม → SSH tunnel → broker บนเซิร์ฟเวอร์):** ทดสอบไซเรนจากแดชบอร์ด 5 ครั้ง ได้ ack ครบ เวลาตัดสิน→ack 141 / 200 / 145 / 149 / 280 ms (เฉลี่ย 183 ms ผ่านเกณฑ์ ≤ 2 วิ) · คำสั่ง off ได้ ack ครบ · ไซเรนดับเองตามเวลาที่สั่ง
 
+**ผลจริง 18 ธ.ค. 69 (ตู้จริง fw 1.5.1 · ต่อรีเลย์ ไซเรน MOSFET INA219 แล้ว):** ไซเรนดัง · ack 184 ms · กระแสที่เสียงเต็ม 279 mA
+**หรี่เสียงยังไม่ได้ผล:** ที่ PWM 1 kHz สั่ง 10% ยังกิน 239 mA เสียงแทบไม่ลด · fw 1.5.3 ลดเหลือ 100 Hz แล้ว แต่ยังไม่ได้วัดกับไซเรน → ใช้งานจริงให้ตั้งระดับ 10
+
 - **เวลาสั่งไซเรน (เกณฑ์ ≤ 2 วิ):** Backend บันทึกเวลาตั้งแต่ตัดสินเปิดไซเรนถึงได้ ack ใน log บรรทัด `esp32 ack … ตัดสิน→ack N ms` และใน heartbeat metrics `siren_cmd_ms` (หน้าสุขภาพระบบ)
 - **ESP32 ส่ง LINE เมื่อเครื่องแม่ข่ายเงียบ:** `docker compose stop api` แล้วจับเวลาถึง LINE เข้า (ควรประมาณ 2 นาที)
 - **ไซเรนไม่ดังตอนบูต:** รีเซ็ต/ถอดเสียบไฟ 20 รอบ นับครั้งที่รีเลย์คลิก (ต้องเป็น 0)
 
 ## ยังไม่ได้ทำ
 
-- ไซเรนกล้องสำรอง (pytapo) เมื่อ ESP32 ไม่ ack · ตอนนี้แค่บันทึก `siren_noack`
+- ไซเรนกล้องสำรองกับ C320WS ใช้เสียงเตือนในตัวกล้อง (`setAlertConfig`) ดังเป็นช่วง ๆ เฉพาะเมื่อมีอะไรขยับ · ยังไม่ได้ทดสอบครบเส้นทาง ตู้ไม่ตอบ → ไซเรนกล้องดัง
 - ack ของ ESP32 ส่งเป็น QoS 0 (PubSubClient ส่ง QoS 1 ไม่ได้) · Backend ส่งคำสั่งซ้ำแทน
-- ยังไม่ได้ทดสอบกับรีเลย์ + ไซเรนจริงในตู้ (ทดสอบบอร์ดจริง + Mosquitto จริงแล้ว 10 ธ.ค.) · ยังไม่ได้ตรวจว่ารีเลย์คลิกตอนบูตไหม
+- วัดกระแสและฟังเสียงที่ PWM 100 Hz ระดับ 1 / 5 / 10
+- นับว่ารีเลย์คลิกตอนบูตไหม (20 รอบ)

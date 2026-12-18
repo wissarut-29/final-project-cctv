@@ -1,5 +1,6 @@
 /* ภาพกล้อง 16:9: แหล่งภาพ sample / url (ภาพ, วิดีโอ, HLS) / go2rtc / ภาพจำลอง
-   ทับด้วย: บังความเป็นส่วนตัว, กรอบตรวจจับจริงจาก backend, ป้ายลอยแบบกระจก (ตามภาพอ้างอิง) */
+   โซนที่ตั้งไว้ไม่วาดทับภาพ ดู/แก้ได้ที่ ตั้งค่า → โซน (ZonesTab) เท่านั้น
+   ทับด้วย: กรอบตรวจจับจริงจาก backend, ป้ายลอยแบบกระจก (ตามภาพอ้างอิง) */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BOXC } from "../lib/labels";
 import { fD, fT, nowMs } from "../lib/time";
@@ -120,7 +121,7 @@ function Scene() {
   );
 }
 
-export type FeedOpts = { det?: boolean; zones?: "privacy" | "none"; still?: boolean; at?: string | null; box?: { bbox: number[]; level: string; confidence?: number } | null; pills?: ReactNode; rounded?: string };
+export type FeedOpts = { det?: boolean; still?: boolean; at?: string | null; box?: { bbox: number[]; level: string; confidence?: number } | null; pills?: ReactNode; rounded?: string };
 
 export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
   const { S } = useApp();
@@ -142,7 +143,6 @@ export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
   else if (cam.source_type === "go2rtc") hint = "บันทึกกล้องก่อน แล้วภาพสดจาก go2rtc จะแสดงที่นี่";
   else media = <Sim k={cam.key} />;
   const det = o.box ?? (o.det !== false && S?.last_detection?.source === `cam:${cam.key}` ? S.last_detection : null);
-  const privacy = o.zones === "none" ? [] : (cam.zones || []).filter((z: any) => z.kind === "privacy_mask" && z.enabled !== false);
   const label = det ? `บุคคล ${det.confidence != null ? Number(det.confidence).toFixed(2) : ""}`.trim() : "";
   const col = det ? BOXC[det.level] || "#FF5A5A" : "";
   const overlay = (msg: string) => (
@@ -154,7 +154,6 @@ export function CameraFeed({ cam, o = {} }: { cam: any; o?: FeedOpts }) {
     <div className={`cam ${o.rounded ?? ""}`}>
       <Scene />{media}
       <svg className="layer" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden>
-        {privacy.map((z: any, i: number) => <polygon key={i} points={z.points.map(P2).join(" ")} fill="#0B100E" />)}
         {det?.bbox && <g>
           <rect x={det.bbox[0] * 1600} y={det.bbox[1] * 900} width={(det.bbox[2] - det.bbox[0]) * 1600} height={(det.bbox[3] - det.bbox[1]) * 900} fill="none" stroke={col} strokeWidth="5" rx="6" />
           <rect x={det.bbox[0] * 1600} y={det.bbox[1] * 900 - 56} width={label.length * 24 + 28} height="50" rx="12" fill={col} />

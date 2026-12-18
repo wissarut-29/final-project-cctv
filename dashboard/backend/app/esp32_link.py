@@ -35,17 +35,27 @@ MISMATCH_GRACE_S = 6
 
 
 def volume_duty(level: int) -> int:
-    """ระดับเสียง 1–10 → PWM % (10 = 100 ดังเต็ม · 1 = SIREN_VOL_MIN_DUTY) · ไม่มีระดับ 0"""
+    """ระดับเสียง 1–10 → PWM % (10 = 100 ดังเต็ม · 1 = SIREN_VOL_MIN_DUTY) · ไม่มีระดับ 0
+    หูได้ยินเป็นสัดส่วน ไม่ใช่เส้นตรง → แต่ละระดับคูณเท่ากัน (18 ธ.ค. · แบบเส้นตรงฟังแทบไม่ต่างกัน)"""
     level = min(10, max(1, int(level)))
     lo = min(100, max(1, settings.siren_vol_min_duty))
-    return round(lo + (100 - lo) * (level - 1) / 9)
+    return round(lo * (100 / lo) ** ((level - 1) / 9))
+
+
+_volume = 10   # ระดับเสียงล่าสุดที่อ่านได้
 
 
 def saved_volume() -> int:
+    """ฐานข้อมูลล่ม = ใช้ค่าล่าสุดที่รู้ (ยังไม่เคยอ่าน = ดังเต็ม) · ห้ามทำให้คำสั่งเปิดไซเรนส่งไม่ออก"""
+    global _volume
     from .db import SessionLocal
     from .services import get_setting
-    with SessionLocal() as db:
-        return int((get_setting(db, "esp32") or {}).get("siren_volume", 10))
+    try:
+        with SessionLocal() as db:
+            _volume = int((get_setting(db, "esp32") or {}).get("siren_volume", 10))
+    except Exception as e:  # noqa: BLE001
+        log.error("อ่านระดับเสียงไซเรนไม่ได้ ใช้ระดับ %d: %s", _volume, type(e).__name__)
+    return _volume
 
 
 @dataclass
@@ -85,6 +95,7 @@ class SirenSync:
         if c.action == "on":
             d["volume"] = level = self.volume()
             d["duty"] = rt.siren_duty = volume_duty(level)
+            d["pwm_hz"] = settings.siren_pwm_hz
         self.publish(T_CMD_SIREN, json.dumps(d), 1)
 
     def tick(self) -> str | None:
@@ -187,47 +198,50 @@ async def run():
             if time.time() - last_alive >= 5:
                 last_alive = time.time()
                 cl.publish(T_ALIVE, json.dumps({"ts": round(last_alive, 3)}), qos=0)
-            while not inbox.empty():
-                topic, raw = inbox.get_nowait()
-                if topic == T_STATUS:
-                    if raw == b"offline":
+            try:
+                while not inbox.empty():
+                    topic, raw = inbox.get_nowait()
+                    if topic == T_STATUS:
+                        if raw == b"offline":
+                            with SessionLocal() as db:
+                                await handle_heartbeat(db, HeartbeatIn(component="esp32", status="down", metrics={"lwt": True}))
+                        continue
+                    try:
+                        d = json.loads(raw)
+                    except ValueError:
+                        log.warning("ข้อความจาก ESP32 อ่านไม่ได้ %s", topic)
+                        continue
+                    if topic == T_ACK:
+                        if sync.on_ack(d) and rt.siren is not None and siren_check.enabled():
+                            checks.add(asyncio.create_task(siren_check.verify(rt.siren)))   # ไซเรนตู้ดังจริงไหม (ไมค์กล้อง)
+                            checks = {t for t in checks if not t.done()}
+                    elif topic == T_HB:
+                        sync.on_heartbeat(d)
+                        d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"), siren_sound=rt.siren_sound,
+                                 siren_current=rt.siren_current)
                         with SessionLocal() as db:
-                            await handle_heartbeat(db, HeartbeatIn(component="esp32", status="down", metrics={"lwt": True}))
-                    continue
-                try:
-                    d = json.loads(raw)
-                except ValueError:
-                    log.warning("ข้อความจาก ESP32 อ่านไม่ได้ %s", topic)
-                    continue
-                if topic == T_ACK:
-                    if sync.on_ack(d) and rt.siren is not None and siren_check.enabled():
-                        checks.add(asyncio.create_task(siren_check.verify(rt.siren)))   # ไซเรนตู้ดังจริงไหม (ไมค์กล้อง)
-                        checks = {t for t in checks if not t.done()}
-                elif topic == T_HB:
-                    sync.on_heartbeat(d)
-                    d.update(siren_cmd_ms=sync.last_cmd_ms, siren_noack=sync.failures, firmware=d.get("fw"), siren_sound=rt.siren_sound,
-                             siren_current=rt.siren_current)
+                            await handle_heartbeat(db, HeartbeatIn(component="esp32", status="ok", metrics=d))
+                    elif topic == firmware.T_OTA:
+                        firmware.on_report(d)
+                    elif topic == T_EVENT and d.get("type") == "siren_current":
+                        await siren_check.on_current(d)       # INA219: มีกระแสไหลผ่านไซเรนจริงไหม
+                    elif topic == T_EVENT and d.get("type") == "local_silence":
+                        with SessionLocal() as db:   # กดปุ่มในตู้ (แบบ B) → ปิดไซเรนรอบนี้ ไม่เปลี่ยนโหมด
+                            siren_off(db, source="local")
+                            audit(db, None, "device.local_silence")
+                            db.commit()
+                            await push_status(db)
+                if sync.tick() == "noack":
                     with SessionLocal() as db:
-                        await handle_heartbeat(db, HeartbeatIn(component="esp32", status="ok", metrics=d))
-                elif topic == firmware.T_OTA:
-                    firmware.on_report(d)
-                elif topic == T_EVENT and d.get("type") == "siren_current":
-                    await siren_check.on_current(d)       # INA219: มีกระแสไหลผ่านไซเรนจริงไหม
-                elif topic == T_EVENT and d.get("type") == "local_silence":
-                    with SessionLocal() as db:   # กดปุ่มในตู้ (แบบ B) → ปิดไซเรนรอบนี้ ไม่เปลี่ยนโหมด
-                        siren_off(db, source="local")
-                        audit(db, None, "device.local_silence")
+                        inc = rt.siren.incident_id if rt.siren else None
+                        db.add(AlarmLog(incident_id=inc, action="siren_noack", source="system"))
+                        if rt.siren is not None and not rt.camera_siren:   # ตู้เงียบตอนไซเรนควรดัง → ไซเรนกล้องสำรอง
+                            rt.camera_siren = True
+                            db.add(AlarmLog(incident_id=inc, action="camera_siren_on", source="system"))
+                            log.warning("ตู้ไม่ตอบ → เปิดไซเรนกล้องสำรอง")
                         db.commit()
-                        await push_status(db)
-            if sync.tick() == "noack":
-                with SessionLocal() as db:
-                    inc = rt.siren.incident_id if rt.siren else None
-                    db.add(AlarmLog(incident_id=inc, action="siren_noack", source="system"))
-                    if rt.siren is not None and not rt.camera_siren:   # ตู้เงียบตอนไซเรนควรดัง → ไซเรนกล้องสำรอง
-                        rt.camera_siren = True
-                        db.add(AlarmLog(incident_id=inc, action="camera_siren_on", source="system"))
-                        log.warning("ตู้ไม่ตอบ → เปิดไซเรนกล้องสำรอง")
-                    db.commit()
+            except Exception:  # noqa: BLE001  ฐานข้อมูลสะดุดต้องไม่ทำให้ตู้ขาดการติดต่อถาวร
+                log.exception("ตัวเชื่อมตู้ทำงานผิดพลาด จะลองใหม่รอบถัดไป")
             await asyncio.sleep(0.1)
     finally:
         firmware.publish = None

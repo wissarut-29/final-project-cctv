@@ -35,13 +35,13 @@
 #include "driver/gpio.h"
 #include <Wire.h>
 
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.5.3"
 // เครื่องหมายให้ Backend ตรวจว่าไฟล์ .bin เป็นเฟิร์มแวร์ตู้นี้และอ่านรุ่น (firmware.py) · ห้ามลบ
 const char FW_MARK[] = "AIIDS_FW=" FW_VERSION;
 
 // ---------- ขา (ไฟล์วงจรตู้ + ตัดสิน 22 ต.ค./6 พ.ย. 69) ----------
-const int PIN_SIREN   = 26;  // รีเลย์ไซเรน Active LOW
-const int PIN_RELAY2  = 27;  // รีเลย์ตัวที่ 2 (สปอตไลต์ ตัดแล้ว) ตั้ง HIGH = ปิดตลอด
+const int PIN_SIREN   = 27;  // รีเลย์ไซเรน Active LOW (ย้ายจาก 26 · 18 ธ.ค. · ขา 26 ของบอร์ดในตู้ดึงลงได้แค่ 0.4 V รีเลย์ไม่สับ)
+const int PIN_RELAY2  = 26;  // ขาไซเรนเดิม ไม่ใช้แล้ว ตั้ง HIGH = ปิดตลอด
 const int LED_POWER   = 16;  // ไฟเลี้ยง: ติดเมื่อเฟิร์มแวร์ทำงาน
 const int LED_WIFI    = 17;
 const int LED_MQTT    = 18;
@@ -54,8 +54,8 @@ const int PIN_SCL     = 22;
 // ปรับเสียง: รีเลย์ยังเป็นตัวตัดไฟหลัก (กันดังตอนบูต) · MOSFET แค่ลดเสียงตอนไซเรนเปิด
 // ยังไม่ได้ต่อ MOSFET = สายดำไซเรนเข้า GND ตรง → ขา 33 ไม่มีผลอะไร ดังเต็มเหมือนเดิม
 // ⚠️ ต่อ MOSFET แล้วต้องใช้ fw ≥ 1.5.0 เสมอ (รุ่นเก่าไม่ขับขา 33 → ไซเรนเงียบ)
-const uint32_t PWM_FREQ_HZ  = 20000;   // เหนือช่วงที่หูได้ยิน ไม่หึ่ง
-const uint8_t  PWM_BITS     = 10;
+const uint32_t PWM_FREQ_HZ  = 1000;    // ออปโต้บนโมดูล MOSFET ปิดช้า · 20 kHz แล้วสั่ง 50% ได้กระแส 81% (18 ธ.ค.)
+const uint8_t  PWM_BITS     = 12;      // 12 บิต: ตั้งได้ 20 Hz–19 kHz
 const uint8_t  INA_ADDR     = 0x40;
 const float    INA_SHUNT_OHM = 0.1f;   // R100 บนโมดูลทั่วไป
 const uint32_t CURRENT_DELAY_MS = 800; // รอไซเรนดังเต็มที่ก่อนวัด
@@ -152,6 +152,7 @@ void relaySafeInit() {
   }
   pinMode(PIN_SIREN, OUTPUT);  digitalWrite(PIN_SIREN, HIGH);
   pinMode(PIN_RELAY2, OUTPUT); digitalWrite(PIN_RELAY2, HIGH);
+  gpio_set_drive_capability((gpio_num_t)PIN_SIREN, GPIO_DRIVE_CAP_3);   // แรงขับสูงสุด: ออปโต้รีเลย์ใช้ไฟ 3.3 V มีแรงดันเหลือน้อย
 }
 
 bool timeSynced() { return time(nullptr) > 1700000000; }
@@ -174,6 +175,19 @@ void sendEvent(const char* type, const char* detail = nullptr) {
 }
 
 // ---------- ปรับเสียง (MOSFET) + วัดกระแส (INA219) ----------
+uint32_t pwmHz = PWM_FREQ_HZ;
+
+// เปลี่ยนความถี่ตามคำสั่ง (pwm_hz · fw 1.5.3) ไว้หาค่าที่หรี่ไซเรนตัวนี้ได้จริง · ตั้งไม่สำเร็จ = กลับค่าเดิม
+void setPwmHz(uint32_t hz) {
+  hz = constrain(hz, (uint32_t)20, (uint32_t)19000);
+  if (hz == pwmHz) return;
+  if (ledcChangeFrequency(PIN_VOLUME, hz, PWM_BITS)) pwmHz = hz;
+  else {
+    Serial.printf("[pwm] ตั้ง %lu Hz ไม่ได้ ใช้ %lu Hz ต่อ\n", (unsigned long)hz, (unsigned long)pwmHz);
+    ledcChangeFrequency(PIN_VOLUME, pwmHz, PWM_BITS);
+  }
+}
+
 void volumeWrite(uint8_t pct) {
   if (pct > 100) pct = 100;
   ledcWrite(PIN_VOLUME, pct >= 100 ? (1 << PWM_BITS) : (uint32_t)pct * ((1 << PWM_BITS) - 1) / 100);
@@ -216,6 +230,7 @@ void sendCurrent() {
   d["ma"] = roundf(lastMa * 10) / 10;
   d["bus_v"] = roundf(lastBusV * 100) / 100;
   d["duty"] = sirenDuty;
+  d["pwm_hz"] = pwmHz;
   d["siren"] = sirenOn;
   publishJson(T_EVENT, d);
   Serial.printf("[ina219] ไซเรน %.1f mA %.2f V (duty %u%%)\n", lastMa, lastBusV, sirenDuty);
@@ -313,6 +328,7 @@ void handleSirenCmd(const uint8_t* payload, unsigned int len) {
     if (timeSynced() && issued > 0 && (double)time(nullptr) - issued > ttl) {
       ok = false; reason = "stale";
     } else {
+      if (!sirenOn) setPwmHz(d["pwm_hz"] | PWM_FREQ_HZ);
       setSiren(true, d["max_s"] | SIREN_MAX_S, d["source"] | "backend", d["duty"] | 100);
     }
   } else if (strcmp(action, "off") == 0) {

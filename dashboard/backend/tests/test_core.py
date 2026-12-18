@@ -693,23 +693,24 @@ def test_camera_light_and_backup_siren():
     from app.timeutil import now
 
     class Fake:                                              # ตามกล้องจริง C320WS fw 1.6.6
-        def __init__(self, set_ok=True):
-            self.calls, self.lamp, self.set_ok = [], 0, set_ok
+        def __init__(self, alarm="off", motion="off"):
+            self.alarm, self.motion, self.lamp, self.fail, self.toggles = alarm, motion, 0, False, 0
         def getAlarm(self):
-            return {"enabled": "off", "alarm_mode": ["sound", "light"]}
-        def setAlarm(self, enabled, soundEnabled=True, lightEnabled=True):
-            if not self.set_ok:
-                raise RuntimeError("METHOD_DO_NOT_EXIST")
-            self.calls.append(("setAlarm", enabled, soundEnabled, lightEnabled))
-        def startManualAlarm(self):
-            self.calls.append("start")
-        def stopManualAlarm(self):
-            self.calls.append("stop")
+            return {"enabled": self.alarm, "alarm_mode": ["light", "sound"], "alarm_type": "0"}
+        def executeFunction(self, method, params):
+            if self.fail:
+                raise RuntimeError("UNSUPPORTED_METHOD")
+            assert method == "setAlertConfig"
+            self.alarm = params["msg_alarm"]["chn1_msg_alarm_info"]["enabled"]
+        def getMotionDetection(self):
+            return {"enabled": self.motion}
+        def setMotionDetection(self, on):
+            self.motion = "on" if on else "off"
         def getWhitelampStatus(self):
             return {"status": self.lamp, "rest_time": 30 if self.lamp else 0}
         def reverseWhitelampStatus(self):
-            self.lamp ^= 1
-            self.calls.append(("lamp", self.lamp))
+            self.lamp = 0 if self.lamp == 1 else 1
+            self.toggles += 1
 
     rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
     assert camera.wanted() == (False, False)
@@ -721,26 +722,72 @@ def test_camera_light_and_backup_siren():
     assert camera.wanted() == (True, True)
     rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
 
-    f = Fake()
+    f = Fake(alarm="on")                                     # เสียงเตือนค้างจากรอบก่อน → คำสั่งแรกต้องปิด
     ctl = camera.TapoCtl(factory=lambda: f)
     ctl.apply(True, False)
-    assert f.calls == [("lamp", 1)]
+    assert (f.alarm, f.lamp, f.toggles) == ("off", 1, 1)
     ctl.apply(True, False)                                   # ไฟยังติด → ไม่สลับซ้ำ
-    assert f.calls == [("lamp", 1)]
+    assert f.toggles == 1
     f.lamp = 0                                               # กล้องดับเองหลัง 30 วิ → สั่งซ้ำแล้วติดใหม่
     ctl.apply(True, False)
-    assert f.calls[-1] == ("lamp", 1)
-    ctl.apply(True, True)                                    # ไซเรนสำรอง: เสียง + ไฟ
-    assert f.calls[-2:] == [("setAlarm", True, True, True), "start"]
-    ctl.apply(False, False)                                  # หยุด + คืนค่าเดิม + ปิดไฟ
-    assert f.calls[-3:] == ["stop", ("setAlarm", False, True, True), ("lamp", 0)]
+    assert f.lamp == 1
+    ctl.apply(True, True)                                    # ไซเรนสำรอง: เสียงเตือนในกล้อง + ตรวจจับความเคลื่อนไหว
+    assert (f.alarm, f.motion, f.lamp) == ("on", "on", 1)
+    f.lamp = 2                                               # กล้องกะพริบไฟเตือนเอง → ห้ามสลับไฟ
+    n = f.toggles
+    ctl.apply(True, True)
+    ctl.apply(False, False)                                  # หยุด + คืนค่าเดิม
+    assert (f.alarm, f.motion, f.toggles) == ("off", "off", n)
 
-    g = Fake(set_ok=False)                                   # setAlarm ไม่ได้ → manual alarm ตามค่าในกล้อง ไม่คืนค่า
+    g = Fake(motion="on")                                    # ผู้ใช้เปิดตรวจจับไว้เอง → คืนเป็นเปิด
     ctl2 = camera.TapoCtl(factory=lambda: g)
-    ctl2.apply(False, True)
-    assert g.calls == ["start"]
+    g.fail = True                                            # สั่งไซเรนไม่ได้ → แจ้ง error แต่ไฟต้องติด
+    with pytest.raises(RuntimeError):
+        ctl2.apply(True, True)
+    assert g.lamp == 1 and not ctl2.armed
+    g.fail = False                                           # รอบถัดไปลองใหม่แล้วสำเร็จ
+    ctl2.apply(True, True)
+    assert g.alarm == "on"
     ctl2.apply(False, False)
-    assert g.calls == ["start", "stop"]
+    assert (g.alarm, g.motion, g.lamp) == ("off", "on", 0)
+
+
+def test_camera_alarm_never_left_on(monkeypatch):
+    """เริ่มโปรแกรม = ปิดเสียงเตือนที่ค้างในกล้อง · หยุดโปรแกรมระหว่างไซเรนดัง = ปิดก่อนออก"""
+    import asyncio
+    from datetime import timedelta as td
+    from app import camera
+    from app.config import settings
+    from app.runtime import Siren
+    from app.timeutil import now
+
+    calls = []
+
+    class Ctl:
+        armed = False
+        def apply(self, light, siren):
+            self.armed = siren
+            calls.append((light, siren))
+
+    async def go():
+        ev = asyncio.create_task(camera.run(Ctl()))
+        while not calls:
+            await asyncio.sleep(0.01)
+        rt.siren, rt.camera_siren = Siren(incident_id=None, started_at=now(), ends_at=now() + td(seconds=30)), True
+        while len(calls) < 2:
+            await asyncio.sleep(0.01)
+        ev.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await ev
+
+    monkeypatch.setattr(settings, "tapo_host", "cam.test")
+    rt.siren, rt.spotlight_until, rt.camera_siren = None, None, False
+    try:
+        asyncio.run(asyncio.wait_for(go(), 10))
+    finally:
+        rt.siren, rt.camera_siren = None, False
+        rt.heartbeats.pop("tapo", None)
+    assert calls == [(False, False), (False, True), (False, False)]
 
 
 def test_internal_fw_upload_needs_api_key(c):
