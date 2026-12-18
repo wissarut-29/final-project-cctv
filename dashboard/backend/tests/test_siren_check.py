@@ -160,6 +160,8 @@ def test_mic_quiet_at_low_volume_is_not_a_failure(setup, monkeypatch):
 
 def test_current_threshold_scales_with_volume(monkeypatch):
     """เสียงเบา กระแสเฉลี่ยน้อยลงตาม PWM ต้องไม่ฟ้องว่าไซเรนเสีย"""
+    from app import siren_check
+    from app.config import settings
     monkeypatch.setattr(settings, "siren_min_ma", 40)
     assert siren_check.judge_current(28, 10) == "ok"
     assert siren_check.judge_current(28, 100) == "none"
