@@ -108,7 +108,7 @@ export function ZonesTab() {
           <div className="ml-auto flex flex-wrap gap-2">{Object.entries(ZK).map(([k, v]) => <button key={k} className="btn btn-sm" disabled={!ed} onClick={() => add(k)}><Plus size={14} />{v.th}</button>)}</div>
         </div>
         <div className="relative rounded-3xl overflow-hidden select-none touch-none">
-          <CameraFeed cam={cam} o={{ zones: "none", det: false, still: true }} />
+          <CameraFeed cam={cam} o={{ det: false, still: true }} />
           <svg ref={svg} viewBox="0 0 1600 900" preserveAspectRatio="none" className="absolute inset-0 w-full h-full z-30" role="application" aria-label="พื้นที่บนภาพกล้อง ลากเพื่อย้ายหรือปรับรูปร่าง"
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
             {shapes}
@@ -133,7 +133,7 @@ export function ZonesTab() {
             <li key={i}><button className={`row-item w-full text-left cursor-pointer ${i === sel ? "ring-2 ring-solid" : ""}`} onClick={() => { setSel(i); setVsel(null); }}>
               <i className="size-3 rounded-sm shrink-0" style={{ background: ZK[x.kind].color }} />
               <span className="flex-1"><b className="block">{x.name}</b><span className="text-[13px] text-muted">{ZK[x.kind].th}{x.kind === "fence_line" ? ` · ${DIR[x.direction || "in"]}` : ""}{x.kind === "watch" ? ` · วนเวียนเกิน ${x.dwell_sec || config!.detection.dwell_sec_default} วินาที` : ""}</span></span>
-              <span className="text-[12px] text-muted">{x.enabled === false ? "ปิดอยู่" : x.kind === "privacy_mask" ? "ตลอดเวลา" : x.active_modes.map((m) => MODES[m]?.th).join(", ")}</span></button></li>))}</ul>
+              <span className="text-[12px] text-muted">{x.enabled === false ? "ปิดอยู่" : x.kind === "privacy_mask" ? "ทุกโหมด" : x.active_modes.map((m) => MODES[m]?.th).join(", ")}</span></button></li>))}</ul>
             : <p className="text-muted">ยังไม่มีพื้นที่ · กดปุ่มด้านบนภาพเพื่อเพิ่ม</p>}
         </Card>
         {z && <Card title={ZK[z.kind].th}>
@@ -144,7 +144,7 @@ export function ZonesTab() {
             {z.kind === "watch" && <label className="flex flex-col gap-1.5"><span className="label">ยืนวนเวียนเกินกี่วินาทีจึงน่าสงสัย</span>
               <input className="input num" type="number" min={5} max={600} placeholder={`ใช้ค่ากลาง ${config!.detection.dwell_sec_default}`} value={z.dwell_sec ?? ""} disabled={!ed}
                 onChange={(e) => upd((zs) => { zs[sel!].dwell_sec = e.target.value ? Math.max(5, Math.min(600, +e.target.value)) : null; })} /></label>}
-            <div><span className="label">ใช้ในโหมด</span>{z.kind === "privacy_mask" ? <p className="text-sm text-muted">บังตลอดเวลาทุกโหมด</p> : <div className="flex gap-2 mt-2">
+            <div><span className="label">ใช้ในโหมด</span>{z.kind === "privacy_mask" ? <p className="text-sm text-muted">มีผลทุกโหมด · AI มองไม่เห็นพื้นที่นี้ · ไม่บังภาพสดในแดชบอร์ดและแท็บกล้อง</p> : <div className="flex gap-2 mt-2">
               {Object.entries(MODES).map(([k, v]) => <button key={k} disabled={!ed} aria-pressed={z.active_modes.includes(k)} onClick={() => upd((zs) => { const a = zs[sel!].active_modes; zs[sel!].active_modes = a.includes(k) ? a.filter((x) => x !== k) : [...a, k]; })}
                 className={`min-h-9 rounded-full px-4 text-sm cursor-pointer ${z.active_modes.includes(k) ? "bg-solid text-solid-ink" : "bg-canvas border border-line"}`}>{v.th}</button>)}</div>}</div>
             <div className="flex items-center justify-between"><b>เปิดใช้พื้นที่นี้</b><Switch checked={z.enabled !== false} disabled={!ed} label="เปิดใช้พื้นที่นี้" onChange={(v) => upd((zs) => { zs[sel!].enabled = v; })} /></div>

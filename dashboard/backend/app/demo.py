@@ -82,10 +82,13 @@ def virtual_beats(cam_keys: list[str]) -> list[tuple[str, dict]]:
 async def virtual_devices():
     """จำลอง heartbeat ของอุปกรณ์ที่ยังไม่ได้ต่อจริงทุก 5 วินาที."""
     while True:
-        with SessionLocal() as db:
-            keys = db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all()
-            for comp, m in virtual_beats(list(keys)):
-                await handle_heartbeat(db, HeartbeatIn(component=comp, status="ok", metrics=m))
+        try:
+            with SessionLocal() as db:
+                keys = db.scalars(select(Camera.key).where(Camera.enabled.is_(True))).all()
+                for comp, m in virtual_beats(list(keys)):
+                    await handle_heartbeat(db, HeartbeatIn(component=comp, status="ok", metrics=m))
+        except Exception:  # noqa: BLE001  ฐานข้อมูลสะดุดต้องไม่ทำให้หยุดถาวร
+            log.exception("อุปกรณ์จำลองทำงานผิดพลาด จะลองใหม่รอบถัดไป")
         await asyncio.sleep(5)
 
 

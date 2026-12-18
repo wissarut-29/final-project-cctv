@@ -27,7 +27,7 @@ from .media import router as media_router
 from .routes_go2rtc import router as go2rtc_router
 from .routes_internal import router as internal_router
 from .runtime import rt
-from .services import build_status, get_setting, set_setting, siren_off
+from .services import build_status, get_setting, set_setting
 from .timeutil import iso, now
 from .security import token_id
 from . import watchdog
@@ -36,6 +36,22 @@ from .timeutil import BKK
 from .ws import hub, viewer_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("main")
+
+
+def expire_siren() -> bool:
+    """ไซเรนครบเวลา → ล้างสถานะก่อน แล้วค่อยบันทึก · ฐานข้อมูลล่มก็ต้องล้าง ไม่งั้น esp32_link จะสั่งเปิดซ้ำ"""
+    s = rt.siren
+    if s is None or s.ends_at > now():
+        return False
+    rt.siren = None
+    try:
+        with SessionLocal() as db:
+            db.add(models.AlarmLog(incident_id=s.incident_id, action="siren_off", source="system"))
+            db.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("ไซเรนดับตามเวลาแล้ว แต่บันทึกลงฐานข้อมูลไม่ได้")
+    return True
 
 
 async def ticker():
@@ -44,33 +60,34 @@ async def ticker():
     while True:
         await asyncio.sleep(1)
         n += 1
-        with SessionLocal() as db:
-            changed = False
-            minute = now().strftime("%Y%m%d%H%M")
-            if minute != last_minute:
-                last_minute = minute
-                local = now().replace(tzinfo=timezone.utc).astimezone(BKK)
-                if local.hour == 3 and local.minute == 0 and settings_cfg(db, "retention")["auto_purge"]:
-                    purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
-                if apply_due(db):  # ถึงเวลาตามตารางโหมด
+        changed = expire_siren()  # ต้องมาก่อนงานที่ใช้ฐานข้อมูล
+        try:
+            with SessionLocal() as db:
+                minute = now().strftime("%Y%m%d%H%M")
+                if minute != last_minute:
+                    last_minute = minute
+                    local = now().replace(tzinfo=timezone.utc).astimezone(BKK)
+                    if local.hour == 3 and local.minute == 0 and settings_cfg(db, "retention")["auto_purge"]:
+                        purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
+                    if apply_due(db):  # ถึงเวลาตามตารางโหมด
+                        changed = True
+                    set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
+                if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
                     changed = True
-                set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
-            if rt.siren and rt.siren.ends_at <= now():
-                siren_off(db, source="system")
-                changed = True
-            if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
-                changed = True
-            if n % 15 == 0 and watchdog.tick(db):
+                if n % 15 == 0 and watchdog.tick(db):
+                    db.commit()
+                    await hub.broadcast("watchdog", {"auto": True})
+                if n % 15 == 0 and auto_close(db, now()):
+                    changed = True
+                    await hub.broadcast("incident", {"auto_closed": True})
                 db.commit()
-                await hub.broadcast("watchdog", {"auto": True})
-            if n % 15 == 0 and auto_close(db, now()):
-                changed = True
-                await hub.broadcast("incident", {"auto_closed": True})
-            db.commit()
-            if n % 5 == 0:
-                await hub.revalidate(db)
-            if changed or n % 5 == 0:
-                await push_status(db)
+                if n % 5 == 0:
+                    await hub.revalidate(db)
+                if changed or n % 5 == 0:
+                    await push_status(db)
+        except Exception:  # noqa: BLE001  ฐานข้อมูลสะดุดต้องไม่ทำให้ลูปนี้หยุดถาวร (ไซเรนนับถอยหลัง/ดับเองอยู่ที่นี่)
+            log.exception("ticker ทำงานผิดพลาด จะลองใหม่รอบถัดไป")
+            last_minute = None   # งานประจำนาที (ตารางเปลี่ยนโหมด) ต้องลองซ้ำ ไม่ข้ามรอบ
 
 
 def migrate_book_ch1(db):

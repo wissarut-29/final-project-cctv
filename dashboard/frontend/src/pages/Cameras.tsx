@@ -43,7 +43,7 @@ export function Cameras() {
       {!!zones.length && <Card title="โซนตรวจจับ" action={me?.role === "owner" ? <a href="#/settings/zones">แก้โซน</a> : null}>
         <ul className="flex flex-col gap-2">{zones.map((z: any) => (
           <li key={`${z.cam}-${z.id}-${z.name}`} className="row-item justify-between flex-wrap">
-            <span><b>{z.name}</b><span className="text-[13px] text-muted"> · {KIND[z.kind] || z.kind} · {z.cam}{z.kind === "privacy_mask" ? " · บังตลอดเวลา" : ` · ใช้ในโหมด ${(z.active_modes || []).map((m: string) => MODES[m]?.th || m).join(", ")}`}</span></span>
+            <span><b>{z.name}</b><span className="text-[13px] text-muted"> · {KIND[z.kind] || z.kind} · {z.cam}{z.kind === "privacy_mask" ? " · ทุกโหมด" : ` · ใช้ในโหมด ${(z.active_modes || []).map((m: string) => MODES[m]?.th || m).join(", ")}`}</span></span>
             <span className={`chip ${z.enabled ? "bg-acc-tint text-acc" : "bg-grey-tint text-grey"}`}>{z.enabled ? "เปิด" : "ปิด"}</span></li>))}</ul>
       </Card>}
     </>

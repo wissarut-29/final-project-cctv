@@ -10,7 +10,10 @@
 ทดสอบกล้องจริง C320WS fw 1.6.6 (11 ธ.ค.): ต้องใช้ user admin + รหัสบัญชี TP-Link (บัญชีกล้อง third-party ตั้งค่าไม่ได้)
 - ไฟ: force_wtl_state ไม่รองรับ (สั่งแล้วไม่ error แต่ไฟไม่ติด) · ใช้ reverseWhitelampStatus ได้ ติด 30 วิแล้วดับเอง
   → อ่าน getWhitelampStatus แล้วสลับเมื่อไม่ตรง และสั่งซ้ำทุก REFRESH_S ระหว่างที่ต้องการไฟ
-- ไซเรน: setAlarm (method "set" แบบเก่า) ได้ METHOD_DO_NOT_EXIST → ข้ามไปสั่ง manual alarm ตามค่าที่ตั้งในกล้อง (ยังไม่ได้ทดสอบเสียงจริง)
+- ไซเรน (ทดสอบ 18 ธ.ค.): ไม่มีคำสั่งให้ดังทันที (startManualAlarm, setSirenStatus, testUsrDefAudio ไม่รองรับ)
+  → เปิดเสียงเตือนในตัวกล้อง (setAlertConfig) + ตรวจจับความเคลื่อนไหว แล้วกล้องดังเองเมื่อมีอะไรขยับ
+  วัดจริง: ดังครั้งแรก ~3 วิหลังเปิด ครั้งละ ~2-3 วิ เป็นช่วงๆ ไม่ต่อเนื่อง · AI ของเราเป็นคนเปิด/ปิด
+  เปิดค้าง = กล้องดังเองทุกครั้งที่มีคนผ่าน → ปิดเมื่อไซเรนจบ ตอน Backend หยุด และตอน Backend เริ่มทำงาน
 """
 import asyncio
 import logging
@@ -31,8 +34,9 @@ class TapoCtl:
     def __init__(self, factory=None):
         self.factory = factory or self._connect
         self.cam = None
-        self.saved_alarm = None       # ค่า alarm เดิมของกล้อง คืนให้ตอนปิด (เฉพาะเมื่อ setAlarm สำเร็จ)
-        self.alarm_on = False
+        self.armed = False            # เปิดเสียงเตือนในกล้องสำเร็จแล้ว
+        self.dirty = True             # อาจมีเสียงเตือนเปิดค้างในกล้อง (เริ่มโปรแกรม = ไม่รู้) → ต้องสั่งปิด
+        self.saved_motion = None      # ค่าตรวจจับความเคลื่อนไหวเดิม คืนให้ตอนปิด
 
     @staticmethod
     def _connect():
@@ -47,43 +51,51 @@ class TapoCtl:
 
     def _lamp(self, on: bool):
         c = self._c()
-        if bool(c.getWhitelampStatus().get("status")) != on:
+        # 0 = ดับ, 1 = ติด, 2 = กล้องกะพริบไฟเตือนเอง (ห้ามสลับ ไม่งั้นไฟค้างหลังเตือนจบ)
+        if int(c.getWhitelampStatus().get("status") or 0) == (0 if on else 1):
             c.reverseWhitelampStatus()
 
-    def _alarm(self, sound: bool, light: bool):
+    def _alert(self, on: bool):
         c = self._c()
-        if not self.alarm_on:
-            saved = c.getAlarm()
-            try:
-                c.setAlarm(True, soundEnabled=sound, lightEnabled=light)
-                self.saved_alarm = saved
-            except Exception as e:       # C320WS fw 1.6.6 ไม่มี method set แบบเก่า → ใช้ค่าที่ตั้งในกล้อง
-                log.warning("กล้องไม่รับ setAlarm (%s) → สั่ง manual alarm ตามค่าในกล้อง", e)
-        c.startManualAlarm()
-        self.alarm_on = True
+        info = {**c.getAlarm(), "enabled": "on" if on else "off"}
+        if on:
+            info.update(alarm_mode=["light", "sound"], sound_alarm_enabled="on", light_alarm_enabled="on")
+        c.executeFunction("setAlertConfig", {"msg_alarm": {"chn1_msg_alarm_info": info}})
 
-    def _alarm_stop(self):
+    def _arm(self):
         c = self._c()
-        c.stopManualAlarm()
-        self.alarm_on = False
-        if self.saved_alarm is not None:   # คืนค่าเดิม ไม่ให้กล้องดังเองทุกครั้งที่เห็นการเคลื่อนไหว
-            a = self.saved_alarm
-            modes = a.get("alarm_mode") or ["sound", "light"]
-            c.setAlarm(a.get("enabled") == "on", soundEnabled="sound" in modes or "siren" in modes, lightEnabled="light" in modes)
-            self.saved_alarm = None
+        if self.saved_motion is None:
+            self.saved_motion = c.getMotionDetection().get("enabled") == "on"
+        self.dirty = True                      # ตั้งก่อนสั่ง: สำเร็จแค่ครึ่งเดียวก็ต้องตามปิด
+        self._alert(True)
+        c.setMotionDetection(True)
+        self.armed = True
+
+    def _disarm(self):
+        self.armed = False
+        self._alert(False)
+        if self.saved_motion is not None:
+            self._c().setMotionDetection(self.saved_motion)
+        self.saved_motion, self.dirty = None, False
 
     def apply(self, light: bool, siren: bool):
         """ตั้งกล้องให้ตรงสถานะ · เรียกซ้ำได้ · โยน exception ถ้าสั่งไม่ได้ (ผู้เรียกลองใหม่)"""
+        err = None
         try:
-            if siren:                                    # ไซเรนสำรอง: เสียง + ไฟ
-                self._alarm(sound=True, light=True)
-                return
-            if self.alarm_on:
-                self._alarm_stop()
-            self._lamp(light)
-        except Exception:
+            if siren and not self.armed:
+                self._arm()
+            elif not siren and self.dirty:
+                self._disarm()
+        except Exception as e:                           # ไซเรนสั่งไม่ได้ ไฟต้องทำงานต่อ
+            err, self.cam = e, None
+        try:
+            if light or not siren:
+                self._lamp(light)
+        except Exception as e:
             self.cam = None                              # session หมดอายุ/กล้องรีบูต → ต่อใหม่รอบหน้า
-            raise
+            err = err or e
+        if err:
+            raise err
 
 
 def wanted() -> tuple[bool, bool]:
@@ -97,24 +109,31 @@ def wanted() -> tuple[bool, bool]:
 async def run(ctl: TapoCtl | None = None):
     """งานเบื้องหลัง (เริ่มใน main.lifespan เสมอ · ไม่มี TAPO_HOST = จำลอง)"""
     ctl = ctl or TapoCtl()
-    have = (False, False)
+    have = None                    # ยังไม่รู้สถานะกล้อง → รอบแรกสั่งปิดทุกอย่างเสมอ (กันเสียงเตือนค้างจากรอบก่อน)
     fail_at = ok_at = 0.0
-    while True:
-        want = wanted()
-        refresh = want == (True, False) and settings.tapo_host and time.time() - ok_at >= REFRESH_S
-        if (want != have or refresh) and (not fail_at or time.time() - fail_at >= RETRY_S):
-            if not settings.tapo_host:
-                log.info("กล้อง (จำลอง ไม่ได้ตั้ง TAPO_HOST): ไฟ=%s ไซเรนสำรอง=%s", *want)
-                have = want
-            else:
-                try:
-                    await asyncio.to_thread(ctl.apply, *want)
-                    if want != have:
-                        log.info("กล้อง: ไฟ=%s ไซเรนสำรอง=%s", *want)
-                    have, fail_at, ok_at = want, 0.0, time.time()
-                    rt.heartbeats["tapo"] = {"status": "ok", "metrics": {"light": want[0], "siren": want[1]}, "ts": now()}
-                except Exception as e:
-                    fail_at = time.time()
-                    log.error("สั่งกล้องไม่สำเร็จ (ไฟ=%s ไซเรน=%s): %s · ลองใหม่ใน %d วิ", *want, e, RETRY_S)
-                    rt.heartbeats["tapo"] = {"status": "down", "metrics": {"error": str(e)[:200]}, "ts": now()}
-        await asyncio.sleep(1)
+    try:
+        while True:
+            want = wanted()
+            refresh = want[0] and settings.tapo_host and time.time() - ok_at >= REFRESH_S
+            if (want != have or refresh) and (not fail_at or time.time() - fail_at >= RETRY_S):
+                if not settings.tapo_host:
+                    log.info("กล้อง (จำลอง ไม่ได้ตั้ง TAPO_HOST): ไฟ=%s ไซเรนสำรอง=%s", *want)
+                    have = want
+                else:
+                    try:
+                        await asyncio.to_thread(ctl.apply, *want)
+                        if want != have:
+                            log.info("กล้อง: ไฟ=%s ไซเรนสำรอง=%s", *want)
+                        have, fail_at, ok_at = want, 0.0, time.time()
+                        rt.heartbeats["tapo"] = {"status": "ok", "metrics": {"light": want[0], "siren": want[1]}, "ts": now()}
+                    except Exception as e:
+                        fail_at = time.time()
+                        log.error("สั่งกล้องไม่สำเร็จ (ไฟ=%s ไซเรน=%s): %s · ลองใหม่ใน %d วิ", *want, e, RETRY_S)
+                        rt.heartbeats["tapo"] = {"status": "down", "metrics": {"error": str(e)[:200]}, "ts": now()}
+            await asyncio.sleep(1)
+    finally:
+        if settings.tapo_host and ctl.armed:             # Backend หยุดระหว่างไซเรนดัง → อย่าทิ้งเสียงเตือนเปิดค้าง
+            try:
+                ctl.apply(False, False)
+            except Exception as e:
+                log.error("ปิดเสียงเตือนกล้องตอนหยุดทำงานไม่สำเร็จ: %s · จะปิดตอนเริ่มใหม่", e)

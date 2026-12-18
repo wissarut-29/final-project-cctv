@@ -95,8 +95,8 @@ async def verify(siren) -> str | None:
     return result
 
 
-def judge_current(ma: float) -> str:
-    if ma < settings.siren_min_ma:
+def judge_current(ma: float, duty: float = 100) -> str:
+    if ma < settings.siren_min_ma * min(100, max(1, duty)) / 100:   # หรี่เสียง = กระแสเฉลี่ยลดตาม PWM
         return "none"
     return "over" if ma > settings.siren_max_ma else "ok"
 
@@ -112,10 +112,10 @@ async def on_current(d: dict) -> str | None:
         await _record(siren, "siren_current_na")
         return "unknown"
     ma = float(d.get("ma") or 0)
-    result = judge_current(ma)
+    result = judge_current(ma, float(d.get("duty") or 100))
     rt.siren_current = {"result": result, "ma": ma, "bus_v": d.get("bus_v"), "duty": d.get("duty"),
                         "min_ma": settings.siren_min_ma, "at": iso(now())}
-    log.info("กระแสไซเรน: %s %.1f mA (duty %s%%)", result, ma, d.get("duty"))
+    log.info("กระแสไซเรน: %s %.1f mA (duty %s%% · %s Hz · %s V)", result, ma, d.get("duty"), d.get("pwm_hz"), d.get("bus_v"))
     text = {"none": f"⚠️ ไซเรนตู้ควบคุมไม่มีกระแสไหล ({ma:.0f} mA) ไซเรนไม่ดัง ระบบเปิดไซเรนกล้องแทนแล้ว\n"
                     "ตรวจสายไซเรน ฟิวส์ 2A รีเลย์ และ MOSFET ในตู้",
             "over": f"⚠️ กระแสไซเรนตู้สูงผิดปกติ ({ma:.0f} mA) อาจมีสายช็อต ระบบเปิดไซเรนกล้องแทนแล้ว\n"

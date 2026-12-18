@@ -134,13 +134,13 @@ def test_volume_level_maps_to_pwm_and_is_sent_with_on(env, monkeypatch):
     from app import esp32_link
     from app.config import settings
     monkeypatch.setattr(settings, "siren_vol_min_duty", 50)
-    assert [esp32_link.volume_duty(v) for v in (1, 5, 10)] == [50, 72, 100]
+    assert [esp32_link.volume_duty(v) for v in (1, 5, 10)] == [50, 68, 100]
     assert esp32_link.volume_duty(0) == 50 and esp32_link.volume_duty(99) == 100   # กันค่าหลุดช่วง
     s, sent, clock = env
     s.volume = lambda: 3
     siren()
     s.tick()
-    assert sent[0][1]["volume"] == 3 and sent[0][1]["duty"] == 61 and rt.siren_duty == 61
+    assert sent[0][1]["volume"] == 3 and sent[0][1]["duty"] == 58 and sent[0][1]["pwm_hz"] == settings.siren_pwm_hz and rt.siren_duty == 58
     s.on_ack({"cmd_id": sent[0][1]["cmd_id"], "ok": True, "siren": True})
     rt.siren = None
     s.tick()
