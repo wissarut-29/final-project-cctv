@@ -36,6 +36,7 @@ from .timeutil import BKK
 from .ws import hub, viewer_status
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("main")
 
 
 async def ticker():
@@ -44,33 +45,36 @@ async def ticker():
     while True:
         await asyncio.sleep(1)
         n += 1
-        with SessionLocal() as db:
-            changed = False
-            minute = now().strftime("%Y%m%d%H%M")
-            if minute != last_minute:
-                last_minute = minute
-                local = now().replace(tzinfo=timezone.utc).astimezone(BKK)
-                if local.hour == 3 and local.minute == 0 and settings_cfg(db, "retention")["auto_purge"]:
-                    purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
-                if apply_due(db):  # ถึงเวลาตามตารางโหมด
+        try:
+            with SessionLocal() as db:
+                changed = False
+                minute = now().strftime("%Y%m%d%H%M")
+                if minute != last_minute:
+                    last_minute = minute
+                    local = now().replace(tzinfo=timezone.utc).astimezone(BKK)
+                    if local.hour == 3 and local.minute == 0 and settings_cfg(db, "retention")["auto_purge"]:
+                        purge_data(db)  # ล้างข้อมูลเกินระยะเก็บวันละครั้ง
+                    if apply_due(db):  # ถึงเวลาตามตารางโหมด
+                        changed = True
+                    set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
+                if rt.siren and rt.siren.ends_at <= now():
+                    siren_off(db, source="system")
                     changed = True
-                set_setting(db, "last_alive", iso(now()))  # ใช้คำนวณว่าเครื่องแม่ข่ายหยุดไปนานเท่าไรตอนบูตครั้งถัดไป
-            if rt.siren and rt.siren.ends_at <= now():
-                siren_off(db, source="system")
-                changed = True
-            if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
-                changed = True
-            if n % 15 == 0 and watchdog.tick(db):
+                if await tick_pending(db):  # รอ VLM / นับถอยหลังไซเรน 30 วินาที
+                    changed = True
+                if n % 15 == 0 and watchdog.tick(db):
+                    db.commit()
+                    await hub.broadcast("watchdog", {"auto": True})
+                if n % 15 == 0 and auto_close(db, now()):
+                    changed = True
+                    await hub.broadcast("incident", {"auto_closed": True})
                 db.commit()
-                await hub.broadcast("watchdog", {"auto": True})
-            if n % 15 == 0 and auto_close(db, now()):
-                changed = True
-                await hub.broadcast("incident", {"auto_closed": True})
-            db.commit()
-            if n % 5 == 0:
-                await hub.revalidate(db)
-            if changed or n % 5 == 0:
-                await push_status(db)
+                if n % 5 == 0:
+                    await hub.revalidate(db)
+                if changed or n % 5 == 0:
+                    await push_status(db)
+        except Exception:  # noqa: BLE001  ฐานข้อมูลสะดุดต้องไม่ทำให้ลูปนี้หยุดถาวร (ไซเรนนับถอยหลัง/ดับเองอยู่ที่นี่)
+            log.exception("ticker ทำงานผิดพลาด จะลองใหม่รอบถัดไป")
 
 
 def migrate_book_ch1(db):
