@@ -75,6 +75,7 @@ async def ticker():
                     await push_status(db)
         except Exception:  # noqa: BLE001  ฐานข้อมูลสะดุดต้องไม่ทำให้ลูปนี้หยุดถาวร (ไซเรนนับถอยหลัง/ดับเองอยู่ที่นี่)
             log.exception("ticker ทำงานผิดพลาด จะลองใหม่รอบถัดไป")
+            last_minute = None   # งานประจำนาที (ตารางเปลี่ยนโหมด) ต้องลองซ้ำ ไม่ข้ามรอบ
 
 
 def migrate_book_ch1(db):

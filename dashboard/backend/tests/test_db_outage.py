@@ -70,6 +70,27 @@ def test_ticker_survives_db_outage(monkeypatch):
     asyncio.run(go())
 
 
+def test_schedule_is_retried_after_db_outage(monkeypatch):
+    """ฐานข้อมูลล่มตรงนาทีที่ต้องเปลี่ยนโหมด → กลับมาแล้วต้องทำรอบนั้น ไม่ข้าม"""
+    main.Base.metadata.create_all(main.engine)
+    real, calls, ran = main.SessionLocal, [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ConnectionError("db down")
+        return real()
+    monkeypatch.setattr(main, "SessionLocal", flaky)
+    monkeypatch.setattr(main, "apply_due", lambda db: ran.append(1))
+    monkeypatch.setattr(main, "now", lambda t=now(): t)   # นาทีเดิมตลอด
+
+    async def go():
+        t = asyncio.create_task(main.ticker())
+        await until(lambda: ran, t)
+        await stop(t)
+    asyncio.run(go())
+
+
 def test_virtual_devices_survive_db_outage(monkeypatch):
     down = Down()
     monkeypatch.setattr(demo, "SessionLocal", down)
